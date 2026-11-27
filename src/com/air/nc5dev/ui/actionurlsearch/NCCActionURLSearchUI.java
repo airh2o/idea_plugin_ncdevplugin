@@ -1,5 +1,6 @@
 package com.air.nc5dev.ui.actionurlsearch;
 
+import com.air.nc5dev.ui.DialogForm;
 import com.air.nc5dev.nccrequstsearch.RequestMappingItemProvider;
 import com.air.nc5dev.util.CollUtil;
 import com.air.nc5dev.util.ReflectUtil;
@@ -142,57 +143,41 @@ public class NCCActionURLSearchUI extends DialogWrapper {
     private void initUI() {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         JBLabel label;
 
         {
-            int x = 1;
-            int y = 1;
 
             panel_main = new JBPanel();
-            panel_main.setLayout(null);
-            panel_main.setBounds(0, 0, 1200, 800);
+            // 将查询和过滤条件排在结果表上方，让结果表随窗口增大。
+            // Place search and filtering above the results so the results table can grow with the window.
+            DialogForm.install(panel_main);
             jtab.addTab("URL搜索", panel_main);
 
-            x = 1;
-            y = 1;
-            int w = 80;
-            int h = 30;
             label = new JBLabel("URL或关键词:");
-            label.setBounds(x, y, w, h);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 0, 1);
 
-            x += w + 2;
-            w = 460;
             textField_key = new TextFieldWithAutoCompletion(project
                     , new NCCActionCompletionProvider(30, this)
                     , true, "");
-            textField_key.setBounds(x, y, w, h);
-            panel_main.add(textField_key);
+            DialogForm.addInput(panel_main, textField_key, 1, 0, 1);
 
             btnNewButton_search = new JButton("搜索");
-            btnNewButton_search.setBounds(x += w + 5, y, w = 80, h);
-            panel_main.add(btnNewButton_search);
+            DialogForm.addControl(panel_main, btnNewButton_search, 2, 0, 0);
 
 /*            btnNewButton_searchProject = new JButton("搜索本项目");
-            btnNewButton_searchProject.setBounds(x += w + 5, y, w, h);
             panel_main.add(btnNewButton_searchProject);*/
 
             checkBox_AutoColumnSize = new JBCheckBox("自动适应列宽");
-            checkBox_AutoColumnSize.setBounds(x += w + 5, y, w = 100, h);
-            panel_main.add(checkBox_AutoColumnSize);
+            DialogForm.addControl(panel_main, checkBox_AutoColumnSize, 0, 1, 1);
 
             checkBox_onlyProject = new JBCheckBox("只搜索本工程");
-            checkBox_onlyProject.setBounds(x += w + 5, y, w = 100, h);
-            panel_main.add(checkBox_onlyProject);
+            DialogForm.addControl(panel_main, checkBox_onlyProject, 1, 1, 1);
 
             checkBox_jar2last = new JBCheckBox("排序优先非Jar文件");
-            checkBox_jar2last.setBounds(x += w + 5, y, w = 140, h);
-            panel_main.add(checkBox_jar2last);
+            DialogForm.addControl(panel_main, checkBox_jar2last, 2, 1, 0);
 
             label = new JBLabel("搜索类型:");
-            label.setBounds(x += w + 10, y, w = 60, h);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 2, 1);
             comboBoxModel_type = new DefaultComboBoxModel(TYPE_DESC);
             comboBox_type = new JXComboBox(comboBoxModel_type) {
                 @Override
@@ -216,23 +201,20 @@ public class NCCActionURLSearchUI extends DialogWrapper {
                     return "";
                 }
             };
-            comboBox_type.setBounds(x += w + 1, y, w = 150, h);
-            panel_main.add(comboBox_type);
+            DialogForm.addInput(panel_main, comboBox_type, 1, 2, 0);
 
-            label_error = new JBLabel("请输入搜索关键词!nccloud/aim/acceptance/querylist.do 或 aim/acceptance/querylist 或 " +
-                    "acceptance.querylist 或 采购订单 查询 等");
-            label_error.setBounds(x = 1, y += h + 5, 900, h);
+            // 将长查询示例放进提示，窄窗口里结果表仍然有足够的宽度。
+            // Move long search examples into a tooltip to keep the results usable in narrower windows.
+            label_error = new JBLabel("按 URL、Action 或业务关键词搜索");
+            label_error.setToolTipText("例如 nccloud/aim/acceptance/querylist.do、acceptance.querylist 或 采购订单 查询");
             label_error.setFontColor(UIUtil.FontColor.BRIGHTER);
-            panel_main.add(label_error);
+            DialogForm.addControl(panel_main, label_error, 0, 3, 0);
 
-            x = 1;
-            y += h + 10;
             tableModel = new DefaultTableModel(null, tableNames);
             table = new ActionResultListTable(tableModel, this);
             panel_table = new JBScrollPane(table);
             panel_table.setAutoscrolls(true);
-            panel_table.setBounds(x, y, getWidth() - 100, 300);
-            panel_main.add(panel_table);
+            DialogForm.addContent(panel_main, panel_table, 4);
 
             TableColumn firsetColumn = table.getColumnModel().getColumn(0);
             firsetColumn.setPreferredWidth(30);
@@ -247,7 +229,6 @@ public class NCCActionURLSearchUI extends DialogWrapper {
             // textArea_detail.setLineWrap(true);
             JBScrollPane sc = new JBScrollPane(textArea_detail);
             sc.setAutoscrolls(true);
-            sc.setBounds(x += panel_table.getWidth() + 5, y, 200, 200);
             // panel_main.add(sc);
 
             initListeners();

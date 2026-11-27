@@ -2,12 +2,12 @@ package com.air.nc5dev.util.exportpatcher.output;
 
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
-import com.air.nc5dev.util.IoUtil;
 import com.air.nc5dev.vo.FileContentVO;
 import com.air.nc5dev.vo.ExportContentVO;
 
 import java.io.File;
-import java.util.HashMap;
+import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.function.BiConsumer;
 
 /**
@@ -53,20 +53,41 @@ public abstract class AbstractOutPutFileImpl implements IOutPutFile {
     }
 
     public void doOutPut(ExportContentVO contentVO, FileContentVO file, File from, File to) {
-        if (file.getFilter() != null && !file.getFilter().apply(from)) {
+        visitCopies(file, from, to, (source, target) -> {
+            contentVO.indicator.checkCanceled();
+            contentVO.indicator.setText2(source.getPath() + " → " + relativeOutputPath(contentVO, target));
+            FileUtil.copy(source, target, true);
+        });
+    }
+
+    // 把源目录遍历和路径映射集中到同一入口，让预览看到实际复制目标。
+    // Share source traversal and destination mapping so preview shows the paths the copy operation will use.
+    public static void visitCopies(FileContentVO file, File from, File to, BiConsumer<File, File> consumer) {
+        if (!from.exists() || (file.getFilter() != null && !file.getFilter().apply(from))) {
             return;
         }
 
-        if (from.isDirectory()) {
-             //  System.out.println(from + "  1->  " + to);
-            if (file.isHasChildDir()) {
-                IoUtil.copyAllFileAndDir(from, to, file.getFilter());
-            }else{
-                IoUtil.copyAllFile(from, to, file.getFilter());
-            }
-        } else {
-           //  System.out.println(from + "  2->  " + to);
-            IoUtil.copyFile(from, to);
+        if (from.isFile()) {
+            File target = to.getName().endsWith(from.getName()) ? to : new File(to, from.getName());
+            consumer.accept(from, target);
+            return;
         }
+
+        File[] files = from.listFiles(File::isFile);
+        Iterable<File> sources = file.isHasChildDir() ? FileUtil.loopFiles(from)
+                : files == null ? java.util.Collections.emptyList() : Arrays.asList(files);
+        for (File source : sources) {
+            if (file.getFilter() == null || file.getFilter().apply(source)) {
+                Path path = from.toPath().relativize(source.toPath());
+                consumer.accept(source, to.toPath().resolve(path).toFile());
+            }
+        }
+    }
+
+    public static String relativeOutputPath(ExportContentVO options, File target) {
+        Path root = new File(options.getOutPath()).getAbsoluteFile().getParentFile().toPath().normalize();
+        Path path = target.toPath().toAbsolutePath().normalize();
+        String relative = root.relativize(path).toString().replace(File.separatorChar, '/');
+        return options.isFormat4Ygj() ? "replacement/" + relative : relative;
     }
 }

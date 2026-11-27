@@ -19,10 +19,9 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
+import java.awt.BorderLayout;
 import javax.swing.DefaultCellEditor;
 import javax.swing.DefaultListModel;
-import javax.swing.GroupLayout;
-import javax.swing.GroupLayout.Alignment;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -44,9 +43,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
-import java.awt.Color;
 import java.awt.Component;
-import java.awt.Font;
 import java.awt.event.ItemEvent;
 import java.awt.event.ItemListener;
 import java.io.File;
@@ -253,101 +250,87 @@ public class ResetNCUserPassWordPanel extends JPanel {
 
         panel_root = new JPanel();
         tabbedPane.addTab("Root系列用户", null, panel_root, null);
-        this.panel_root.setLayout(null);
+        // 分别布局 NC5 和 NC6 的管理员密码表单，切换版本时各组控件仍能按内容伸缩。
+        // Lay out NC5 and NC6 administrator forms separately so each version's controls resize to their content.
+        DialogForm.install(this.panel_root);
 
         this.tabbedPane_rootUser = new JTabbedPane(JTabbedPane.TOP);
-        this.tabbedPane_rootUser.setBounds(0, 0, 945, 531);
-        this.tabbedPane_rootUser.setFont(new Font("宋体", Font.PLAIN, 18));
-        this.panel_root.add(this.tabbedPane_rootUser);
+
+        DialogForm.addContent(this.panel_root, this.tabbedPane_rootUser, 0);
 
         this.jPanel_rootUser_nc6 = new JPanel();
-        this.tabbedPane_rootUser.addTab("NC6x系列", null, this.jPanel_rootUser_nc6, null);
-        this.jPanel_rootUser_nc6.setLayout(null);
+        this.tabbedPane_rootUser.addTab("NC6x 系列", DialogForm.scroll(this.jPanel_rootUser_nc6));
+        DialogForm.install(this.jPanel_rootUser_nc6);
 
         this.lblsuperadminxml = new JLabel("\u9009\u62E9superadmin.xml\u6587\u4EF6:");
-        this.lblsuperadminxml.setFont(new Font("宋体", Font.PLAIN, 14));
-        this.lblsuperadminxml.setBounds(10, 10, 178, 38);
-        this.jPanel_rootUser_nc6.add(this.lblsuperadminxml);
+
+        DialogForm.addControl(this.jPanel_rootUser_nc6, this.lblsuperadminxml, 0, 0, 1);
 
         this.textField_nc6x_rootuserXmlPath = new JTextField();
-        this.textField_nc6x_rootuserXmlPath.setFont(new Font("宋体", Font.PLAIN, 14));
+
         this.textField_nc6x_rootuserXmlPath.setColumns(10);
-        this.textField_nc6x_rootuserXmlPath.setBounds(184, 10, 643, 38);
-        this.jPanel_rootUser_nc6.add(this.textField_nc6x_rootuserXmlPath);
+        DialogForm.addInput(this.jPanel_rootUser_nc6, this.textField_nc6x_rootuserXmlPath, 1, 0, 1);
 
         this.btn_nc6x_selectRootXmlPath = new JButton("\u6D4F\u89C8");
-        this.btn_nc6x_selectRootXmlPath.setFont(new Font("宋体", Font.PLAIN, 14));
-        this.btn_nc6x_selectRootXmlPath.setBounds(837, 10, 78, 38);
-        this.jPanel_rootUser_nc6.add(this.btn_nc6x_selectRootXmlPath);
+
+        DialogForm.addControl(this.jPanel_rootUser_nc6, this.btn_nc6x_selectRootXmlPath, 2, 0, 0);
 
         this.table_nc6x_rootuser = new JTable(this.tableModel_nc6x_rootuser);
         JScrollPane jScrollPane_16 = new JScrollPane(table_nc6x_rootuser);
-        jScrollPane_16.setBounds(10, 58, 908, 369);
-        this.jPanel_rootUser_nc6.add(jScrollPane_16);
+        DialogForm.addContent(this.jPanel_rootUser_nc6, jScrollPane_16, 1);
 
         this.btn_nc6x_rootuserSave = new JButton("\u4FDD\u5B58");
-        this.btn_nc6x_rootuserSave.setForeground(Color.RED);
-        this.btn_nc6x_rootuserSave.setFont(new Font("宋体", Font.BOLD, 16));
-        this.btn_nc6x_rootuserSave.setBounds(824, 448, 106, 38);
-        this.jPanel_rootUser_nc6.add(this.btn_nc6x_rootuserSave);
+
+
+        DialogForm.addControl(this.jPanel_rootUser_nc6, this.btn_nc6x_rootuserSave, 0, 2, 0);
 
         this.jPanel_rootUser_ncc = new JPanel();
         this.tabbedPane_rootUser.addTab("NCC系列", null, this.jPanel_rootUser_ncc, null);
-        this.jPanel_rootUser_ncc.setLayout(null);
+
 
         this.jPanel_rootUser_nc5x = new JPanel();
-        this.tabbedPane_rootUser.addTab("NC5x系列", null, this.jPanel_rootUser_nc5x, null);
-        this.jPanel_rootUser_nc5x.setLayout(null);
+        this.tabbedPane_rootUser.addTab("NC5x 系列", DialogForm.scroll(this.jPanel_rootUser_nc5x));
+        DialogForm.install(this.jPanel_rootUser_nc5x);
 
         this.lblactio = new JLabel("\u9009\u62E9account.xml\u6587\u4EF6:");
-        this.lblactio.setFont(new Font("宋体", Font.PLAIN, 14));
-        this.lblactio.setBounds(10, 10, 145, 38);
-        this.jPanel_rootUser_nc5x.add(this.lblactio);
+
+        DialogForm.addControl(this.jPanel_rootUser_nc5x, this.lblactio, 0, 0, 1);
 
         this.textField_nc5x_xmlpath = new JTextField();
-        this.textField_nc5x_xmlpath.setFont(new Font("宋体", Font.PLAIN, 14));
-        this.textField_nc5x_xmlpath.setBounds(165, 10, 643, 38);
-        this.jPanel_rootUser_nc5x.add(this.textField_nc5x_xmlpath);
+
+        DialogForm.addInput(this.jPanel_rootUser_nc5x, this.textField_nc5x_xmlpath, 1, 0, 1);
         this.textField_nc5x_xmlpath.setColumns(10);
 
         this.btn_nc5x_selectRootXmlPath = new JButton("\u6D4F\u89C8");
-        this.btn_nc5x_selectRootXmlPath.setFont(new Font("宋体", Font.PLAIN, 14));
-        this.btn_nc5x_selectRootXmlPath.setBounds(824, 10, 106, 38);
-        this.jPanel_rootUser_nc5x.add(this.btn_nc5x_selectRootXmlPath);
+
+        DialogForm.addControl(this.jPanel_rootUser_nc5x, this.btn_nc5x_selectRootXmlPath, 2, 0, 0);
         this.table_nc5x_rootuser = new JTable(this.tableModel_nc5x_rootuser);
         JScrollPane jScrollPane_15 = new JScrollPane(table_nc5x_rootuser);
-        jScrollPane_15.setBounds(10, 58, 920, 292);
-        this.jPanel_rootUser_nc5x.add(jScrollPane_15);
+        DialogForm.addContent(this.jPanel_rootUser_nc5x, jScrollPane_15, 1);
 
         this.lblactio_1 = new JLabel("\u4E1A\u52A1\u8D26\u5957:");
-        this.lblactio_1.setFont(new Font("宋体", Font.PLAIN, 14));
-        this.lblactio_1.setBounds(10, 362, 72, 38);
-        this.jPanel_rootUser_nc5x.add(this.lblactio_1);
+
+        DialogForm.addControl(this.jPanel_rootUser_nc5x, this.lblactio_1, 0, 2, 1);
 
         this.comboBox_nc5x_rootuserSelectzt = new JComboBox();
-        this.comboBox_nc5x_rootuserSelectzt.setBounds(82, 364, 275, 34);
-        this.jPanel_rootUser_nc5x.add(this.comboBox_nc5x_rootuserSelectzt);
+        DialogForm.addInput(this.jPanel_rootUser_nc5x, this.comboBox_nc5x_rootuserSelectzt, 1, 2, 0);
 
         this.btn_nc5x_rootuserSave = new JButton("\u4FDD\u5B58");
-        this.btn_nc5x_rootuserSave.setForeground(Color.RED);
-        this.btn_nc5x_rootuserSave.setFont(new Font("宋体", Font.BOLD, 16));
-        this.btn_nc5x_rootuserSave.setBounds(824, 448, 106, 38);
-        this.jPanel_rootUser_nc5x.add(this.btn_nc5x_rootuserSave);
+
+
+        DialogForm.addControl(this.jPanel_rootUser_nc5x, this.btn_nc5x_rootuserSave, 0, 4, 1);
 
         this.textArea_nc5x_rootuserZtInfo = new JTextArea();
         JScrollPane jScrollPane_17 = new JScrollPane(this.textArea_nc5x_rootuserZtInfo);
-        jScrollPane_17.setBounds(10, 404, 800, 82);
-        this.jPanel_rootUser_nc5x.add(jScrollPane_17);
+        DialogForm.addContent(this.jPanel_rootUser_nc5x, jScrollPane_17, 3);
 
         this.btn_nc5x_rootuserAddLine = new JButton("\u589E\u884C");
-        this.btn_nc5x_rootuserAddLine.setFont(new Font("宋体", Font.PLAIN, 15));
-        this.btn_nc5x_rootuserAddLine.setBounds(660, 360, 113, 34);
-        this.jPanel_rootUser_nc5x.add(this.btn_nc5x_rootuserAddLine);
+
+        DialogForm.addControl(this.jPanel_rootUser_nc5x, this.btn_nc5x_rootuserAddLine, 1, 4, 1);
 
         this.btn_nc5x_rootuserDelLine = new JButton("\u5220\u9664\u9009\u4E2D\u884C");
-        this.btn_nc5x_rootuserDelLine.setFont(new Font("宋体", Font.PLAIN, 15));
-        this.btn_nc5x_rootuserDelLine.setBounds(783, 360, 113, 34);
-        this.jPanel_rootUser_nc5x.add(this.btn_nc5x_rootuserDelLine);
+
+        DialogForm.addControl(this.jPanel_rootUser_nc5x, this.btn_nc5x_rootuserDelLine, 2, 4, 0);
 
         TableColumnModel tcm = table_nc5x_rootuser.getColumnModel();
         tcm.getColumn(2).setCellEditor(new DefaultCellEditor(new JCheckBox()));
@@ -369,98 +352,82 @@ public class ResetNCUserPassWordPanel extends JPanel {
      */
     private void createSmUserPanel() {
         tabbedPane = new JTabbedPane(JTabbedPane.TOP);
-        this.tabbedPane.setFont(new Font("宋体", Font.PLAIN, 18));
+
 
         panel_smUser = new JPanel();
-        tabbedPane.addTab("操作员sm_user密码", null, panel_smUser, null);
-        panel_smUser.setLayout(null);
+        tabbedPane.addTab("操作员密码", DialogForm.scroll(panel_smUser));
+        // 将普通用户操作与管理员入口分开，连接和查询控件放在同一个表单。
+        // Group regular-user connection and lookup controls separately from administrator actions.
+        DialogForm.install(panel_smUser);
 
         comboBox_dataSource = new JComboBox();
-        comboBox_dataSource.setBounds(100, 10, 325, 34);
-        panel_smUser.add(comboBox_dataSource);
+        DialogForm.addInput(panel_smUser, comboBox_dataSource, 1, 0, 1);
 
         JLabel label_1 = new JLabel("选择数据源:");
-        label_1.setFont(new Font("Dialog", Font.PLAIN, 15));
-        label_1.setBounds(10, 10, 92, 34);
-        panel_smUser.add(label_1);
+
+        DialogForm.addControl(panel_smUser, label_1, 0, 0, 1);
 
         JLabel lblsql = new JLabel("用户查询SQL:");
-        lblsql.setFont(new Font("Dialog", Font.PLAIN, 15));
-        lblsql.setBounds(10, 54, 104, 34);
-        panel_smUser.add(lblsql);
+
+        DialogForm.addControl(panel_smUser, lblsql, 0, 1, 1);
 
         textArea_queryUserSql = new JTextArea();
-        textArea_queryUserSql.setBounds(124, 54, 811, 195);
-        panel_smUser.add(textArea_queryUserSql);
+        DialogForm.addContent(panel_smUser, new JScrollPane(textArea_queryUserSql), 2);
 
         btn_loadUserList = new JButton("加载用户列表");
-        this.btn_loadUserList.setFont(new Font("宋体", Font.PLAIN, 16));
-        btn_loadUserList.setBounds(469, 8, 158, 39);
-        panel_smUser.add(btn_loadUserList);
+
+        DialogForm.addControl(panel_smUser, btn_loadUserList, 2, 0, 1);
+        DialogForm.addControl(panel_smUser, TemporaryDatabaseDialog.selectorButton(null, comboBox_dataSource), 3, 0, 0);
 
         JLabel label = new JLabel("选择用户:");
-        label.setFont(new Font("Dialog", Font.PLAIN, 15));
-        label.setBounds(10, 275, 92, 34);
-        panel_smUser.add(label);
+
+        DialogForm.addControl(panel_smUser, label, 0, 3, 0);
 
         list_selectUsers = new JList(listModel_selectUsers);
         list_selectUsers.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         list_selectUsers.setVisibleRowCount(5);
         list_selectUsers.setToolTipText("双击复制选中行文本");
         JScrollPane jScrollPane_11 = new JScrollPane();
-        jScrollPane_11.setBounds(100, 268, 581, 120);
         jScrollPane_11.setViewportView(list_selectUsers);
-        panel_smUser.add(jScrollPane_11);
+        DialogForm.addContent(panel_smUser, jScrollPane_11, 4);
 
         this.label_2 = new JLabel("输入新密码:");
-        this.label_2.setFont(new Font("Dialog", Font.PLAIN, 15));
-        this.label_2.setBounds(10, 424, 92, 34);
-        this.panel_smUser.add(this.label_2);
+
+        DialogForm.addControl(this.panel_smUser, this.label_2, 0, 5, 1);
 
         this.textInput_newPass = new JTextField();
-        this.textInput_newPass.setForeground(Color.RED);
-        this.textInput_newPass.setFont(new Font("宋体", Font.BOLD, 28));
+
+
         this.textInput_newPass.setText("1");
-        this.textInput_newPass.setBounds(100, 407, 835, 51);
-        this.panel_smUser.add(this.textInput_newPass);
+        DialogForm.addInput(this.panel_smUser, this.textInput_newPass, 1, 5, 0);
         this.textInput_newPass.setColumns(10);
 
         this.btn_executeOk = new JButton("保存到数据库");
         this.btn_executeOk.setToolTipText("点击后 直接执行update语句写入数据库!");
-        this.btn_executeOk.setBackground(Color.WHITE);
-        this.btn_executeOk.setFont(new Font("宋体", Font.BOLD, 18));
-        this.btn_executeOk.setForeground(Color.RED);
-        this.btn_executeOk.setBounds(717, 486, 164, 51);
-        this.panel_smUser.add(this.btn_executeOk);
+
+
+        DialogForm.addControl(this.panel_smUser, this.btn_executeOk, 0, 6, 1);
 
         this.btn_copyExecuteSqls = new JButton("复制SQL语句");
         this.btn_copyExecuteSqls.setToolTipText("点击后 复制update语句到剪切板!");
-        this.btn_copyExecuteSqls.setForeground(Color.BLUE);
-        this.btn_copyExecuteSqls.setFont(new Font("宋体", Font.BOLD, 18));
-        this.btn_copyExecuteSqls.setBackground(Color.WHITE);
-        this.btn_copyExecuteSqls.setBounds(482, 486, 164, 51);
-        this.panel_smUser.add(this.btn_copyExecuteSqls);
+
+
+        DialogForm.addControl(this.panel_smUser, this.btn_copyExecuteSqls, 1, 6, 1);
 
         this.label_3 = new JLabel("或者");
-        this.label_3.setFont(new Font("宋体", Font.BOLD, 16));
-        this.label_3.setBounds(656, 486, 40, 51);
-        this.panel_smUser.add(this.label_3);
+
+        DialogForm.addControl(this.panel_smUser, this.label_3, 2, 6, 0);
 
         this.txtpnSql = new JTextPane();
-        this.txtpnSql.setFont(new Font("宋体", Font.PLAIN, 13));
+
         this.txtpnSql.setEditable(false);
         this.txtpnSql.setText("注意:\r\n" + "字段必须有别名列:\r\n" + "用户id as id，密码 as pass，用户编码 as code，用户名称 as name");
-        this.txtpnSql.setBounds(10, 81, 80, 181);
-        this.panel_smUser.add(this.txtpnSql);
+        DialogForm.addControl(this.panel_smUser, this.txtpnSql, 1, 1, 0);
     }
 
     private void initLayout() {
-        GroupLayout groupLayout = new GroupLayout(this);
-        groupLayout.setHorizontalGroup(groupLayout.createParallelGroup(Alignment.LEADING).addComponent(tabbedPane,
-                Alignment.TRAILING, GroupLayout.DEFAULT_SIZE, 773, Short.MAX_VALUE));
-        groupLayout.setVerticalGroup(groupLayout.createParallelGroup(Alignment.LEADING).addComponent(tabbedPane,
-                Alignment.TRAILING, GroupLayout.DEFAULT_SIZE, 398, Short.MAX_VALUE));
-        setLayout(groupLayout);
+        setLayout(new BorderLayout());
+        add(tabbedPane, BorderLayout.CENTER);
     }
 
     private void addRootUserElementListeners() {

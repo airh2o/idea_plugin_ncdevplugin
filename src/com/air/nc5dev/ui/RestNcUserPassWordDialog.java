@@ -27,7 +27,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
-import java.awt.Dimension;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
@@ -102,22 +101,21 @@ public class RestNcUserPassWordDialog
     protected JComponent createCenterPanel() {
         if (contentPane == null) {
             contentPane = new ResetNCUserPassWordPanel();
-            NCPropXmlUtil.loadConfFromFile(ProjectNCConfigUtil.getNCHomePath(event.getProject()));
-            List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(event.getProject());
-            if (CollUtil.isEmpty(dataSourceVOS)) {
-                throw new BusinessException("请检查NCHOME或者NC数据源配置,数据源为空!");
-            }
-
-            for (NCDataSourceVO d : dataSourceVOS) {
-                contentPane.comboBox_dataSource.addItem(d);
+            // 用户查询和重置都基于当前工程数据源，默认项来自 NC HOME 配置。
+            // Scope user lookup and password resets to this project's sources and start with its NC HOME default.
+            List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.readDataSources(event.getProject());
+            if (dataSourceVOS != null) {
+                for (NCDataSourceVO source : dataSourceVOS) {
+                    contentPane.comboBox_dataSource.addItem(source);
+                }
+                contentPane.comboBox_dataSource.setSelectedIndex(
+                        NCPropXmlUtil.getDefaultDataSourceIndex(event.getProject(), dataSourceVOS));
             }
 
             initListeners();
             refreshUI();
         }
 
-        contentPane.setPreferredSize(new Dimension(800, 540));
-        contentPane.setVisible(true);
         return this.contentPane;
     }
 
@@ -186,6 +184,7 @@ public class RestNcUserPassWordDialog
      * 直接执行修改密码语句到数据库
      */
     public void execute2Db(ActionEvent e) {
+        if (!hasDataSource()) return;
         List<String> sqls = buildUpdateSqls();
 
         if (CollUtil.isEmpty(sqls)) {
@@ -296,6 +295,7 @@ public class RestNcUserPassWordDialog
      * 加载 sm_user 用户列表
      */
     public void loadUserList(ActionEvent e) {
+        if (!hasDataSource()) return;
         List<NcUserVo> userVos = queryUserList();
         contentPane.listModel_selectUsers.clear();
         for (NcUserVo userVo : userVos) {
@@ -375,7 +375,16 @@ public class RestNcUserPassWordDialog
     }
 
     public NCDataSourceVO getSelectDataSourceVo() {
-        return (NCDataSourceVO) contentPane.comboBox_dataSource.getSelectedItem();
+        return TemporaryDatabaseDialog.selected(contentPane.comboBox_dataSource,
+                index -> (NCDataSourceVO) contentPane.comboBox_dataSource.getItemAt(index));
+    }
+
+    // 执行前检查是否有连接，在默认源失效时提示重新选择。
+    // Check for a connection before running and prompt for a replacement when the default is unavailable.
+    private boolean hasDataSource() {
+        if (getSelectDataSourceVo() != null) return true;
+        Messages.showErrorDialog(event.getProject(), "请选择 NC 数据源或录入临时连接", "重置 NC 操作员密码");
+        return false;
     }
 
     public String getQueryUserListSql() {

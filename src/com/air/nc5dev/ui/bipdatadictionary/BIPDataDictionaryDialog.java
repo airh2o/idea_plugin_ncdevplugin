@@ -1,5 +1,8 @@
 package com.air.nc5dev.ui.bipdatadictionary;
 
+import com.air.nc5dev.ui.TemporaryDatabaseDialog;
+import com.air.nc5dev.ui.DialogForm;
+import com.air.nc5dev.ui.datadictionary.DictionaryLookupPanel;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
 import com.air.nc5dev.util.CollUtil;
@@ -13,18 +16,23 @@ import com.air.nc5dev.vo.DataDictionaryAggVO;
 import com.air.nc5dev.vo.NCDataSourceVO;
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.serializer.SerializerFeature;
+import com.intellij.credentialStore.CredentialAttributes;
+import com.intellij.credentialStore.Credentials;
+import com.intellij.ide.passwordSafe.PasswordSafe;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.components.*;
 import lombok.Data;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.io.File;
@@ -45,9 +53,10 @@ import java.util.List;
 public class BIPDataDictionaryDialog extends DialogWrapper {
     JBTabbedPane contentPane;
     JBPanel panel_main;
+    private NCDataSourceVO rememberedConnection;
     JBTextField url;
     JBTextField user;
-    JBTextField pass;
+    com.intellij.ui.components.JBPasswordField pass;
     JBTextArea textFieldSerach;
     JButton buttonSearch;
     JBLabel labelInfo;
@@ -64,9 +73,9 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
         this.project = project;
         createCenterPanel();
         init();
-        setOKButtonText("查看字典(生成临时文件 浏览器直接打开)");
-        setCancelButtonText("导出离线文件");
-        setTitle("生成BIP旗舰版系列数据字典");
+        setOKButtonText("在浏览器查看字典");
+        setCancelButtonText("关闭窗口");
+        setTitle("BIP 旗舰版数据字典");
 
         loadValues();
     }
@@ -74,74 +83,74 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
     private void createCenterPanel0() throws Exception {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         {
-            int x = 1;
-            int y = 1;
-            int w = 60;
-            int h = 40;
 
             panel_main = new JBPanel();
-            panel_main.setLayout(null);
-            panel_main.setBounds(0, 0, height, width);
-            jtab.addTab("选项", panel_main);
+            DialogForm.install(panel_main);
+            jtab.addTab("连接与导出选项", panel_main);
 
-            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
-
-            JBLabel label = new JBLabel("JDBC URL:");
-            label.setBounds(1, y, 100, 60);
-            panel_main.add(label);
+            JBLabel label = new JBLabel("JDBC URL");
+            DialogForm.addControl(panel_main, label, 0, 0, 1);
 
             url = new JBTextField();
-            url.setBounds(label.getX() + label.getWidth() + 3, y, 500, h);
-            panel_main.add(url);
+            url.getEmptyText().setText("留空使用 NC HOME 默认数据源");
+            DialogForm.addInput(panel_main, url, 1, 0, 1);
+            DialogForm.addControl(panel_main, TemporaryDatabaseDialog.button(getProject(), connection -> {
+                showConnection(connection);
+                rememberConnection(connection);
+            }), 2, 0, 0);
 
             label = new JBLabel("数据库用户:");
-            label.setBounds(1, y = url.getY() + url.getHeight() + 5, 100, 60);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 1, 1);
 
             user = new JBTextField();
-            user.setBounds(label.getX() + label.getWidth() + 3, y, 500, h);
-            panel_main.add(user);
+            DialogForm.addInput(panel_main, user, 1, 1, 0);
 
             label = new JBLabel("数据库密码:");
-            label.setBounds(1, y = user.getY() + user.getHeight() + 5, 100, 60);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 2, 1);
 
-            pass = new JBTextField();
-            pass.setBounds(label.getX() + label.getWidth() + 3, y, 500, h);
-            panel_main.add(pass);
+            pass = new com.intellij.ui.components.JBPasswordField();
+            DialogForm.addInput(panel_main, pass, 1, 2, 0);
 
             labelInfo = new JBLabel();
-            labelInfo.setBounds(1, y += pass.getHeight() + 3, getWidth(), h);
-            panel_main.add(labelInfo);
+            DialogForm.addControl(panel_main, labelInfo, 0, 4, 0);
 
             textFieldSerach = new JBTextArea();
             textFieldSerach.setEditable(true);
             textFieldSerach.setLineWrap(true);
             JBScrollPane jbScrollPane = new JBScrollPane(textFieldSerach);
-            jbScrollPane.setBounds(x = 1, y = labelInfo.getY() + labelInfo.getHeight() + 5, 500, h = 250);
-            panel_main.add(jbScrollPane);
+            DialogForm.addContent(panel_main, jbScrollPane, 5);
 
-            w = getWidth() - 10;
             buttonSearch = new JButton("搜索");
-            buttonSearch.setBounds(x += jbScrollPane.getWidth() + 5, y, w = 60, h = 40);
-            panel_main.add(buttonSearch);
+            DialogForm.addControl(panel_main, buttonSearch, 0, 3, 1);
 
             buttonTestDb = new JButton("测试数据库");
-            buttonTestDb.setBounds(x += w + 5, y, w = 100, h = 40);
-            panel_main.add(buttonTestDb);
+            DialogForm.addControl(panel_main, buttonTestDb, 1, 3, 1);
             buttonTestDb.addActionListener(this::testDbConnection);
 
             buttonClose = new JButton("关闭窗口");
-            buttonClose.setBounds(x += w + 5, y, w = 100, h = 40);
-            panel_main.add(buttonClose);
+            DialogForm.addControl(panel_main, buttonClose, 2, 3, 1);
             buttonClose.addActionListener(e -> close(0));
 
             buttonCacheClear = new JButton("清空缓存(不清空就会缓存到关闭idea为止)");
-            buttonCacheClear.setBounds(x += w + 5, y, w = 200, h = 40);
-            panel_main.add(buttonCacheClear);
+            DialogForm.addControl(panel_main, buttonCacheClear, 3, 3, 0);
             buttonCacheClear.addActionListener(e -> BIPLoadDataDictionaryAggVOUtil.cache.cleanUp());
+
+            // 快速查询使用当前输入的连接。 Quick lookup uses the connection currently shown in this dialog.
+            DictionaryLookupPanel lookup = new DictionaryLookupPanel(project, () -> getDataSource(false),
+                    BipDictionaryLookup::new, "租户 ID");
+            jtab.insertTab("快速查询", null, lookup, null, 0);
+            jtab.setSelectedComponent(lookup);
+            buttonSearch.addActionListener(event -> jtab.setSelectedComponent(lookup));
+            DocumentAdapter sourceChanged = new DocumentAdapter() {
+                @Override
+                protected void textChanged(@NotNull DocumentEvent event) {
+                    lookup.resetSource();
+                }
+            };
+            url.getDocument().addDocumentListener(sourceChanged);
+            user.getDocument().addDocumentListener(sourceChanged);
+            pass.getDocument().addDocumentListener(sourceChanged);
         }
 
         //设置点默认值
@@ -154,7 +163,9 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
     @Override
     protected void doOKAction() {
         try {
-            ConnectionUtil.initDataSourceClass(getDataSource(), project, contentPane);
+            NCDataSourceVO source = getDataSource();
+            String componentSql = textFieldSerach.getText();
+            ConnectionUtil.initDataSourceClass(source, project, contentPane);
             start = System.currentTimeMillis();
             Task.Backgroundable backgroundable = new Task.Backgroundable(project
                     , "正在生成...耗时会比较长(甚至一小时,数据库查询会自动缓存到内存,关闭idea前再导出会非常快)...完成后会自动打开...请耐心等待") {
@@ -170,6 +181,8 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
                                         "bip_data_dictionary_" + System.currentTimeMillis() + ".html")
                                 , false
                                 , indicator
+                                , source
+                                , componentSql
                         );
                     } catch (Throwable e) {
                         LogUtil.error(e.getMessage(), e);
@@ -190,6 +203,7 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
 
     public void export2Files() {
         NCDataSourceVO dataSource = getDataSource();
+        String componentSql = textFieldSerach.getText();
         if (dataSource == null) {
             LogUtil.infoAndHide("没有配置数据库连接哦!");
             return;
@@ -235,6 +249,8 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
                                 f
                                 , true
                                 , indicator
+                                , dataSource
+                                , componentSql
                         );
                     } catch (Throwable e) {
                         LogUtil.error(e.getMessage(), e);
@@ -254,17 +270,20 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
     }
 
     public void export2Files0(File f, boolean openDir, ProgressIndicator indicator) {
+        export2Files0(f, openDir, indicator, getDataSource(false), textFieldSerach.getText());
+    }
+
+    // 启动导出前固定连接和 SQL，让自动保存及控件读取留在界面线程。
+    // Capture the connection and SQL before exporting so preference saving and Swing reads stay on the UI thread.
+    private void export2Files0(File f, boolean openDir, ProgressIndicator indicator, NCDataSourceVO source, String componentSql) {
         if (f == null) {
             return;
         }
 
         try {
-            NCDataSourceVO ds = getDataSource();
-            ConnectionUtil.initDataSourceClass(ds, project, contentPane);
-
-            BIPLoadDataDictionaryAggVOUtil util = new BIPLoadDataDictionaryAggVOUtil(getProject(), ds);
+            BIPLoadDataDictionaryAggVOUtil util = new BIPLoadDataDictionaryAggVOUtil(getProject(), source);
             util.setIndicator(indicator);
-            util.setCompomentSql(textFieldSerach.getText());
+            util.setCompomentSql(componentSql);
             DataDictionaryAggVO agg = util.read();
 
             agg.setClassId2EnumValuesMap(null);
@@ -283,9 +302,9 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
             }*/
 
             String html = ProjectUtil.getResourceTemplatesUtf8Txt("nc_data_dictionary/index.html");
-            html = html.replace("{{DataDictionaryAggVOJsonString}}", str);
             html = html.replace("{{version}}", agg.getNcVersion());
             html = html.replace("<title>NC 数据字典", "<title>" + agg.getNcVersion() + " 数据字典");
+            html = html.replace("{{DataDictionaryAggVOJsonString}}", str.replace("<", "\\u003c"));
 
             String name = StringUtil.replaceAll(agg.getNcVersion(), ":", ".");
             name = StringUtil.replaceAll(name, "&", ".");
@@ -394,41 +413,92 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
 
     public NCDataSourceVO getDataSource(boolean save) {
         NCDataSourceVO ds = new NCDataSourceVO();
-        ds.setDatabaseUrl(getUrl().getText());
-        ds.setUser(getUser().getText());
-        ds.setPassword(getPass().getText());
-        ds.setPasswordOrgin(ds.getPassword());
-
-        if (save) {
-            FileUtil.writeUtf8String(JSON.toJSONString(ds)
-                    , new File(new File(getProject().getBasePath(), ".idea"), this.getClass().getSimpleName() + ".json")
-            );
+        String jdbcUrl = getUrl().getText().trim();
+        if (jdbcUrl.isEmpty()) {
+            // 手动留空时采用工程默认源。 Use the project's default source when the manual URL is blank.
+            List<NCDataSourceVO> sources = NCPropXmlUtil.readDataSources(project);
+            int selected = NCPropXmlUtil.getDefaultDataSourceIndex(project, sources);
+            if (selected >= 0) return sources.get(selected);
         }
-
+        ds.setDatabaseUrl(jdbcUrl);
+        ds.setUser(getUser().getText());
+        ds.setPassword(new String(getPass().getPassword()));
+        if (rememberedConnection != null && jdbcUrl.equals(rememberedConnection.getDatabaseUrl())) {
+            ds.setDriverClassName(rememberedConnection.getDriverClassName());
+        }
+        if (save && !jdbcUrl.isEmpty()) rememberConnection(ds);
         return ds;
     }
 
     public void loadValues() {
+        File settings = connectionFile();
+        if (!settings.isFile()) return;
         try {
-            String str = FileUtil.readUtf8String(
-                    new File(new File(getProject().getBasePath(), ".idea"), this.getClass().getSimpleName() + ".json")
-            );
-            if (StrUtil.isBlank(str)) {
-                return;
+            NCDataSourceVO source = JSON.parseObject(FileUtil.readUtf8String(settings), NCDataSourceVO.class);
+            if (source == null || StrUtil.isBlank(source.getDatabaseUrl())) return;
+            PasswordSafe safe = PasswordSafe.getInstance();
+            Credentials credentials = safe.get(passwordKey(source));
+            if (credentials != null) {
+                source.setPassword(credentials.getPasswordAsString());
+            } else if (source.getPassword() != null && !safe.isMemoryOnly()) {
+                // 迁移旧版明文密码，保留原连接；Password Safe 保存后清除工程文件中的明文。
+                // Migrate legacy plaintext credentials to Password Safe and keep the existing connection.
+                rememberConnection(source);
             }
-
-            NCDataSourceVO ds = JSON.parseObject(str, NCDataSourceVO.class);
-            getUrl().setText(ds.getDatabaseUrl());
-            getUser().setText(ds.getUser());
-            getPass().setText(ds.getPassword());
-        } catch (Throwable e) {
+            showConnection(source);
+        } catch (RuntimeException error) {
+            LogUtil.error("读取 BIP 字典连接配置失败", error);
         }
     }
 
+    private void showConnection(NCDataSourceVO source) {
+        rememberedConnection = source;
+        getUrl().setText(source.getDatabaseUrl());
+        getUser().setText(source.getUser());
+        getPass().setText(source.getPassword());
+    }
+
+    private void rememberConnection(NCDataSourceVO source) {
+        // 临时连接确认后立即记住。工程文件保存地址、用户和驱动，密码使用 IDEA Password Safe。
+        // Remember the connection on confirmation. Store URL, user and driver in project settings and the password in IDEA Password Safe.
+        try {
+            PasswordSafe safe = PasswordSafe.getInstance();
+            safe.set(passwordKey(source), new Credentials(source.getUser(), source.getPassword()));
+            NCDataSourceVO metadata = new NCDataSourceVO();
+            metadata.setDatabaseUrl(source.getDatabaseUrl());
+            metadata.setUser(source.getUser());
+            metadata.setDriverClassName(source.getDriverClassName());
+            FileUtil.writeUtf8String(JSON.toJSONString(metadata), connectionFile());
+            labelInfo.setText(safe.isMemoryOnly() ? "已保存连接配置，密码按 IDEA 设置仅保留在当前会话" : "已保存 BIP 字典连接");
+        } catch (RuntimeException error) {
+            labelInfo.setText("自动保存连接失败，当前窗口仍可使用该连接");
+            LogUtil.error("保存 BIP 字典连接配置失败", error);
+        }
+    }
+
+    private File connectionFile() {
+        return new File(new File(project.getBasePath(), ".idea"), getClass().getSimpleName() + ".json");
+    }
+
+    private CredentialAttributes passwordKey(NCDataSourceVO source) {
+        String connectionId = java.util.UUID.nameUUIDFromBytes(
+                source.getDatabaseUrl().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return new CredentialAttributes("NCDev/BIPDictionary/" + project.getLocationHash() + "/" + connectionId, source.getUser());
+    }
+
+    @NotNull
     @Override
-    public void doCancelAction() {
-        start = System.currentTimeMillis();
-        export2Files();
+    protected Action[] createActions() {
+        // 保留单独的离线导出入口，所有页签均可直接关闭。
+        // Keep offline export separate so users can dismiss the dialog from either tab.
+        Action offline = new AbstractAction("导出离线文件") {
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                start = System.currentTimeMillis();
+                export2Files();
+            }
+        };
+        return new Action[]{getOKAction(), offline, getCancelAction()};
     }
 
     @Override
@@ -461,7 +531,7 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
                     "from iuap_metadata_base.md_meta_component c \n " +
                     "where c.ytenant_id='0' \n " +
                     "order by c.pubts desc \n ");
-            labelInfo.setText("保存文件弹框 直接点击取消 不选择文件 就是关闭窗口！");
+            labelInfo.setText("导出离线文件时可选择保存目录");
         } catch (Throwable e) {
             e.printStackTrace();
             LogUtil.error(e.getMessage(), e);

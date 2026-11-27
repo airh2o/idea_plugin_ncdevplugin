@@ -1,5 +1,6 @@
 package com.air.nc5dev.ui.adddeffiled;
 
+import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
@@ -63,23 +64,20 @@ public class BatchAddFieldDialog extends DialogWrapper {
 
     private void createCenterPanel0() throws Exception {
         contentPane = new JBPanel();
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
-        contentPane.setLayout(null);
         JBPanel panel_main = contentPane;
+        // 将批量字段输入放在可扩展的内容区，方便粘贴和检查多行定义。
+        // Give the batch field editor an expandable content area for pasting and reviewing multiple definitions.
+        DialogForm.install(panel_main);
         {
-            int x = 1;
-            int y = 1;
 
             JBLabel label = new JBLabel("请输入内容： 字段编码 字段名称 字段类型 长度 回车换行， 用,，空格 \\t \\r | 均可分割!");
-            label.setBounds(x, y, 500, 40);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 0, 0);
 
             textArea = new JBTextArea();
             JBScrollPane sp = new JBScrollPane(textArea);
             textArea.setEditable(true);
             textArea.setAutoscrolls(true);
-            sp.setBounds(x, 60, getWidth() - 10, 500);
-            panel_main.add(sp);
+            DialogForm.addContent(panel_main, sp, 1);
 
             initListeners();
         }

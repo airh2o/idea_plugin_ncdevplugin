@@ -1,29 +1,12 @@
 package com.air.nc5dev.ui.compoment;
 
-import com.air.nc5dev.ui.PatcherDialog;
-import com.air.nc5dev.ui.patcherselectfile.PatcherSelectFilesTableMouseListenerImpl;
-import com.air.nc5dev.util.CollUtil;
-import com.air.nc5dev.util.idea.LogUtil;
-import com.air.nc5dev.vo.PatcherSelectFileVO;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
-import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBPanel;
 import com.intellij.ui.components.JBScrollPane;
-import com.intellij.ui.components.JBTabbedPane;
 import lombok.Data;
 import org.jetbrains.annotations.Nullable;
-import org.tangsu.mstsc.ui.BaseSimpleListTable;
-import org.tangsu.mstsc.vo.WindowSizeVO;
-
-import javax.swing.DefaultComboBoxModel;
+import javax.swing.Action;
 import javax.swing.JComponent;
-import javax.swing.JScrollPane;
-import javax.swing.table.DefaultTableModel;
-import java.sql.SQLException;
-import java.util.List;
-import java.util.Vector;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /***
  *     弹框UI        <br>
@@ -49,20 +32,18 @@ public class SimpleDialog extends DialogWrapper {
         createCenterPanel();
         init();
         setTitle(title);
+        setCancelButtonText("关闭");
     }
 
     @Override
-    public void doCancelAction() {
-        super.doCancelAction();
+    protected Action[] createActions() {
+        // 数据源和进程列表只负责浏览，关闭按钮不会让用户误以为会提交设置。
+        // Read-only source and process lists use a Close action so the footer does not imply a save.
+        return new Action[]{getCancelAction()};
     }
 
     public JComponent getContentPane() {
         return createCenterPanel();
-    }
-
-    @Override
-    protected void doOKAction() {
-        super.doOKAction();
     }
 
     @Override
@@ -76,7 +57,4 @@ public class SimpleDialog extends DialogWrapper {
         return this.getClass().getName();
     }
 
-    private void onCancel() {
-        dispose();
-    }
 }

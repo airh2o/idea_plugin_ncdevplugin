@@ -165,284 +165,169 @@ public class MstscDialog extends DialogWrapper {
     private void createCenterPanel0() throws Exception {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         JBLabel label;
 
         {
-            int x = 1;
-            int y = 1;
 
             panel_mstsc = new JBPanel();
-            panel_mstsc.setLayout(null);
-            panel_mstsc.setBounds(0, 0, 1200, 800);
-            jtab.addTab("远程地址列表", panel_mstsc);
+            // 让远程地址表占用剩余空间，选中的连接仍可通过下方表单编辑。
+            // Let the remote address table grow while keeping the selected connection editable in the form below.
+            DialogForm.install(panel_mstsc);
+            jtab.addTab("远程地址列表", DialogForm.scroll(panel_mstsc));
 
             tableModel = new DefaultTableModel(null, tableNames);
             table = new BaseSimpleListTable(tableModel);
             panel_table = new JBScrollPane(table);
             panel_table.setAutoscrolls(true);
-            panel_table.setBounds(1, 1, getWidth() - 50, 330);
-            panel_mstsc.add(panel_table);
+            DialogForm.addContent(panel_mstsc, panel_table, 1);
 
-            x = 1;
-            y = 340;
-            int w = 40;
-            int h = 30;
             label = new JBLabel("编码:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 2, 1);
 
-            x += w + 2;
-            w = 100;
             textField_code = new JBTextField();
-            textField_code.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_code);
+            DialogForm.addInput(panel_mstsc, textField_code, 1, 2, 0);
             textField_code.setColumns(10);
 
-            x += w + 2;
-            w = 40;
             label = new JBLabel("名称:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 3, 1);
 
-            x += w + 2;
-            w = 200;
             textField_name = new JBTextField();
             textField_name.setColumns(10);
-            textField_name.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_name);
+            DialogForm.addInput(panel_mstsc, textField_name, 1, 3, 0);
 
-            x += w + 2;
-            w = 40;
             label = new JBLabel("IP:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 4, 1);
 
-            x += w + 2;
-            w = 200;
             textField_ip = new JBTextField();
             textField_ip.setColumns(10);
-            textField_ip.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_ip);
+            DialogForm.addInput(panel_mstsc, textField_ip, 1, 4, 0);
 
-            x += w + 2;
-            w = 40;
             label = new JBLabel("端口:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 5, 1);
 
-            x += w + 2;
-            w = 70;
             textField_port = new JBTextField();
             textField_port.setColumns(10);
             textField_port.setText("3389");
-            textField_port.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_port);
+            DialogForm.addInput(panel_mstsc, textField_port, 1, 5, 0);
 
-            x += w + 2;
-            w = 65;
             label = new JBLabel("用户名:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 6, 1);
 
-            x += w + 2;
-            w = 120;
             textField_user = new JBTextField();
             textField_user.setColumns(10);
             textField_user.setText("Administrator");
-            textField_user.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_user);
+            DialogForm.addInput(panel_mstsc, textField_user, 1, 6, 0);
 
-            y += h + 3;
-            x = 1;
 
-            w = 40;
             label = new JBLabel("密码:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 7, 1);
 
-            x += w + 2;
-            w = 300;
             textField_pass = new JBTextField();
             textField_pass.setColumns(10);
-            textField_pass.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_pass);
+            DialogForm.addInput(panel_mstsc, textField_pass, 1, 7, 0);
 
-            x += w + 1;
-            w = 40;
             label = new JBLabel("排序:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 8, 1);
 
-            x += w + 2;
-            w = 70;
             textField_order = new JBTextField();
             textField_order.setColumns(10);
-            textField_order.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_order);
+            DialogForm.addInput(panel_mstsc, textField_order, 1, 8, 0);
 
-            x += w + 2;
-            w = 40;
             label = new JBLabel("备注:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 9, 1);
 
-            x += w + 2;
-            w = 420;
             textField_memo = new JBTextField();
             textField_memo.setColumns(10);
-            textField_memo.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_memo);
+            DialogForm.addInput(panel_mstsc, textField_memo, 1, 9, 0);
 
-            y += h + 3;
-            x = 1;
 
-            w = 65;
             label = new JBLabel("分辨率:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 10, 1);
 
-            x += w + 2;
-            w = 120;
             initSizeCombobox();
-            comboBox_size.setBounds(x, y, w, h);
-            panel_mstsc.add(comboBox_size);
+            DialogForm.addInput(panel_mstsc, comboBox_size, 1, 10, 1);
 
-            x += w + 2;
-            w = 60;
             textField_width = new JBTextField();
             textField_width.setColumns(10);
-            textField_width.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_width);
+            DialogForm.addInput(panel_mstsc, textField_width, 2, 10, 0);
 
-            x += w + 2;
-            w = 10;
             label = new JBLabel("*");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 11, 1);
 
-            x += w + 2;
-            w = 60;
             textField_higth = new JBTextField();
             textField_higth.setColumns(10);
-            textField_higth.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_higth);
+            DialogForm.addInput(panel_mstsc, textField_higth, 1, 11, 0);
 
-            x += w + 2;
-            w = 100;
             checkBox_full = new JBCheckBox("是否全屏");
             checkBox_full.setSelected(true);
-            checkBox_full.setBounds(x, y, w, h);
-            panel_mstsc.add(checkBox_full);
+            DialogForm.addControl(panel_mstsc, checkBox_full, 0, 12, 1);
 
-            x += w + 2;
-            w = 150;
             checkBox_disk = new JBCheckBox("映射本地硬盘");
-            checkBox_disk.setBounds(x, y, w, h);
-            panel_mstsc.add(checkBox_disk);
+            DialogForm.addControl(panel_mstsc, checkBox_disk, 1, 12, 0);
 
-            x += w + 2;
-            w = 150;
             checkBox_relink = new JBCheckBox("断开自动重连");
-            checkBox_relink.setBounds(x, y, w, h);
-            panel_mstsc.add(checkBox_relink);
+            DialogForm.addControl(panel_mstsc, checkBox_relink, 0, 13, 1);
 
-            x += w + 2;
-            w = 150;
             checkBox_wapper = new JBCheckBox("是否真实桌面");
-            checkBox_wapper.setBounds(x, y, w, h);
-            panel_mstsc.add(checkBox_wapper);
+            DialogForm.addControl(panel_mstsc, checkBox_wapper, 1, 13, 0);
 
-            y += h + 3;
-            x = 1;
 
-            w = 40;
             label = new JBLabel("行ID:");
-            label.setBounds(x, y, w, h);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 14, 1);
 
-            x += w + 2;
-            w = 300;
             textField_id = new JBTextField();
             textField_id.setColumns(10);
-            textField_id.setBounds(x, y, w, h);
-            panel_mstsc.add(textField_id);
+            DialogForm.addInput(panel_mstsc, textField_id, 1, 14, 0);
 
-            y += h + 5;
-            int hight = 35;
-            int width = 64;
             btnNewButton_add = new JButton("新增");
-            btnNewButton_add.setBounds(587, y, width, hight);
-            panel_mstsc.add(btnNewButton_add);
+            DialogForm.addControl(panel_mstsc, btnNewButton_add, 0, 15, 1);
 
             btnNewButton_del = new JButton("删除");
             // btnNewButton_del.setForeground(new Color(0, 0, 0));
             // btnNewButton_del.setBackground(new Color(255, 0, 0));
-            btnNewButton_del.setBounds(520, y, width, hight);
-            panel_mstsc.add(btnNewButton_del);
+            DialogForm.addControl(panel_mstsc, btnNewButton_del, 1, 15, 1);
 
             textField_search = new JBTextField();
-            textField_search.setBounds(77, y, 433, hight);
-            panel_mstsc.add(textField_search);
+            DialogForm.addInput(panel_mstsc, textField_search, 1, 0, 0);
             textField_search.setColumns(10);
 
             label = new JBLabel("过滤:");
-            label.setBounds(10, y, 54, hight);
-            panel_mstsc.add(label);
+            DialogForm.addControl(panel_mstsc, label, 0, 0, 1);
 
             btnNewButton_save = new JButton("保存");
-            btnNewButton_save.setBounds(655, y, width, hight);
-            panel_mstsc.add(btnNewButton_save);
+            DialogForm.addControl(panel_mstsc, btnNewButton_save, 2, 15, 1);
 
             btnNewButton_reload = new JButton("刷新");
-            btnNewButton_reload.setBounds(725, y, width, hight);
-            panel_mstsc.add(btnNewButton_reload);
+            DialogForm.addControl(panel_mstsc, btnNewButton_reload, 3, 15, 0);
             btnNewButton_link = new JButton("连接");
 
             // btnNewButton_link.setForeground(new Color(0, 255, 0));
             //  btnNewButton_link.setFont(UIManager.getFont("Button.font"));
-            btnNewButton_link.setBounds(797, y, 60, hight);
-            panel_mstsc.add(btnNewButton_link);
+            DialogForm.addControl(panel_mstsc, btnNewButton_link, 0, 16, 1);
 
             btnNewButton_export = new JButton("导出");
-            btnNewButton_export.setBounds(
-                    btnNewButton_link.getX() + btnNewButton_link.getWidth() + 3
-                    , y
-                    , 54
-                    , hight);
-            panel_mstsc.add(btnNewButton_export);
+            DialogForm.addControl(panel_mstsc, btnNewButton_export, 1, 16, 1);
 
             btnNewButton_import = new JButton("导入");
-            btnNewButton_import.setBounds(
-                    btnNewButton_export.getX() + btnNewButton_export.getWidth() + 3
-                    , y
-                    , 54
-                    , hight);
-            panel_mstsc.add(btnNewButton_import);
+            DialogForm.addControl(panel_mstsc, btnNewButton_import, 2, 16, 0);
 
             initListeners();
         }
 
         {
-            int x = 21;
-            int y = 16;
-            int height = 30;
-            int width = 600;
 
             panel_info = new JBPanel();
-            panel_info.setLayout(null);
-            panel_info.setBounds(0, 0, 1200, 800);
-            jtab.addTab("数据库地址等信息", panel_info);
+            // 数据库文件设置单独滚动，路径过长时仍能使用目录按钮。
+            // Keep database-file settings scrollable so long paths do not crowd out the directory action.
+            DialogForm.install(panel_info);
+            jtab.addTab("数据库地址", DialogForm.scroll(panel_info));
 
             label = new JBLabel("远程桌面管理(双击行立即连接),数据库文件地址:");
-            label.setBounds(x, y += height + 5, 400, height);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 0, 0);
             textField_dbfile = new JBTextField(BaseDao.getDefualtDBFile());
-            textField_dbfile.setBounds(x, y += height + 5, 700, height);
-            panel_info.add(textField_dbfile);
+            DialogForm.addInput(panel_info, textField_dbfile, 0, 1, 0);
 
             JButton openDir = new JButton("打开数据库文件所在文件夹");
-            openDir.setBounds(x, y += height + 5, 150, height);
             openDir.addActionListener(e -> {
                 try {
                     IoUtil.tryOpenFileExpolor(new File(textField_dbfile.getText()));
@@ -450,7 +335,7 @@ public class MstscDialog extends DialogWrapper {
                     LogUtil.error(ex.getMessage(), ex);
                 }
             });
-            panel_info.add(openDir);
+            DialogForm.addControl(panel_info, openDir, 0, 2, 0);
         }
 
         //设置点默认值

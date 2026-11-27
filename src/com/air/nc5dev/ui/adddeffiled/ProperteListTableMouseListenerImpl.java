@@ -61,10 +61,12 @@ public class ProperteListTableMouseListenerImpl implements MouseListener {
         item = new JMenuItem("批量新增字段");
         popup.add(item);
         item.addActionListener(event -> {
+            // 将选中行转换成模型索引后再批量插入，排序后也能写到正确的位置。
+            // Use the selected model row when opening batch insert so sorted views still insert in the right place.
             new BatchAddFieldDialog(mainPanel.getProject()
                     , mainPanel.getTablePropertis()
                     , mainPanel
-                    , mainPanel.getTablePropertis().getSelectedRow()).show();
+                    , mainPanel.selectedFieldIndex()).show();
         });
 
         item = new JMenuItem("复制选中行");
@@ -91,7 +93,7 @@ public class ProperteListTableMouseListenerImpl implements MouseListener {
         item = new JMenuItem("粘贴到当前行后");
         popup.add(item);
         item.addActionListener(event -> {
-            mainPanel.past2LineAfter(mainPanel.getCopyedPropertis(), mainPanel.getTablePropertis().getSelectedRow() + 1);
+            mainPanel.past2LineAfter(mainPanel.getCopyedPropertis(), mainPanel.selectedFieldIndex() + 1);
         });
         item.setEnabled(CollUtil.isNotEmpty(mainPanel.getCopyedPropertis()));
 
@@ -106,6 +108,7 @@ public class ProperteListTableMouseListenerImpl implements MouseListener {
                     p.setState(VOStatus.DELETED);
                 }
             }
+            mainPanel.fieldsModified();
         });
         item.setEnabled(CollUtil.isNotEmpty(mainPanel.getSelects()));
 

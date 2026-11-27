@@ -1,5 +1,7 @@
 package com.air.nc5dev.ui.exportbmf;
 
+import com.air.nc5dev.ui.TemporaryDatabaseDialog;
+import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.io.FileUtil;
 import com.air.nc5dev.enums.NcVersionEnum;
 import com.air.nc5dev.util.CollUtil;
@@ -26,6 +28,7 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBPanel;
@@ -124,20 +127,16 @@ public class ExportbmfDialog extends DialogWrapper {
     private void createCenterPanel0() throws Exception {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         {
-            int x = 1;
-            int y = 1;
-            int w = 60;
-            int h = 40;
 
             panel_main = new JBPanel();
-            panel_main.setLayout(null);
-            panel_main.setBounds(0, 0, 1200, 800);
+            // 把数据库和筛选选项放在组件表上方，让大量组件可以在可伸缩的表格中浏览。
+            // Keep the database and filters above a resizable component table for browsing larger result sets.
+            DialogForm.install(panel_main);
             jtab.addTab("元数据列表", panel_main);
 
             comboBoxModelNCVersion = new DefaultComboBoxModel<>(NcVersionEnum.values());
-            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
+            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.readDataSources(getProject());
             comboBoxModelDb = new DefaultComboBoxModel<>(new Vector(
                     dataSourceVOS.stream()
                             .map(v -> v.getDataSourceName() + '/' + v.getUser())
@@ -145,50 +144,42 @@ public class ExportbmfDialog extends DialogWrapper {
             ));
 
             JBLabel label = new JBLabel("NC版本:");
-            label.setBounds(1, y, w, 60);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 0, 1);
             comboBoxNCVersion = new ComboBox(comboBoxModelNCVersion);
-            comboBoxNCVersion.setBounds(x + w, y, 150, h);
-            panel_main.add(comboBoxNCVersion);
+            DialogForm.addInput(panel_main, comboBoxNCVersion, 1, 0, 0);
 
             label = new JBLabel("数据源:");
-            label.setBounds(x += w + 155, y, w, h);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 1, 1);
             comboBoxDb = new ComboBox(comboBoxModelDb);
-            comboBoxDb.setBounds(x += w, y, 150, h);
-            panel_main.add(comboBoxDb);
+            comboBoxDb.setSelectedIndex(NCPropXmlUtil.getDefaultDataSourceIndex(getProject(), dataSourceVOS));
+            DialogForm.addInput(panel_main, comboBoxDb, 1, 1, 1);
+            DialogForm.addControl(panel_main,
+                    TemporaryDatabaseDialog.selectorButton(getProject(), comboBoxDb), 2, 1, 0);
 
             checkBoxOnlyNoMatch = new JBCheckBox("只显示版本不一致的");
-            checkBoxOnlyNoMatch.setBounds(x += 155, y, 140, h);
-            panel_main.add(checkBoxOnlyNoMatch);
+            DialogForm.addControl(panel_main, checkBoxOnlyNoMatch, 0, 2, 1);
 
             checkBoxOnlyHasFile = new JBCheckBox("只显示能找到文件的");
-            checkBoxOnlyHasFile.setBounds(x += 145, y, 140, h);
-            panel_main.add(checkBoxOnlyHasFile);
+            DialogForm.addControl(panel_main, checkBoxOnlyHasFile, 1, 2, 1);
 
             checkBoxOnlyBmf = new JBCheckBox("只显示BMF");
-            checkBoxOnlyBmf.setBounds(x += 145, y, 140, h);
-            panel_main.add(checkBoxOnlyBmf);
+            DialogForm.addControl(panel_main, checkBoxOnlyBmf, 2, 2, 0);
 
             textFieldSerach = new JBTextArea();
             textFieldSerach.setEditable(true);
             textFieldSerach.setLineWrap(true);
-            textFieldSerach.setBounds(x = 1, y += h + 5, w = getWidth() - 200, h = 150);
-            panel_main.add(textFieldSerach);
+            DialogForm.addInput(panel_main, textFieldSerach, 0, 3, 1);
 
             buttonSearch = new JButton("搜索");
-            buttonSearch.setBounds(x += w + 5, y, w = 100, h = 40);
-            panel_main.add(buttonSearch);
+            DialogForm.addControl(panel_main, buttonSearch, 1, 3, 0);
 
             labelInfo = new JBLabel();
-            labelInfo.setBounds(1, y = 45 + 150 + 40, getWidth() - 50, 30);
-            panel_main.add(labelInfo);
+            DialogForm.addControl(panel_main, labelInfo, 0, 4, 0);
             tableModel = new DefaultTableModel(null, tableNames);
             table = new BmfListTable(tableModel, this);
             panel_table = new JBScrollPane(table);
             panel_table.setAutoscrolls(true);
-            panel_table.setBounds(x = 1, y = 45 + 150 + 40 + 25, getWidth() - 50, 330);
-            panel_main.add(panel_table);
+            DialogForm.addContent(panel_main, panel_table, 5);
 
             initListeners();
         }
@@ -204,7 +195,7 @@ public class ExportbmfDialog extends DialogWrapper {
      */
     public void onSearch(ActionEvent e) {
         ConnectionUtil.initDataSourceClass(
-                NCPropXmlUtil.getDataSourceVOS(getProject()).get(comboBoxDb.getSelectedIndex())
+                selectedDataSource()
                 , project
                 , contentPane);
 
@@ -221,7 +212,7 @@ public class ExportbmfDialog extends DialogWrapper {
         ResultSet rs = null;
         try {
             String sql = textFieldSerach.getText().trim();
-            NCDataSourceVO ds = NCPropXmlUtil.getDataSourceVOS(getProject()).get(comboBoxDb.getSelectedIndex());
+            NCDataSourceVO ds = selectedDataSource();
             con = ConnectionUtil.getConn(ds);
             st = con.createStatement();
             rs = st.executeQuery(sql);
@@ -303,72 +294,73 @@ public class ExportbmfDialog extends DialogWrapper {
         // super.doOKAction();
     }
 
-    public void export2Files(List<SearchComponentVO> vs) {
-        Task.Backgroundable backgroundable = new Task.Backgroundable(project, "正在导出...请耐心等待") {
-            @Override
-            public void run(@NotNull ProgressIndicator indicator) {
-                try {
-                    export2Files0(vs, indicator);
-                } finally {
-                }
-            }
-        };
-        backgroundable.setCancelText("停止任务");
-        backgroundable.setCancelTooltipText("停止这个任务");
-        ProgressManager.getInstance().run(backgroundable);
-    }
-
-    public void export2Files0(List<SearchComponentVO> vs, ProgressIndicator indicator) {
-        //选择保存位置
-        File outDir = new File(getProject().getBasePath(), "数据库导出的元数据文件");
-        if (!outDir.exists()) {
-            outDir.mkdirs();
-        }
-
-        JFileChooser fileChooser = new JFileChooser();
-        fileChooser.setDialogType(JFileChooser.SAVE_DIALOG);
-        fileChooser.setCurrentDirectory(outDir);
-        fileChooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-        fileChooser.setDialogTitle("选择保存路径(选择文件夹):");
-        int flag = fileChooser.showSaveDialog(null);
-        if (flag == JFileChooser.APPROVE_OPTION
-                && fileChooser.getSelectedFile() != null) {
-            outDir = fileChooser.getSelectedFile();
-        } else {
-            outDir = null;
-        }
-
-        if (outDir == null) {
+    // 在启动后台导出前确认组件、数据源和目录，并固定本次导出的选择。
+    // Validate components, source, and destination before starting the job, then capture the selection for that export.
+    public void export2Files(List<SearchComponentVO> components) {
+        if (components == null || components.isEmpty()) {
+            Messages.showInfoMessage(project, "请先查询或选择要导出的元数据组件", "导出元数据");
             return;
         }
+        NCDataSourceVO source = selectedDataSource();
+        if (source == null) {
+            Messages.showErrorDialog(project, "请选择或录入数据库连接", "导出元数据");
+            return;
+        }
+        JFileChooser chooser = new JFileChooser(new File(getProject().getBasePath()));
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        chooser.setDialogTitle("选择元数据导出目录");
+        if (chooser.showSaveDialog(contentPane) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File destination = chooser.getSelectedFile();
+        ConnectionUtil.initDataSourceClass(source, project, contentPane);
+        List<SearchComponentVO> selection = new ArrayList<>(components);
+        ProgressManager.getInstance().run(new Task.Backgroundable(project, "正在导出元数据", true) {
+            private final List<String> failures = new ArrayList<>();
 
-        Connection con = null;
-        try {
-            NCDataSourceVO ds = NCPropXmlUtil.getDataSourceVOS(getProject()).get(comboBoxDb.getSelectedIndex());
-            con = ConnectionUtil.getConn(ds);
-
-            for (SearchComponentVO v : vs) {
-                if (indicator.isCanceled()) {
-                    LogUtil.infoAndHide("手工取消任务完成，导出元数据文件: " + outDir.getPath());
-                    return;
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
+                try (Connection connection = ConnectionUtil.getConn(source)) {
+                    FileUtil.mkdir(destination);
+                    MetaBFMReadFromDatabaseUtil reader = new MetaBFMReadFromDatabaseUtil(connection);
+                    for (SearchComponentVO component : selection) {
+                        indicator.checkCanceled();
+                        indicator.setText2(component.getDisplayName());
+                        try {
+                            ComponentAggVO metadata = reader.readAggVO(component.getId(), project);
+                            String name = StringUtil.get(component.getFileName(),
+                                    component.getOwnModule() + '_' + component.getName() + ".bmf");
+                            File output = new File(destination, new File(name).getName());
+                            FileUtil.writeUtf8String(new MetaAggVOConvertToXmlUtil(metadata).toBmfStr(), output);
+                        } catch (Exception error) {
+                            failures.add(component.getName());
+                            LogUtil.error("导出元数据组件失败 " + component.getName(), error);
+                        }
+                    }
+                } catch (com.intellij.openapi.progress.ProcessCanceledException canceled) {
+                    throw canceled;
+                } catch (Exception error) {
+                    throw new IllegalStateException("导出元数据失败", error);
                 }
-                indicator.setText("导出： " + v.getName() + "  " + v.getDisplayName() + " 中...");
-                ComponentAggVO agg = new MetaBFMReadFromDatabaseUtil(con).readAggVO(v.getId(), getProject());
-                MetaAggVOConvertToXmlUtil metaXmlBuilder4NC6 = new MetaAggVOConvertToXmlUtil(agg);
-                String str = metaXmlBuilder4NC6.toBmfStr();
-                FileUtil.writeUtf8String(str, new File(outDir, StringUtil.get(v.getFileName()
-                        , v.getOwnModule() + '_' + v.getName() + ".bmf")));
             }
 
-            LogUtil.infoAndHide("导出元数据文件完成: " + outDir.getPath());
+            @Override
+            public void onSuccess() {
+                if (!failures.isEmpty()) {
+                    Messages.showWarningDialog(project, "以下元数据组件导出失败，请查看插件日志。\n"
+                            + String.join("、", failures), "元数据导出结果");
+                }
+                if (failures.size() < selection.size()) {
+                    IoUtil.tryOpenFileExpolor(destination);
+                }
+            }
 
-            IoUtil.tryOpenFileExpolor(outDir);
-        } catch (Throwable e) {
-            e.printStackTrace();
-            LogUtil.error(e.getMessage(), e);
-        } finally {
-            IoUtil.close(con);
-        }
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
+                LogUtil.error(error.getMessage(), error);
+                Messages.showErrorDialog(project, error.toString(), "导出元数据失败");
+            }
+        });
     }
 
     public static void searchAllBmfFile(ProgressIndicator indicator, Project project) {
@@ -575,6 +567,13 @@ public class ExportbmfDialog extends DialogWrapper {
         }
 
         return this.contentPane;
+    }
+
+    // 查询和导出共享当前连接，避免选中临时库后又从默认库读取组件。
+    // Share the active connection between query and export so selecting a temporary database also applies to component export.
+    private NCDataSourceVO selectedDataSource() {
+        return TemporaryDatabaseDialog.selected(comboBoxDb,
+                index -> NCPropXmlUtil.getDataSource(getProject(), index));
     }
 
     public void initDefualtValues() {

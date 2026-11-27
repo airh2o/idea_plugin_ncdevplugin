@@ -47,10 +47,32 @@ public class QueryClassVOListUtil {
 
             rs = st.executeQuery();
 
+            boolean hasTableColumn = false;
+            java.sql.ResultSetMetaData metadata = rs.getMetaData();
+            for (int column = 1; column <= metadata.getColumnCount(); column++) {
+                if ("defaulttablename".equalsIgnoreCase(metadata.getColumnLabel(column))) {
+                    hasTableColumn = true;
+                    break;
+                }
+            }
             ArrayList<ClassDTO> vs = new VOArrayListResultSetExtractor<ClassDTO>(ClassDTO.class).extractData(rs);
 
             if (vs == null) {
                 vs = new ArrayList<>();
+            }
+
+            // 早期 NC 把实体物理表名放在 md_table。按实际列结构选择与原字典一致的读取方式。
+            // Older NC versions store physical names in md_table; use the same schema distinction as the dictionary.
+            if (!hasTableColumn && vs.stream().anyMatch(v -> ClassDTO.CLASSTYPE_ENTITY.equals(v.getClassType()))) {
+                try (PreparedStatement lookup = con.prepareStatement("select name from md_table where id=?")) {
+                    for (ClassDTO v : vs) {
+                        if (!ClassDTO.CLASSTYPE_ENTITY.equals(v.getClassType())) continue;
+                        lookup.setString(1, v.getId());
+                        try (ResultSet table = lookup.executeQuery()) {
+                            if (table.next()) v.setDefaultTableName(table.getString(1));
+                        }
+                    }
+                }
             }
 
             for (ClassDTO v : vs) {

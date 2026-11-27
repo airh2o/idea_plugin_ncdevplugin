@@ -1,8 +1,8 @@
 package com.air.nc5dev.ui.listener;
 
 import com.air.nc5dev.acion.NC5HomePathConfigAction;
-import com.air.nc5dev.enums.NcVersionEnum;
 import com.air.nc5dev.ui.NC5HomeConfigDiaLogPanel;
+import com.air.nc5dev.ui.TemporaryDatabaseDialog;
 import com.air.nc5dev.util.NCPassWordUtil;
 import com.air.nc5dev.util.NCPropXmlUtil;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
@@ -12,6 +12,7 @@ import com.air.nc5dev.util.jdbc.ConnectionUtil;
 import com.air.nc5dev.vo.NCDataSourceVO;
 import com.intellij.openapi.fileChooser.FileChooser;
 import com.intellij.openapi.fileChooser.FileChooserDescriptor;
+import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.vfs.VirtualFile;
 import org.apache.commons.lang3.StringUtils;
@@ -30,6 +31,7 @@ import java.util.List;
  * NC5HomeConfigDialogUI 的监听器
  */
 public class NC5HomeConfigDialogUIListener {
+    private boolean reloadingDataSources;
     private NC5HomeConfigDiaLogPanel ui;
 
     /**
@@ -38,12 +40,16 @@ public class NC5HomeConfigDialogUIListener {
      * @param e
      */
     private void OnTestDb(ActionEvent e) {
-        NCPropXmlUtil.loadConfFromFile(ProjectNCConfigUtil.getNCHomePath());
-        if (NCPropXmlUtil.isDataSourceEmpty()) {
+        NCDataSourceVO temporary = ui.getTemporaryConnection();
+        if (temporary != null) {
+            TemporaryDatabaseDialog.testConnection(ui.getProject(), ui, temporary);
             return;
         }
-        int selectedIndex = ui.comboBox_datasource.getSelectedIndex();
-        NCDataSourceVO ds = NCPropXmlUtil.get(selectedIndex);
+        NCDataSourceVO ds = NCPropXmlUtil.getDataSource(ui.getProject(), ui.comboBox_datasource.getSelectedIndex());
+        if (ds == null) {
+            Messages.showErrorDialog(ui.getProject(), "请先选择 NC 数据源", "数据库连接");
+            return;
+        }
         ds.setPassword(ui.getTextField_pass().getText());
 
         ConnectionUtil.initDataSourceClass(ds
@@ -54,17 +60,16 @@ public class NC5HomeConfigDialogUIListener {
     }
 
     private void OnTempInputPass(ActionEvent e) {
-        NCPropXmlUtil.loadConfFromFile(ProjectNCConfigUtil.getNCHomePath());
-        if (NCPropXmlUtil.isDataSourceEmpty()) {
+        NCDataSourceVO ds = NCPropXmlUtil.getDataSource(ui.getProject(), ui.comboBox_datasource.getSelectedIndex());
+        if (ds == null) {
+            Messages.showErrorDialog(ui.getProject(), "请先选择 NC 数据源", "数据库连接");
             return;
         }
-        int selectedIndex = ui.comboBox_datasource.getSelectedIndex();
-        NCDataSourceVO ds = NCPropXmlUtil.get(selectedIndex);
-        ds.setPassword(JOptionPane.showInputDialog(ui, "请输入数据库密码，放心不会保存 不会写入nchome！单纯临时使用。"
-                , ui.getTextField_pass().getText()));
-        ui.getTextField_pass().setText(ds.getPassword());
-
-        NCPassWordUtil.TEMP_PASS.put(ProjectNCConfigUtil.getNCHomePath() + ":" + ds.getDataSourceName(), ds.getPassword());
+        String password = JOptionPane.showInputDialog(ui, "请输入本次使用的数据库密码", ui.getTextField_pass().getText());
+        if (password == null) return;
+        ui.getTextField_pass().setText(password);
+        String home = ProjectNCConfigUtil.getNCHomePath(ui.getProject());
+        NCPassWordUtil.TEMP_PASS.put(home + ":" + ds.getDataSourceName(), password);
     }
 
     /**
@@ -129,8 +134,8 @@ public class NC5HomeConfigDialogUIListener {
      * 读取 NC的各种基本配置信息
      */
     private void readNCConfig() {
-        ProjectNCConfigUtil.setNCHomePath(ui.textField_home.getText());
-        NCPropXmlUtil.loadConfFromFile(ProjectNCConfigUtil.getNCHomePath());
+        ProjectNCConfigUtil.setNCConfigPropertice(ui.getProject(), ProjectNCConfigUtil.KEY_PROJECT_NC_CONFIG_NCHOME,
+                ui.textField_home.getText());
         loadConf();
     }
 
@@ -172,20 +177,29 @@ public class NC5HomeConfigDialogUIListener {
      * @param e
      */
     public void OnSave(@Nullable ActionEvent e) {
-        ProjectNCConfigUtil.setNCHomePath(ui.textField_home.getText());
-        ProjectNCConfigUtil.setNCClientIP(ui.textField_clientip.getText());
-        ProjectNCConfigUtil.setNCClientPort(ui.textField_cientport.getText());
-        ProjectNCConfigUtil.setNCConfigPropertice("libScope", ui.comboBox_libScope.getSelectedItem().toString());
-        ProjectNCConfigUtil.setNCConfigPropertice("nc.version", ui.comboBox_ncversion.getSelectedItem().toString());
-        ProjectNCConfigUtil.saveConfig2File();
-        //NCPropXmlUtil.saveDataSources();
+        Project project = ui.getProject();
+        ProjectNCConfigUtil.setNCConfigPropertice(project, ProjectNCConfigUtil.KEY_PROJECT_NC_CONFIG_NCHOME,
+                ui.textField_home.getText());
+        ProjectNCConfigUtil.setNCConfigPropertice(project, ProjectNCConfigUtil.KEY_PROJECT_NC_CONFIG_CLIENT_IP,
+                ui.textField_clientip.getText());
+        ProjectNCConfigUtil.setNCConfigPropertice(project, ProjectNCConfigUtil.KEY_PROJECT_NC_CONFIG_CLIENT_PORT,
+                ui.textField_cientport.getText());
+        ProjectNCConfigUtil.setNCConfigPropertice(project, "libScope", ui.comboBox_libScope.getSelectedItem().toString());
+        ProjectNCConfigUtil.setNCConfigPropertice(project, "nc.version", ui.comboBox_ncversion.getSelectedItem().toString());
+        // 按名称保存默认源，让 prop.xml 调整顺序后仍能恢复同一条连接。
+        // Save the default by name so the same source can be restored even after prop.xml is reordered.
+        Object selected = ui.comboBox_datasource.getSelectedItem();
+        if (selected != null) {
+            ProjectNCConfigUtil.setNCConfigPropertice(project, ProjectNCConfigUtil.KEY_DEFAULT_DATA_SOURCE, selected.toString());
+        }
+        ProjectNCConfigUtil.saveConfig2File(project);
     }
 
     /**
      * 数据源选择改变
      */
     private void onDataSourceSelectChange(ItemEvent event) {
-        if (event.getStateChange() != ItemEvent.DESELECTED) {
+        if (reloadingDataSources || event.getStateChange() != ItemEvent.SELECTED) {
             return;
         }
 
@@ -193,24 +207,14 @@ public class NC5HomeConfigDialogUIListener {
             return;
         }
 
-        //把编辑值 放入到 数据源 配置变量里
-        String old = event.getItem().toString();
-        NCDataSourceVO oldDs = NCPropXmlUtil.get(old);
-        oldDs.setDatabaseUrl(ui.textField_ip.getText());
-        oldDs.setOidMark(ui.textField_oidmark.getText());
-        oldDs.setUser(ui.textField_user.getText());
-        oldDs.setPassword(NCPassWordUtil.encode(ui.textField_pass.getText()));
-        oldDs.setMinCon(ui.textField_minConCout.getText());
-        oldDs.setMaxCon(ui.textField_maxConCount.getText());
-        oldDs.setDatabaseType(ui.comboBox_dbtype.getSelectedItem().toString());
-        oldDs.setDataSourceClassName(ProjectNCConfigUtil.dsTypeClasss[ui.comboBox_dbtype.getSelectedIndex()]);
-
-
-        //显示最新选择的
-        if (ui.comboBox_datasource.getSelectedItem() != null) {
-            String now = ui.comboBox_datasource.getSelectedItem().toString();
-            NCDataSourceVO ds = NCPropXmlUtil.get(now);
-            showDataSource2UI(ds);
+        NCDataSourceVO ds = NCPropXmlUtil.getDataSource(ui.getProject(), ui.comboBox_datasource.getSelectedIndex());
+        if (ds != null) {
+            reloadingDataSources = true;
+            try {
+                showDataSource2UI(ds);
+            } finally {
+                reloadingDataSources = false;
+            }
         }
     }
 
@@ -226,12 +230,14 @@ public class NC5HomeConfigDialogUIListener {
      * @Param [event]
      */
     private void onDbTypeSelectChange(ItemEvent event) {
-        if (event.getStateChange() != ItemEvent.DESELECTED) {
+        if (reloadingDataSources || ui.comboBox_datasource.getSelectedItem() == null
+                || event.getStateChange() != ItemEvent.DESELECTED) {
             return;
         }
         //显示最新选择的
         String dataSourceName = ui.comboBox_datasource.getSelectedItem().toString();
         NCDataSourceVO ds = NCPropXmlUtil.get(dataSourceName);
+        if (ds == null) return;
         String dataBaseType = ui.comboBox_dbtype.getSelectedItem().toString();
         ds.setDriverClassName(getJdbcClassNameByDbType(dataBaseType));
         ds.setDataSourceClassName(ds.getDriverClassName());
@@ -291,22 +297,13 @@ public class NC5HomeConfigDialogUIListener {
      * 载入NC配置到界面
      */
     private void loadConf() {
-        ui.textField_home.setText(ProjectNCConfigUtil.getNCHomePath());
-        ui.textField_clientip.setText(ProjectNCConfigUtil.getNCClientIP());
-        ui.textField_cientport.setText(ProjectNCConfigUtil.getNCClientPort());
-        ui.comboBox_libScope.setSelectedItem(ProjectNCConfigUtil.getConfigValue("libScope", "Provided"));
-        ui.comboBox_ncversion.setSelectedItem(ProjectNCConfigUtil.getConfigValue("nc.version",
-                ProjectNCConfigUtil.getNCVersion().toString()));
-
-        NCPropXmlUtil.loadConfFromFile(ProjectNCConfigUtil.getNCHomePath(ui.getProject()));
-        List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(ui.getProject());
-
-        if (null != dataSourceVOS && !dataSourceVOS.isEmpty()) {
-            putDataSourceVOs2UI(dataSourceVOS);
-        }
-
-        NcVersionEnum ncVersion = ProjectNCConfigUtil.getNCVersion(ui.getProject());
-        ui.comboBox_ncversion.setSelectedItem(ncVersion);
+        Project project = ui.getProject();
+        ui.textField_home.setText(ProjectNCConfigUtil.getNCHomePath(project));
+        ui.textField_clientip.setText(ProjectNCConfigUtil.getNCClientIP(project));
+        ui.textField_cientport.setText(ProjectNCConfigUtil.getNCClientPort(project));
+        ui.comboBox_libScope.setSelectedItem(ProjectNCConfigUtil.getConfigValue(project, "libScope", "Provided"));
+        ui.comboBox_ncversion.setSelectedItem(ProjectNCConfigUtil.getNCVersion(project));
+        putDataSourceVOs2UI(NCPropXmlUtil.readDataSources(project));
     }
 
     /**
@@ -314,14 +311,18 @@ public class NC5HomeConfigDialogUIListener {
      *
      * @param dataSourceVOS
      */
+    // 加载下拉框期间屏蔽选中事件，避免逐条插入时读取尚未完成的选择。
+    // Suppress selection events while populating the dropdown to avoid reading a partially initialized selection.
     public void putDataSourceVOs2UI(List<NCDataSourceVO> dataSourceVOS) {
-        ui.comboBox_datasource.removeAllItems();
-        dataSourceVOS.forEach(ds -> ui.comboBox_datasource.addItem(ds.getDataSourceName()));
-
-        final int firstDsIndex = 0;
-        ui.comboBox_datasource.setSelectedIndex(firstDsIndex);
-        if (dataSourceVOS != null && !dataSourceVOS.isEmpty()) {
-            showDataSource2UI(dataSourceVOS.get(firstDsIndex));
+        reloadingDataSources = true;
+        try {
+            ui.comboBox_datasource.removeAllItems();
+            dataSourceVOS.forEach(ds -> ui.comboBox_datasource.addItem(ds.getDataSourceName()));
+            int index = NCPropXmlUtil.getDefaultDataSourceIndex(ui.getProject(), dataSourceVOS);
+            ui.comboBox_datasource.setSelectedIndex(index);
+            if (index >= 0) showDataSource2UI(dataSourceVOS.get(index));
+        } finally {
+            reloadingDataSources = false;
         }
     }
 
@@ -339,7 +340,7 @@ public class NC5HomeConfigDialogUIListener {
 
     public static final NC5HomeConfigDialogUIListener build(NC5HomeConfigDiaLogPanel setUI) {
         //每次弹出窗口 自动重新加载一次 插件配置文件
-        ProjectNCConfigUtil.initConfigFile(ProjectUtil.getProject());
+        ProjectNCConfigUtil.initConfigFile(setUI.getProject());
 
         NC5HomeConfigDialogUIListener nC5HomeConfigDialogUIListner = new NC5HomeConfigDialogUIListener(setUI);
 

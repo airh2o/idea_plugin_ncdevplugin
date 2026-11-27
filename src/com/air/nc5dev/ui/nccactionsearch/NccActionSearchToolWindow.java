@@ -1,11 +1,13 @@
 package com.air.nc5dev.ui.nccactionsearch;
 
+import com.air.nc5dev.util.NcSearchQuery;
 import com.intellij.codeInsight.navigation.NavigationUtil;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.startup.StartupManager;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
 import com.intellij.ui.JBColor;
+import com.intellij.ui.DocumentAdapter;
 import com.intellij.ui.components.JBList;
 import com.intellij.ui.content.Content;
 import com.intellij.ui.content.ContentFactory;
@@ -15,9 +17,11 @@ import javax.swing.DefaultListModel;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.ListCellRenderer;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
+import javax.swing.event.DocumentEvent;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * @Author air Email: 209308343@qq.com
@@ -42,15 +46,17 @@ public class NccActionSearchToolWindow implements ToolWindowFactory {
                     JBList<RequestPath> jbList = restListForm.getJbList();
                     List<RequestPath> requestPaths = RequestPathUtil.findAllRequestInProject(project);
 
-                    // 搜索框
-                    restListForm.getRequestSearch().addKeyListener(new KeyAdapter() {
+                    // 输入和粘贴使用相同的模糊搜索，并按相关度排序。
+                    // Apply ranked fuzzy search to both typed and pasted queries.
+                    restListForm.getRequestSearch().getDocument().addDocumentListener(new DocumentAdapter() {
                         @Override
-                        public void keyReleased(KeyEvent e) {
-                            String value = restListForm.getRequestSearch().getText();
-                            List<RequestPath> requests = RequestPathUtil.findAllRequestInProject(project);
-                            // 模糊搜索
-                            requests.removeIf(item -> !item.getPath().toLowerCase().contains(value.toLowerCase()));
-
+                        protected void textChanged(@NotNull DocumentEvent event) {
+                            NcSearchQuery query = new NcSearchQuery(restListForm.getRequestSearch().getText());
+                            List<RequestPath> requests = RequestPathUtil.findAllRequestInProject(project).stream()
+                                    .map(item -> Map.entry(item, query.score(item.getPath(), item.getMethod(), item.getModuleName())))
+                                    .filter(match -> match.getValue() >= 0)
+                                    .sorted(Map.Entry.<RequestPath, Integer>comparingByValue(Comparator.reverseOrder()))
+                                    .map(Map.Entry::getKey).collect(Collectors.toList());
                             DefaultListModel<RequestPath> listModel = RequestPathUtil.getListModel(requests);
                             jbList.setModel(listModel);
                         }

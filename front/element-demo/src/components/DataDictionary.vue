@@ -2,9 +2,11 @@
   <div class="top">
     <el-container>
       <el-container>
-        <el-aside class="left-div-aside" v-drag v-show="showLeftTree">
+        <el-aside class="left-div-aside" :style="{ width: sidebarWidth + 'px' }" v-show="showLeftTree">
+          <div class="sidebar-title">对象浏览</div>
           <el-drawer
-              title="易用性设置"
+              title="数据字典显示设置"
+              append-to-body
               :visible.sync="showSettingPanel"
               :direction="'ltr'"
               class="left-div-aside-setting"
@@ -101,15 +103,15 @@
               <br>
               <el-switch active-text="不显示自定义项"
                          inactive-text="显示"
-                         v-model="hideDefFields" onchange="this.onHideDefFieldsChange">
+                         v-model="hideDefFields">
               </el-switch>
               <el-switch active-text="不显示引用模型字段"
                          inactive-text="显示"
-                         v-model="hideRefFields" onchange="this.onHideDefFieldsChange">
+                         v-model="hideRefFields">
               </el-switch>
               <el-switch active-text="只显示自定义项"
                          inactive-text="全部"
-                         v-model="onleyShowDefFields" onchange="this.onHideDefFieldsChange">
+                         v-model="onleyShowDefFields">
               </el-switch>
             </div>
           </el-drawer>
@@ -119,81 +121,84 @@
               clearable
               resize="both"
               v-model="filterText"
-              placeholder="搜索"
+              ref="globalSearch"
+              placeholder="搜索实体、表名或类名"
               size="small"
-              :suffix-icon="Search"
+              suffix-icon="el-icon-search"
           />
           <el-tree
-              v-drag
-              :default-expanded-keys="treeDefaultExpandedKeys"
+              :default-expanded-keys="rankedTree.expanded"
               :default-checked-keys="treeDefaultExpandedKeys"
               class="filter-tree"
               node-key="id"
-              :data="treeData"
+              :data="rankedTree.nodes"
               :props="defaultProps"
-              :filter-node-method="filterNode"
               ref="tree"
               :highlight-current="true"
               @node-click="handleTreeNodeClick"
-              empty-text="啥也没有找到啦"
+              empty-text="没有符合条件的对象"
           >
           </el-tree>
 
 
-<!--          <i class="el-icon-top tree-top-icon" v-on:click="this.handleTreeTopIconClick">顶部</i>-->
+          <div class="resize-handle" role="separator" aria-label="调整浏览区宽度" tabindex="0"
+               @mousedown.prevent="startResize" @keydown.left.prevent="resizeSidebar(-20)"
+               @keydown.right.prevent="resizeSidebar(20)"></div>
         </el-aside>
 
-        <el-container class="main-div">
-          <el-main class="main-button-backs-div">
-            <div>
-              <el-button
-                  v-on:click="showSettingPanel = !showSettingPanel"
-                  type="warning"
-                  size="mini"
-              >
-                易用性设置
-              </el-button>
-
-              <el-button
-                  link
-                  size="mini"
-                  type="primary"
-                  v-on:click="showLeftTree = !showLeftTree"
-              >隐藏/显示 左侧树
-              </el-button>
-              <el-button v-show="false" link size="mini" type="primary" v-on:click="switchExpandAll"
-              >展开/收起 左侧树
-              </el-button>
-              <el-button link size="mini" type="primary" v-on:click="expandByOpenTabs"
-              >{{ `左侧树展开到打开的页签` }}
-              </el-button>
-
-              <el-button link size="mini" type="danger" v-on:click="closeAllTab"
-              >关闭所有打开的标签: {{ tabsList.length }}
-              </el-button>
-
-              <el-button link size="mini" type="info" v-on:click="gotoBack"
-              >后退
-              </el-button>
-              <el-button link size="mini" type="info" v-on:click="gotoForward"
-              >前进
-              </el-button>
+        <el-container class="main-div" direction="vertical">
+          <el-main ref="dictionaryMain" class="main-button-backs-div">
+            <nav class="navigation-toolbar" aria-label="对象导航">
+              <el-button-group>
+                <el-button size="mini" icon="el-icon-arrow-left" :disabled="historyClassIdsIndex < 1" @click="gotoBack">后退</el-button>
+                <el-button size="mini" :disabled="historyClassIdsIndex >= historyClassIds.length - 1" @click="gotoForward">前进<i class="el-icon-arrow-right el-icon--right"></i></el-button>
+              </el-button-group>
+              <el-button size="mini" :disabled="!showTabsValue" @click="expandByOpenTabs">在树中定位</el-button>
+              <el-dropdown trigger="click" @command="openSavedObject">
+                <el-button size="mini" icon="el-icon-star-off">收藏与最近打开<i class="el-icon-arrow-down el-icon--right"></i></el-button>
+                <el-dropdown-menu slot="dropdown">
+                  <el-dropdown-item v-if="!savedObjects.length" disabled>暂无记录</el-dropdown-item>
+                  <el-dropdown-item v-for="object in savedObjects" :key="object.id" :command="object.id">
+                    {{ object.favorite ? '★ ' : '' }}{{ object.label }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </el-dropdown>
+              <el-button size="mini" :disabled="!tabsList.length" @click="closeAllTab">关闭全部</el-button>
+              <!-- 将目录和显示设置并入导航工具栏，为对象与字段腾出纵向空间。
+                   Keep sidebar and display controls with navigation to leave more room for entity fields. -->
+              <el-radio-group v-model="showLeftTree" size="mini" aria-label="左侧导航显示方式">
+                <el-radio-button :label="true">固定左侧</el-radio-button>
+                <el-radio-button :label="false">隐藏目录</el-radio-button>
+              </el-radio-group>
+              <el-button size="mini" icon="el-icon-setting" @click="showSettingPanel = !showSettingPanel">显示设置</el-button>
+            </nav>
+            <div v-if="!tabsList.length" class="dictionary-empty">
+              <i class="el-icon-collection"></i>
+              <h2>{{ totalClassVONum ? '选择一个对象查看字段' : '当前数据字典没有可浏览的对象' }}</h2>
+              <p v-if="totalClassVONum">可以从左侧目录进入，也可以用表名、类名或单据编码搜索。</p>
             </div>
 
-            <el-tabs
+            <el-tabs ref="objectTabs"
                 class="main-tabs"
+                :class="{ 'pin-object-header': pinObjectHeader }"
                 v-model="showTabsValue"
                 type="card"
                 closable
+                v-show="tabsList.length"
                 @edit="handleTabsEdit"
+                @tab-click="tabSelected"
             >
               <el-tab-pane
                   :key="item.name"
                   v-for="(item, index) in tabsList"
                   :label="item.title"
                   :name="item.name"
+                  lazy
               >
-                <div class="main-title-div">
+                <!-- 实体信息和操作栏一起固定，滚动字段时仍可查看和操作当前实体。
+                     Pin the entity summary and controls together so they stay usable while scrolling fields. -->
+                <div class="object-header" :ref="'objectHeader-' + item.name">
+                  <div class="main-title-div">
                   <el-link
                       v-if="item.nowClass && item.nowClass.displayName"
                       link
@@ -266,6 +271,9 @@
                   <div
                       v-if="item.nowCompoment && item.nowCompoment.classDTOS"
                       class="goto-button-div"
+                      tabindex="0"
+                      aria-label="横向滚动查看关联实体"
+                      @wheel="scrollRelated"
                   >
                     <el-button
                         class="goto-button"
@@ -282,21 +290,61 @@
                         cc.displayName +
                         " " +
                         (showSimpleClassName
-                            ? cc.fullClassName.substr(cc.fullClassName.lastIndexOf(".") + 1)
+                            ? (cc.fullClassName || "").split(".").pop()
                             : cc.fullClassName)
                       }}
                     </el-button>
                   </div>
                 </div>
 
+                  <div class="field-toolbar">
+                  <el-input v-model="item.fieldQuery" clearable size="small" prefix-icon="el-icon-search"
+                            placeholder="筛选字段名称、编码、类型或说明" aria-label="筛选字段"></el-input>
+                  <el-checkbox v-model="item.keysOnly">仅主键</el-checkbox>
+                  <el-checkbox v-model="pinObjectHeader" title="固定实体信息、表头和当前展开引用的父行">固定顶部</el-checkbox>
+                  <span class="field-count">{{ fieldCount(item) }} / {{ item.tableData.length }} 个字段</span>
+                  <el-button size="mini" icon="el-icon-s-grid" @click="switchFieldView(item)">
+                    {{ advancedFieldView ? '切换为 Element 表格' : '切换为增强表格' }}
+                  </el-button>
+                  <el-button size="mini" :icon="favorites.includes(item.name) ? 'el-icon-star-on' : 'el-icon-star-off'"
+                             @click="toggleFavorite(item.name)">{{ favorites.includes(item.name) ? '已收藏' : '收藏' }}</el-button>
+                  <el-button size="mini" :disabled="!item.nowClass.defaultTableName"
+                             @click="copyText(item.nowClass.defaultTableName)">复制表名</el-button>
+                  <el-button size="mini" :disabled="!item.nowClass.defaultTableName || !fieldCount(item)"
+                             @click="copySelect(item)">复制 SELECT</el-button>
+                  <el-button size="mini" :disabled="!fieldCount(item)"
+                             @click="copyJsonExample(item)">复制 JSON 案例</el-button>
+                  <el-button size="mini" :disabled="!fieldCount(item)"
+                             @click="downloadFields(item)">导出当前字段 CSV</el-button>
+                  <el-button size="mini" :disabled="!fieldCount(item)" :loading="item.exportingExcel"
+                             @click="downloadExcel(item)">导出 Excel</el-button>
+                  </div>
+                </div>
                 <div class="props-table-div">
+                  <advanced-field-table
+                      v-if="advancedFieldView && item.name === showTabsValue"
+                      :ref="'advancedTable-' + item.name"
+                      :rows="visibleFields(item)"
+                      :root-id="item.name"
+                      :columns="tableShowColumns"
+                      :height="fixedFieldHeight"
+                      :has-reference="classById"
+                      :reference-label="buildTableRefModelDescColumnValue"
+                      :enum-values="enumValues"
+                      @row-count="item.advancedRowCount = $event"
+                      @copy-field="copyText"
+                      @open-reference="gotoClass($event, 1)"
+                  />
                   <el-table
+                      v-show="!advancedFieldView"
                       class="props-table"
                       border
                       stripe
-                      ref="filterTable"
+                      :height="fixedFieldHeight"
+                      :ref="'fieldTable-' + item.name"
+                      empty-text="没有符合筛选条件的字段"
                       :highlight-current-row="true"
-                      :data="item.tableData"
+                      :data="visibleFields(item)"
                       :row-class-name="tableRowClassName"
                       style="width: 100%"
                   >
@@ -308,7 +356,7 @@
                         sortable
                         width="180"
                         column-key="name"
-                        :filters="nameFilters"
+                        :filters="filterOptions(item, 'name')"
                         :filter-method="nameFilterMethod"
                         :show-overflow-tooltip="true"
                     />
@@ -316,7 +364,7 @@
                         prop="displayName"
                         label="属性名称" v-if="tableShowColumns.displayName"
                         sortable
-                        :filters="displayNameFilters"
+                        :filters="filterOptions(item, 'displayName')"
                         :filter-method="displayNameFilterMethod"
                         :show-overflow-tooltip="true"
                         width="180"
@@ -325,7 +373,7 @@
                         prop="fieldName"
                         label="字段编码" v-if="tableShowColumns.fieldName"
                         sortable
-                        :filters="fieldNameFilters"
+                        :filters="filterOptions(item, 'fieldName')"
                         :filter-method="fieldNameFilterMethod"
                         :show-overflow-tooltip="true"
                         width="180"
@@ -334,7 +382,7 @@
                         prop="fileTypeDesc"
                         label="字段类型" v-if="tableShowColumns.fileTypeDesc"
                         sortable
-                        :filters="fileTypeDescFilters"
+                        :filters="filterOptions(item, 'fileTypeDesc')"
                         :filter-method="fileTypeDescFilterMethod"
                         :show-overflow-tooltip="true"
                         width="180"
@@ -343,7 +391,7 @@
                         prop="nullable" v-if="tableShowColumns.nullable"
                         label="可空"
                         sortable
-                        :filters="nullableFilters"
+                        :filters="filterOptions(item, 'nullable')"
                         :filter-method="nullableFilterMethod"
                         :show-overflow-tooltip="true"
                         width="90"
@@ -352,7 +400,7 @@
                         prop="refModelDesc" v-if="tableShowColumns.refModelDesc"
                         label="引用模型"
                         sortable
-                        :filters="refModelDescFilters"
+                        :filters="filterOptions(item, 'refModelDesc')"
                         :filter-method="refModelDescFilterMethod"
                         :show-overflow-tooltip="true"
                         width="280"
@@ -360,16 +408,14 @@
                       <template slot-scope="scope">
                         <el-link
                             link
-                            :type="scope.row.refModelName ? 'primary' : 'info'"
-                            :disabled="!scope.row.refModelName"
+                            :type="classById(scope.row.dataType) ? 'primary' : 'info'"
+                            :disabled="!classById(scope.row.dataType)"
                             v-on:click="gotoClass(scope.row, 1)"
                         >
                           {{
                             buildTableRefModelDescColumnValue(scope.row)
                           }}
-                          <el-icon class="el-icon--right">
-                            <icon-view/>
-                          </el-icon>
+                          <i class="el-icon-view el-icon--right"></i>
                         </el-link>
                       </template>
                     </el-table-column>
@@ -377,7 +423,7 @@
                         prop="defaultValue"
                         label="默认值" v-if="tableShowColumns.defaultValue"
                         sortable
-                        :filters="defaultValueFilters"
+                        :filters="filterOptions(item, 'defaultValue')"
                         :filter-method="defaultValueFilterMethod"
                         :show-overflow-tooltip="true"
                         width="100"
@@ -386,26 +432,17 @@
                         prop="description" v-if="tableShowColumns.description"
                         label="取值范围/枚举"
                         sortable
-                        :filters="descriptionFilters"
+                        :filters="filterOptions(item, 'description')"
                         :filter-method="descriptionFilterMethod"
                         width="180"
-                        :show-overflow-tooltip="true"
                     >
                       <template slot-scope="scope">
-                        {{ buildTableDescriptionColumnValue(scope.row) }}
-                        <div v-if="scope.row.refModelDesc != '枚举'">
-                          {{ scope.row.description || "" }}
-                        </div>
-
-                        <div
-                            v-if="scope.row.refModelDesc == '枚举'"
-                            v-for="cc in scope.row.description2"
-                            :key="cc.value"
-                        >
-                          <el-link class="link-enum-item" size="mini" type="success">
-                            {{ cc.value + "=" + cc.name }}
-                          </el-link>
-                        </div>
+                        <dictionary-field-description :values="enumValues(scope.row)" :description="String(scope.row.description || '')"/>
+                      </template>
+                    </el-table-column>
+                    <el-table-column label="操作" width="88" fixed="right">
+                      <template slot-scope="scope">
+                        <el-button type="text" size="mini" @click="copyText(scope.row.fieldName || scope.row.name)">复制字段</el-button>
                       </template>
                     </el-table-column>
                   </el-table>
@@ -414,20 +451,13 @@
             </el-tabs>
           </el-main>
 
-          <el-footer class="footer-info">
-            <el-tag size="small">
-              {{
-                `数据字典作者: QQ:209308043, 微信:yongyourj, 欢迎私活联系! 版本: ${
-                    (agg && agg.ncVersion) || ""
-                }, Group: ${(agg && agg.groupName) || ""}, 项目: ${
-                    (agg && agg.projectName) || ""
-                } 左侧树按住左键拖动可以调整宽度哦 `
-              }}
-            </el-tag>
-            <el-tag size="small" type="danger">{{
-                `总计实体数: ${this.totalClassVONum}`
-              }}
-            </el-tag>
+          <!-- 保留原来的作者联系方式、字典信息和实体数，窄屏时允许折行。
+               Keep the original author, dictionary and entity-count text, and allow wrapping on narrow screens. -->
+          <el-footer height="auto" class="footer-info">
+            <el-tag size="small">{{
+              `数据字典作者: QQ:209308043, 微信:yongyourj, 欢迎私活联系! 版本: ${(agg && agg.ncVersion) || ""}, Group: ${(agg && agg.groupName) || ""}, 项目: ${(agg && agg.projectName) || ""} 左侧树按住左键拖动可以调整宽度哦 `
+            }}</el-tag>
+            <el-tag size="small" type="danger">总计实体数: {{ totalClassVONum }}</el-tag>
           </el-footer>
         </el-container>
       </el-container>
@@ -436,279 +466,307 @@
 </template>
 
 <script>
+import AdvancedFieldTable from './AdvancedFieldTable.vue'
+import DictionaryFieldDescription from './DictionaryFieldDescription.vue'
+import { columnOptions, fieldsCsv, fieldsJsonExample, fieldsSelect, filterFields, scrollHorizontally } from '../field-view'
+import { fieldsExcel } from '../field-excel'
+import { searchQuery } from '../search-query'
 export default {
   name: "DataDictionary",
+  components: { AdvancedFieldTable, DictionaryFieldDescription },
   props: {
     msg: String,
   },
-  watch: {
-    filterText(val) {
-      this.$refs.tree.filter(val);
+  computed: {
+    rankedTree() {
+      const query = searchQuery(this.filterText, this.searchAutoLower)
+      if (query.empty) return { nodes: this.treeData, expanded: this.treeDefaultExpandedKeys }
+      const expanded = new Set(this.treeDefaultExpandedKeys)
+      // 目录显示后代最高分，并保持原模块层级。 Rank folders by their best descendant without flattening the directory.
+      const rank = nodes => nodes.map(node => {
+        const children = rank(node.childs || [])
+        const score = Math.max(this.treeNodeScore(query, node), children.length ? children[0].score : -1)
+        if (children.length) expanded.add(node.id)
+        return { node: { ...node, childs: children.map(child => child.node) }, score }
+      }).filter(entry => entry.score >= 0).sort((a, b) => b.score - a.score)
+      return { nodes: rank(this.treeData).map(entry => entry.node), expanded: Array.from(expanded) }
+    },
+    fixedFieldHeight() {
+      return this.pinObjectHeader ? this.fieldTableHeight : undefined
+    },
+    storageKey() {
+      const data = this.agg
+      return 'nc-dictionary:' + [data && data.projectName, data && data.groupName, data && data.ncVersion].join(':')
+    },
+    savedObjects() {
+      const ids = [...new Set([...this.favorites, ...this.recentObjects])]
+      return ids.map(id => {
+        const object = this.classById(id)
+        return object && { id, label: object.displayName || object.defaultTableName || object.name || id, favorite: this.favorites.includes(id) }
+      }).filter(Boolean)
     },
   },
-  methods: {
-    filterNode(value, data) {
-      if (!value) return true;
-
-      let ps = this.agg.classMap[data.id] && this.agg.classMap[data.id].perperties;
-      let v = "";
-
-      for (let i = 0; i < this.treeSearchPlaces.length; i++) {
-        if (this.treeSearchPlaces[i] == 1) {
-          v += data.displayname || '';
-        } else if (this.treeSearchPlaces[i] == 2) {
-          v += data.name || '';
-        } else if (this.treeSearchPlaces[i] == 3) {
-          v += data.defaultTableName || '';
-        } else if (this.treeSearchPlaces[i] == 4 && data.fullClassName) {
-          v += data.fullClassName || '';
-        } else if (this.treeSearchPlaces[i] == 5 && this.agg.classMap[data.id]) {
-          v += this.agg.classMap[data.id].pk_billtypecode || '';
-        } else if (this.treeSearchPlaces[i] == 6 && this.agg.classMap[data.id]) {
-          v += this.agg.classMap[data.id].billtypename || '';
-        } else if (this.treeSearchPlaces[i] == 7 && this.agg.classMap[data.id]) {
-          v += this.agg.classMap[data.id].nodecode || '';
-        } else if (this.treeSearchPlaces[i] == 8) {
-          v += ps ? JSON.stringify(ps) : "";
-        } else if (this.treeSearchPlaces[i] == 9 && this.agg.classMap[data.id]) {
-          v += this.agg.classMap[data.id].fun_name || '';
-        } else if (this.treeSearchPlaces[i] == 10 && this.agg.classMap[data.id]) {
-          v += this.agg.classMap[data.id].paramvalue || '';
-        } else if (this.treeSearchPlaces[i] == 11 && this.agg.classMap[data.id]) {
-          v += this.agg.classMap[data.id].pagecode || '';
-        } else if (this.treeSearchPlaces[i] == 12 && this.agg.classMap[data.id]) {
-          v += this.agg.classMap[data.id].pageurl || '';
-        }
-      }
-
-      if (this.searchAutoLower) {
-        v = v.toLowerCase();
-        value = value.toLowerCase();
-      }
-
-      let vs = value.trim()
-          .replaceAll('\t', ' ')
-          .replaceAll('\n', ' ')
-          .replaceAll('\r', ' ')
-          .split(' ');
-
-      let i = 0;
-      let m = 0;
-      for (let s of vs) {
-        if (!s) {
-          continue
-        }
-        ++i;
-
-        if (v.indexOf(s) != -1) {
-          ++m;
-        }
-      }
-
-      return i == m && m != 0;
+  watch: {
+    favorites: "savePreferences",
+    recentObjects: "savePreferences",
+    sidebarWidth: "savePreferences",
+    showLeftTree: "savePreferences",
+    showTabsValue: "observeFieldViewport",
+    pinObjectHeader() {
+      this.savePreferences()
+      this.observeFieldViewport()
     },
+    advancedFieldView() {
+      this.savePreferences()
+      this.observeFieldViewport()
+    },
+    tableShowColumns: { deep: true, handler: "savePreferences" },
+  },
+  methods: {
+    classById(id) {
+      return this.agg && this.agg.classMap && this.agg.classMap[id]
+    },
+    // 两种表格复用字段搜索和全局过滤条件，切换展示方式时无需重输查询。
+    // Share search and global field filters so switching table views does not require re-entering the query.
+    visibleFields(item) {
+      return filterFields(item.tableData, item.fieldQuery, {
+        keysOnly: item.keysOnly, hideCalculation: this.notShowCalculation, hideDynamic: this.notShowDynamic,
+        hideCustom: this.hideDefFields, onlyCustom: this.onleyShowDefFields, hideReferences: this.hideRefFields,
+      })
+    },
+    filterOptions(item, key) {
+      return item.columnFilters[key]
+    },
+    resizeSidebar(delta) {
+      this.sidebarWidth = Math.max(220, Math.min(600, this.sidebarWidth + delta))
+    },
+    startResize(event) {
+      this.stopResize()
+      let previous = event.clientX
+      this.moveSidebar = move => {
+        this.resizeSidebar(move.clientX - previous)
+        previous = move.clientX
+      }
+      window.addEventListener('mousemove', this.moveSidebar)
+      window.addEventListener('mouseup', this.stopResize)
+    },
+    stopResize() {
+      if (this.moveSidebar) window.removeEventListener('mousemove', this.moveSidebar)
+      window.removeEventListener('mouseup', this.stopResize)
+      this.moveSidebar = null
+    },
+    savePreferences() {
+      try {
+        localStorage.setItem(this.storageKey, JSON.stringify({
+          favorites: this.favorites, recent: this.recentObjects, sidebarWidth: this.sidebarWidth,
+          showLeftTree: this.showLeftTree, pinObjectHeader: this.pinObjectHeader, advancedFieldView: this.advancedFieldView,
+          columns: this.tableShowColumns,
+        }))
+      } catch (error) {
+        // The browser can disable storage for files opened from disk.
+      }
+    },
+    toggleFavorite(id) {
+      this.favorites = this.favorites.includes(id) ? this.favorites.filter(value => value !== id) : [id, ...this.favorites]
+    },
+    openSavedObject(id) {
+      this.gotoClass({ id }, 2)
+    },
+    trackVisit(id) {
+      if (this.historyClassIds[this.historyClassIdsIndex] !== id) {
+        this.historyClassIds = [...this.historyClassIds.slice(0, this.historyClassIdsIndex + 1), id]
+        this.historyClassIdsIndex = this.historyClassIds.length - 1
+      }
+      this.recentObjects = [id, ...this.recentObjects.filter(other => other !== id)].slice(0, 12)
+    },
+    tabSelected(tab) {
+      this.trackVisit(tab.name)
+    },
+    // 优先用系统剪贴板 API，离线浏览器权限受限时走旧版复制方式。
+    // Use the clipboard API first and fall back to legacy copy when offline browser permissions limit it.
+    copyText(text) {
+      if (!text) return
+      const fallback = () => {
+        const input = document.createElement('textarea')
+        input.value = text
+        input.style.position = 'fixed'
+        input.style.opacity = '0'
+        document.body.appendChild(input)
+        input.select()
+        let copied = false
+        try { copied = document.execCommand('copy') } finally { input.remove() }
+        if (copied) this.$message.success('已复制')
+        else this.$message.warning('浏览器未允许复制，请手动选择文本')
+      }
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => this.$message.success('已复制'), fallback)
+      else fallback()
+    },
+    tableReference(key) {
+      const reference = this.$refs[key]
+      return Array.isArray(reference) ? reference[0] : reference
+    },
+    switchFieldView(item) {
+      this.advancedFieldView = !this.advancedFieldView
+      if (!this.advancedFieldView) {
+        this.$nextTick(() => {
+          const table = this.tableReference('fieldTable-' + item.name)
+          if (table) table.doLayout()
+        })
+      }
+    },
+    observeFieldViewport() {
+      this.$nextTick(() => {
+        const elements = this.fieldViewportElements()
+        if (this.fieldViewportObserver) {
+          this.fieldViewportObserver.disconnect()
+          if (this.pinObjectHeader) {
+            Object.values(elements).filter(Boolean).forEach(element => this.fieldViewportObserver.observe(element))
+          }
+        }
+        this.sizeFieldViewport()
+      })
+    },
+    fieldViewportElements() {
+      const tabs = this.$refs.objectTabs
+      const advanced = this.tableReference('advancedTable-' + this.showTabsValue)
+      return {
+        main: this.$refs.dictionaryMain && this.$refs.dictionaryMain.$el,
+        tabBar: tabs && tabs.$el.querySelector('.el-tabs__header'),
+        summary: this.tableReference('objectHeader-' + this.showTabsValue),
+        advancedTools: advanced && advanced.$el.querySelector('.advanced-table-tools'),
+      }
+    },
+    sizeFieldViewport() {
+      if (!this.pinObjectHeader) return
+      // 按实际的顶部区域高度限制表格，使用表格自己的表体滚动保留表头、列操作和横向对齐。
+      // Size the grid from the measured top area so its own body scroll keeps headers, controls, and columns aligned.
+      const { main, tabBar, summary, advancedTools } = this.fieldViewportElements()
+      if (!main || !summary || !tabBar) return
+      const padding = window.getComputedStyle(main)
+      const height = main.clientHeight - parseFloat(padding.paddingTop) - parseFloat(padding.paddingBottom)
+        - tabBar.offsetHeight - summary.offsetHeight - (advancedTools ? advancedTools.offsetHeight : 0) - 2
+      this.fieldTableHeight = Math.max(180, height)
+    },
+    fieldCount(item) {
+      return this.advancedFieldView && item.advancedRowCount !== null
+        ? item.advancedRowCount : this.visibleFields(item).length
+    },
+    currentTableRows(item) {
+      // 复制和导出共用当前视图的筛选与排序。 Copy and export share the active view's filters and sort order.
+      const advanced = this.tableReference('advancedTable-' + item.name)
+      if (this.advancedFieldView && advanced) return advanced.rowsForExport()
+      const table = this.tableReference('fieldTable-' + item.name)
+      return table && table.store ? table.store.states.data : this.visibleFields(item)
+    },
+    copySelect(item) {
+      const sql = fieldsSelect(item.nowClass.defaultTableName, this.currentTableRows(item))
+      if (sql) this.copyText(sql)
+      else this.$message.info('当前筛选条件下没有数据库字段')
+    },
+    copyJsonExample(item) {
+      const json = fieldsJsonExample(this.currentTableRows(item), this.enumValues)
+      if (json) this.copyText(json)
+      else this.$message.info('当前筛选条件下没有可复制的字段')
+    },
+    downloadFields(item) {
+      const rows = this.currentTableRows(item)
+      if (rows.length) {
+        this.saveFieldsFile(item, new Blob(['\uFEFF', fieldsCsv(rows)], { type: 'text/csv;charset=utf-8' }), 'csv')
+      }
+    },
+    downloadExcel(item) {
+      const rows = this.currentTableRows(item)
+      if (!rows.length) {
+        this.$message.info('当前筛选条件下没有可导出的字段')
+        return
+      }
+      item.exportingExcel = true
+      try {
+        const buffer = fieldsExcel(rows)
+        const file = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+        this.saveFieldsFile(item, file, 'xlsx')
+      } catch (error) {
+        this.$message.error('Excel 导出失败，请重试')
+      } finally {
+        item.exportingExcel = false
+      }
+    },
+    saveFieldsFile(item, file, extension) {
+      const url = URL.createObjectURL(file)
+      const link = document.createElement('a')
+      link.href = url
+      const name = item.nowClass.defaultTableName || item.title || '字段'
+      link.download = name.replace(/[\\/:*?"<>|]/g, '_') + '.' + extension
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
+    enumValues(row) {
+      const field = row.fieldSource || row
+      const type = this.classById(row.dataType)
+      if (!row.description || (!/^枚举(?:$|[-\s])/.test(row.refModelDesc || '') && Number(type && type.classType) !== 203)) return []
+      // 同一字段在普通表和树表中共享解析结果。 Share decoded enum values across both table views.
+      if (!this.decodedEnums) this.decodedEnums = new WeakMap()
+      if (this.decodedEnums.has(field)) return this.decodedEnums.get(field)
+      let entries = []
+      try {
+        const values = typeof row.description === 'string' ? JSON.parse(row.description) : row.description
+        if (Array.isArray(values)) entries = values.filter(value => value && value.value != null && value.name != null)
+      } catch (error) {
+        // 说明文本保留为普通文本。 Leave invalid enum payloads as plain descriptions.
+      }
+      this.decodedEnums.set(field, entries)
+      return entries
+    },
+    treeNodeScore(query, node) {
+      const entity = this.classById(node.id) || {}
+      const fields = [
+        node.displayname, node.name || entity.name, node.defaultTableName || entity.defaultTableName,
+        node.fullClassName || entity.fullClassName, entity.pk_billtypecode, entity.billtypename, entity.nodecode,
+        this.treeSearchPlaces.some(place => Number(place) === 8) && entity.perperties ? JSON.stringify(entity.perperties) : '',
+        entity.fun_name, entity.paramvalue, entity.pagecode, entity.pageurl,
+      ]
+      return query.score(this.treeSearchPlaces.map(place => fields[Number(place) - 1]))
+    },
+    scrollRelated: scrollHorizontally,
     /**
      * 属性表格 点击了 跳转某个 关联class
      * @param row
      */
     gotoClass(row, type) {
-      console.log("gotoClass...", row, type);
-
-      let id = row.id;
-      if (type == 1) {
-        id = row.dataType;
+      const id = type === 1 ? row.dataType : row.id
+      if (!this.classById(id)) {
+        this.$message.warning('此对象未包含在当前数据字典中')
+        return
       }
-
-      if (this.tabsList.map((m) => m.name).indexOf(id) > -1) {
-        this.showTabsValue = id;
-        return;
-      }
-
-      if (type != 4 && type != 5) {
-        this.historyClassIds.push(id);
-        this.historyClassIdsIndex = this.historyClassIds.length - 1;
-      }
-
-      if (!id || !this.agg.classMap || !this.agg.classMap[id]) {
-        this.$message.error(
-            "找不到你要显示的实体哦! " +
-            (id + " " + " " + row && (row.displayname || row.refModelDesc))
-        );
-        return;
-      }
-
-      this.openEntity2Tab(id)
+      if (type !== 4 && type !== 5) this.trackVisit(id)
+      if (!this.tabsList.some(tab => tab.name === id)) this.openEntity2Tab(id)
+      this.showTabsValue = id
     },
-    openEntity2Tab(id, hideDefFields = this.hideDefFields) {
-      let c = this.agg.classMap[id];
-
-      let nowClass = c;
-      let nowCompoment = this.agg.compomentIdMap[c.componentID];
-      let tableData = [];
-
-      console.log("要显示实体啦: ", c, this.nowCompoment);
-
-      if (!c.perperties || c.perperties.length < 1) {
-       this.$message.error(    "这个实体目前没有任何字段哦! " +  id);
-              c.perperties=[];
-        // return;
-      }
-
-      this.nameFilters = [];
-      this.displayNameFilters = [];
-      this.fieldNameFilters = [];
-      this.fileTypeFilters = [];
-      this.nullableFilters = [];
-      this.refModelDescFilters = [];
-      this.defaultValueFilters = [];
-      this.descriptionFilters = [];
-
-      for (let i = 0; i < c.perperties.length; i++) {
-        let r = c.perperties[i];
-
-        tableData.push({
-          ...r,
-        });
-
-        if (
-            this.nameFilters.findIndex((value, index) => {
-              return value.value == r.name;
-            }) < 0
-        ) {
-          this.nameFilters.push({
-            text: r.name,
-            value: r.name,
-          });
-        }
-        if (
-            this.displayNameFilters.findIndex((value, index) => {
-              return value.value == r.displayName;
-            }) < 0
-        ) {
-          this.displayNameFilters.push({
-            text: r.displayName,
-            value: r.displayName,
-          });
-        }
-        if (
-            this.fieldNameFilters.findIndex((value, index) => {
-              return value.value == r.fieldName;
-            }) < 0
-        ) {
-          this.fieldNameFilters.push({
-            text: r.fieldName,
-            value: r.fieldName,
-          });
-        }
-        if (
-            this.fileTypeFilters.findIndex((value, index) => {
-              return value.value == r.fileType;
-            }) < 0
-        ) {
-          this.fileTypeFilters.push({
-            text: r.fileType,
-            value: r.fileType,
-          });
-        }
-        if (
-            this.fileTypeDescFilters.findIndex((value, index) => {
-              return value.value == r.fileTypeDesc;
-            }) < 0
-        ) {
-          this.fileTypeDescFilters.push({
-            text: r.fileTypeDesc,
-            value: r.fileTypeDesc,
-          });
-        }
-        if (
-            this.nullableFilters.findIndex((value, index) => {
-              return value.value == r.nullable;
-            }) < 0
-        ) {
-          this.nullableFilters.push({
-            text: r.nullable,
-            value: r.nullable,
-          });
-        }
-        if (
-            this.refModelDescFilters.findIndex((value, index) => {
-              return value.value == r.refModelDesc;
-            }) < 0
-        ) {
-          this.refModelDescFilters.push({
-            text: r.refModelDesc,
-            value: r.refModelDesc,
-          });
-        }
-        if (
-            this.defaultValueFilters.findIndex((value, index) => {
-              return value.value == r.defaultValue;
-            }) < 0
-        ) {
-          this.defaultValueFilters.push({
-            text: r.defaultValue,
-            value: r.defaultValue,
-          });
-        }
-        if (
-            this.descriptionFilters.findIndex((value, index) => {
-              return value.value == r.description;
-            }) < 0
-        ) {
-          this.descriptionFilters.push({
-            text: r.description,
-            value: r.description,
-          });
-        }
-      }
-
+    openEntity2Tab(id) {
+      const entity = this.classById(id)
+      const tableData = Array.isArray(entity.perperties) ? entity.perperties : []
+      const columns = ['name', 'displayName', 'fieldName', 'fileTypeDesc', 'nullable', 'refModelDesc', 'defaultValue', 'description']
+      const columnFilters = {}
+      columns.forEach(key => { columnFilters[key] = columnOptions(tableData, key) })
       this.tabsList.push({
-        title: this.tabTitleJustShowDisplayname
-            ? c.displayName
-            : `${c.displayName} ${c.name} ${c.defaultTableName}`,
+        title: this.tabTitleJustShowDisplayname ? (entity.displayName || entity.name) :
+            [entity.displayName, entity.name, entity.defaultTableName].filter(Boolean).join(' '),
         name: id,
-        nowClass,
-        nowCompoment,
-        tableData, // 实体属性表格数据
-      });
-      this.showTabsValue = id;
-      let index = this.tabsList.length - 1
-      if (this.notShowCalculation) {
-        this.tabsList[index].tableData = this.tabsList[index].tableData.filter(
-            r => !!!r.calculation
-        );
-      }
-      if (this.notShowDynamic) {
-        this.tabsList[index].tableData = this.tabsList[index].tableData.filter(
-            r => !!!r.dynamic
-        );
-      }
-      if (hideDefFields) {
-        this.tabsList[index].tableData = this.tabsList[index].tableData.filter(
-            r => r.dataType != 'BS000010000100001056'
-        );
-      }
-
-      if (this.hideRefFields) {
-        this.tabsList[index].tableData = this.tabsList[index].tableData.filter(
-            r => !!!r.refModelName
-        );
-      }
-
-      if (this.onleyShowDefFields) {
-        this.tabsList[index].tableData = this.tabsList[index].tableData.filter(
-            r => r.dataType == 'BS000010000100001056'
-        );
-      }
-
-      //表格 滚动条到顶部
-      this.$refs.filterTable.bodyWrapper.scrollTop = 0;
+        nowClass: entity,
+        nowCompoment: this.agg.compomentIdMap && this.agg.compomentIdMap[entity.componentID],
+        fieldQuery: '',
+        keysOnly: false,
+        exportingExcel: false,
+        advancedRowCount: null,
+        columnFilters,
+        tableData,
+      })
     },
     handleTreeTopIconClick() {
       this.$refs.tree.$el.scrollTop = 0;
     },
     handleTreeNodeClick(data, node, treeNode, e) {
-      console.log("handleTreeNodeClick...", this.agg, data, node, treeNode, e);
+
       if (!data || data.type == 0) {
         return;
       }
@@ -719,47 +777,39 @@ export default {
      * 后退
      */
     gotoBack() {
-      console.log("gotoBack...");
-      if (!this.historyClassIds || this.historyClassIds.length < 1) {
-        return;
+      if (this.historyClassIdsIndex > 0) {
+        --this.historyClassIdsIndex
+        this.gotoClass({ id: this.historyClassIds[this.historyClassIdsIndex] }, 4)
       }
-
-      if (this.historyClassIdsIndex - 1 < 0) {
-        this.historyClassIdsIndex = this.historyClassIds.length - 1;
-      } else {
-        --this.historyClassIdsIndex;
-      }
-
-      this.gotoClass({id: this.historyClassIds[this.historyClassIdsIndex]}, 4);
     },
-    /**
-     * 前进
-     */
     gotoForward() {
-      console.log("gotoForward...");
-      if (!this.historyClassIds || this.historyClassIds.length < 1) {
-        return;
+      if (this.historyClassIdsIndex < this.historyClassIds.length - 1) {
+        ++this.historyClassIdsIndex
+        this.gotoClass({ id: this.historyClassIds[this.historyClassIdsIndex] }, 5)
       }
-
-      if (this.historyClassIdsIndex + 1 >= this.historyClassIds.length) {
-        this.historyClassIdsIndex = this.historyClassIds.length - 1;
-      } else {
-        ++this.historyClassIdsIndex;
-      }
-
-      this.gotoClass({id: this.historyClassIds[this.historyClassIdsIndex]}, 5);
     },
     tableColumnFilter(attr, value, row) {
-      console.log("tableColumnFilter...", attr, value, row);
-
-      return row && attr && row[attr] && (row[attr] + "").indexOf(value) > -1;
+      return row && String(row[attr]) === String(value)
     },
     expandByOpenTabs() {
-      this.treeDefaultExpandedKeys = this.tabsList.map((t) => t.name);
+      this.showLeftTree = true
+      this.$nextTick(() => {
+        if (!this.$refs.tree) return
+        this.$refs.tree.setCurrentKey(this.showTabsValue)
+        let node = this.$refs.tree.getNode(this.showTabsValue)
+        while (node && node.parent) {
+          node = node.parent
+          node.expand()
+        }
+        this.$nextTick(() => {
+          const current = this.$refs.tree.$el.querySelector('.is-current')
+          if (current) current.scrollIntoView({ block: 'nearest' })
+        })
+      })
     },
     switchExpandAll() {
       this.treeExpanded = !this.treeExpanded;
-      console.log("switchExpandAll...", this.treeExpanded);
+
       this.$refs.tree.store.defaultExpandAll = this.treeExpanded;
     },
     nameFilterMethod(value, row) {
@@ -795,20 +845,12 @@ export default {
       }
       return "";
     },
-    buildTableDescriptionColumnValue(row) {
-      if (!row.description || row.refModelDesc != "枚举" || row.description2) {
-        return "";
-      }
-      row.description2 = row.description && JSON.parse(row.description);
-      row.description2 = row.description2 || [];
-      return "";
-    },
     buildTableRefModelDescColumnValue(row) {
       if (row.refModelDesc == "枚举") {
         return row.refModelDesc + "-" + row.dataType;
       }
 
-      let mdclass = this.agg.classMap[row.dataType];
+      let mdclass = this.classById(row.dataType);
       if (mdclass) {
         return mdclass.displayName + ' ' + mdclass.defaultTableName;
       }
@@ -816,7 +858,7 @@ export default {
       return row.refModelDesc;
     },
     handleTabsEdit(targetName, action) {
-      console.log("handleTabsEdit...", targetName, action);
+
 
       if (action === "remove") {
         let tabs = this.tabsList;
@@ -832,12 +874,13 @@ export default {
           });
         }
 
-        this.showTabsValue = activeName;
-        this.tabsList = tabs.filter((tab) => tab.name != targetName);
+        this.tabsList = tabs.filter((tab) => tab.name !== targetName)
+        this.showTabsValue = this.tabsList.length ? activeName : ''
+
       }
     },
     buildTableClassTypeName(item) {
-      console.log("buildTableClassTypeName...", item);
+
       return `${item.nowClass.displayName || "未知"}(${
           item.nowClass.defaultTableName || "未知表名"
       })  (${this.classTypeName[item.nowClass.classType] || "未知类型"})`;
@@ -848,26 +891,48 @@ export default {
       this.historyClassIds = [];
       this.historyClassIdsIndex = -1;
     },
-    onHideDefFieldsChange(v) {
-      /*  typeName :  "CUSTOM"  r.dataType == 'BS000010000100001056'  */
-      console.log("onHideDefFieldsChange...", v);
-
-      this.tabsList[this.showTabsValue].tableData = this.tabsList[this.showTabsValue].tableData.filter(
-          r => !v && r.dataType == 'BS000010000100001056'
-      );
+  },
+  // 按字典恢复目录布局和偏好，使不同项目的离线字典各自记住设置。
+  // Restore sidebar and display preferences per dictionary so different projects keep their own settings.
+  created() {
+    try {
+      const state = JSON.parse(localStorage.getItem(this.storageKey) || '{}')
+      if (Array.isArray(state.favorites)) this.favorites = state.favorites
+      if (Array.isArray(state.recent)) this.recentObjects = state.recent
+      if (Number.isFinite(state.sidebarWidth)) this.sidebarWidth = Math.min(600, Math.max(220, state.sidebarWidth))
+      if (state.columns) this.tableShowColumns = { ...this.tableShowColumns, ...state.columns }
+      if (typeof state.showLeftTree === 'boolean') this.showLeftTree = state.showLeftTree
+      if (typeof state.pinObjectHeader === 'boolean') this.pinObjectHeader = state.pinObjectHeader
+      if (typeof state.advancedFieldView === 'boolean') this.advancedFieldView = state.advancedFieldView
+    } catch (error) {
+      // The page remains usable with storage disabled.
     }
   },
-  created() {
+  mounted() {
+    if (typeof ResizeObserver !== 'undefined') this.fieldViewportObserver = new ResizeObserver(this.sizeFieldViewport)
+    window.addEventListener('resize', this.sizeFieldViewport)
+    this.observeFieldViewport()
   },
-  destroyed() {
+  beforeDestroy() {
+    this.stopResize()
+    if (this.fieldViewportObserver) this.fieldViewportObserver.disconnect()
+    window.removeEventListener('resize', this.sizeFieldViewport)
   },
   data() {
     let agg = window.agg;
 
     return {
       filterText: "",
+      favorites: [],
+      recentObjects: [],
+      sidebarWidth: 298,
+      // 新打开的字典默认支持树形展开，已有的显示偏好仍由本地设置恢复。
+      // Default new dictionaries to the tree view and restore any saved display preference.
+      advancedFieldView: true,
+      pinObjectHeader: true,
+      fieldTableHeight: 360,
       agg: agg,
-      treeData: agg ? agg.modules : [], //左侧树
+      treeData: agg && Array.isArray(agg.modules) ? agg.modules : [], //左侧树
       totalClassVONum: agg && agg.classMap ? Object.keys(agg.classMap).length : 0, //实体总计数量
       defaultProps: {
         children: "childs",
@@ -893,15 +958,6 @@ export default {
       },
       historyClassIds: [],
       historyClassIdsIndex: -1,
-      nameFilters: [],
-      displayNameFilters: [],
-      fieldNameFilters: [],
-      fileTypeFilters: [],
-      nullableFilters: [],
-      refModelDescFilters: [],
-      defaultValueFilters: [],
-      descriptionFilters: [],
-      fileTypeDescFilters: [],
       tableShowColumns: {
         name: true,
         displayName: true,
@@ -1005,80 +1061,145 @@ export default {
 </script>
 
 <style>
-.main-div {
-  max-height: calc(100vh - 20px);
+:root {
+  --dictionary-border: #dce5e9;
+  --dictionary-muted: #5c6b78;
+  --dictionary-surface: #f3f7f8;
+  --dictionary-ink: #172732;
 }
-
-.props-table {
-}
-
 body {
-  height: 98%;
+  margin: 0;
+  color: var(--dictionary-ink);
+  background: var(--dictionary-surface);
+  font-family: "Inter", "Microsoft YaHei UI", system-ui, sans-serif;
 }
-
+.left-div-aside {
+  position: relative;
+  height: 100vh;
+  padding: 20px 14px;
+  box-sizing: border-box;
+  background: #fff;
+  border-right: 1px solid var(--dictionary-border);
+}
+.sidebar-title { font-size: 15px; font-weight: 650; margin-bottom: 12px; }
+.left-filterText { margin-bottom: 12px; }
+.filter-tree { max-height: calc(100vh - 124px); overflow: auto; }
+.filter-tree .el-tree-node__content { min-width: max-content; }
+.resize-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+.resize-handle:hover, .resize-handle:focus { background: #92b8c4; outline: none; }
+.main-div { min-width: 0; height: 100vh; }
+.main-button-backs-div { min-width: 0; padding: 12px 16px; }
+.navigation-toolbar, .field-toolbar {
+  display: flex;
+  gap: 8px 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.field-count, .footer-info { color: var(--dictionary-muted); font-size: 12px; }
+.navigation-toolbar { margin-bottom: 8px; gap: 4px 8px; }
+.navigation-toolbar .el-button { padding: 5px 9px; font-size: 12px; }
+.navigation-toolbar .el-button + .el-button, .field-toolbar .el-button + .el-button { margin-left: 0; }
+.dictionary-empty {
+  padding: 64px 20px;
+  background: #fff;
+  border: 1px solid var(--dictionary-border);
+  border-radius: 12px;
+  text-align: center;
+}
+.dictionary-empty i { color: #28747e; font-size: 28px; }
+.dictionary-empty h2 { font-size: 19px; font-weight: 650; }
+.dictionary-empty p { color: var(--dictionary-muted); font-size: 14px; }
 .main-title-div {
-  margin-top: 1px;
-  margin-bottom: 10px;
+  background: white;
+  border: 1px solid var(--dictionary-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  line-height: 1.9;
 }
-
-.goto-button {
-  margin-top: 5px;
-  padding-bottom: 5px;
+.main-tabs { --object-tab-height: 30px; }
+.main-tabs > .el-tabs__header { margin-bottom: 6px; }
+.main-tabs > .el-tabs__header .el-tabs__item {
+  height: var(--object-tab-height);
+  line-height: var(--object-tab-height);
+  padding: 0 11px;
+  font-size: 12px;
 }
-
+.main-tabs > .el-tabs__header .el-tabs__nav-prev, .main-tabs > .el-tabs__header .el-tabs__nav-next {
+  line-height: var(--object-tab-height);
+}
+/* 移除页签内容的裁剪，固定定位才能使用右侧主区作为滚动容器。
+   Let the sticky tabs and toolbar use the main pane as their scroll container. */
+.main-tabs.pin-object-header > .el-tabs__content { overflow: visible; }
+.main-tabs.pin-object-header > .el-tabs__header {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  box-sizing: border-box;
+  min-height: var(--object-tab-height);
+  margin-bottom: 0;
+  background: var(--dictionary-surface);
+}
+.main-tabs.pin-object-header .object-header {
+  position: sticky;
+  top: var(--object-tab-height);
+  z-index: 11;
+  background: var(--dictionary-surface);
+}
+.main-tabs.pin-object-header .main-title-div { max-height: 28vh; overflow: auto; }
+.object-header { display: flow-root; padding-top: 10px; }
+.main-tabs:not(.pin-object-header) .object-header { padding-top: 0; }
+.main-title-div { overflow-wrap: anywhere; }
+.goto-button-div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.goto-button-div .goto-button { flex: 0 0 auto; margin: 0; padding: 4px 8px; white-space: nowrap; }
+.field-toolbar { margin: 14px 0 10px; }
+.field-toolbar .el-input { flex: 1 1 220px; max-width: 420px; }
+.props-table-div { border-radius: 8px; overflow: hidden; border: 1px solid var(--dictionary-border); }
+/* 普通字段和子实体各用一组浅色条纹，并为悬停、选中保留反馈。
+   Use separate subtle stripes for root and child fields while preserving hover and selection. */
+.props-table-div .el-table__row { --field-row-bg: #fff; }
+.props-table-div .el-table__row.el-table__row--striped { --field-row-bg: #f0f3f7; }
+.props-table-div .el-table__row.advanced-reference-field { --field-row-bg: #edf7fd; }
+.props-table-div .el-table__row.advanced-reference-field.el-table__row--striped { --field-row-bg: #dfeefa; }
+.props-table-div .el-table__row.reference-parent-pinned { --field-row-bg: #e1edf4; }
+.props-table-div .el-table__row.hover-row, .props-table-div .el-table__row:hover { --field-row-bg: #edf3fa; }
+.props-table-div .el-table__row.current-row { --field-row-bg: #dfedf9; }
+.props-table-div .el-table.el-table--striped .el-table__body .el-table__row > td.el-table__cell {
+  background: var(--field-row-bg);
+}
+/* Element 取消 height 时会保留旧的行内高度，恢复页面滚动时覆盖该高度。
+   Element retains the last inline height when its height prop is unset, so clear it for page scrolling. */
+.main-tabs:not(.pin-object-header) .props-table-div .el-table { height: auto !important; }
+.el-table .table-row-pk { color: #146975; font-weight: 600; }
 .footer-info {
-  max-height: 20px;
-  margin-top: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--dictionary-border);
 }
-
-.filter-tree {
-  max-height: calc(100vh * 0.93);
-}
-
-.left-div {
-}
-
-.el-tree-node {
-}
-
-.props-table-div {
-  margin-top: 5px;
-}
-
-.el-table .table-row-pk {
-  color: red;
-}
-
-.left-treeShowNames {
-  width: calc(100vh * 0.345);
-}
-
-.left-searchPlaces {
-  margin-top: 5px;
-  width: calc(100vh * 0.345);
-}
-
-.left-div-aside-setting {
-  width: calc(160vh);
-}
-
-.left-searchIncloudProperts {
-  margin-top: 5px;
-}
-
-.left-filterText {
-  margin-top: 5px;
-}
-
-.main-tabs {
-  margin-top: 5px;
-}
-
-.tree-top-icon {
-  position: fixed;
-  top: 70%; /* 距离顶部10像素 */
-  left: 1px; /* 距离左侧10像素 */
-  color: red;
-  cursor: pointer;
+.footer-info .el-tag { height: auto; line-height: 22px; white-space: normal; }
+.left-treeShowNames, .left-searchPlaces { width: 100%; margin: 5px 0; }
+.left-div-aside-setting .el-drawer__body { padding: 0 20px; overflow: auto; }
+@media (max-width: 760px) {
+  .main-button-backs-div { padding: 12px; }
+  .left-div-aside { max-width: 42vw; padding: 12px 8px; }
 }
 </style>

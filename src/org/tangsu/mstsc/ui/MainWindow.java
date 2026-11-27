@@ -19,10 +19,13 @@ public class MainWindow extends JFrame {
         mstscEntitService = new MstscEntitServiceImpl(null);
 
         mainPanel = new MainPanel(mstscEntitService);
-        setSize(mainPanel.getWidth() + 10, mainPanel.getHeight() + 10);
         setTitle("MSTSC远程连接工具 V1");
         setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
         setContentPane(mainPanel);
+        // 先按内容计算窗口尺寸，再定位到屏幕中央，避免沿用固定坐标。
+        // Size the window to its contents before centering it instead of using fixed coordinates.
+        pack();
+        setLocationRelativeTo(null);
         setVisible(true);
 
     }

@@ -1,5 +1,6 @@
 package com.air.nc5dev.ui.nccjsondecode;
 
+import com.air.nc5dev.ui.DialogForm;
 import com.air.nc5dev.util.CollUtil;
 import com.air.nc5dev.util.ExceptionUtil;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
@@ -98,97 +99,76 @@ public class NCCJsonDecodeDialog extends DialogWrapper {
         contentPane = jtab;
         JLabel label;
         {
-            int x = 1;
-            int y = 1;
-            int height = 30;
-            int width = 600;
-            int w = 170;
 
             JBPanel jbxxp = new JBPanel();
-            jbxxp.setLayout(null);
+            // 让 JSON 输入和结果区域随窗体伸缩，便于查看完整的多行内容。
+            // Allow the JSON input and output regions to resize for multi-line content.
+            DialogForm.install(jbxxp);
             JBScrollPane jbxx = new JBScrollPane(jbxxp);
             jbxx.setAutoscrolls(true);
             jtab.addTab("前端请求解密&加密", jbxx);
 
             checkBox_format = new JBCheckBox("是否格式化JSON");
-            checkBox_format.setBounds(x = 1, y, w, height);
-            jbxxp.add(checkBox_format);
+            DialogForm.addControl(jbxxp, checkBox_format, 0, 0, 1);
 
             checkBox_gzip = new JBCheckBox("是否启用流量压缩gzip");
-            checkBox_gzip.setBounds(checkBox_format.getX() + checkBox_format.getWidth() + 3, y, w, height);
-            jbxxp.add(checkBox_gzip);
+            DialogForm.addControl(jbxxp, checkBox_gzip, 1, 0, 1);
 
             checkBox_mark = new JBCheckBox("是否启用数据加签");
-            checkBox_mark.setBounds(checkBox_gzip.getX() + checkBox_gzip.getWidth() + 3, y, w, height);
-            jbxxp.add(checkBox_mark);
+            DialogForm.addControl(jbxxp, checkBox_mark, 2, 0, 1);
 
             checkBox_aes = new JBCheckBox("是否启用aes加解密");
-            checkBox_aes.setBounds(checkBox_mark.getX() + checkBox_mark.getWidth() + 3, y, w, height);
-            jbxxp.add(checkBox_aes);
+            DialogForm.addControl(jbxxp, checkBox_aes, 3, 0, 0);
 
             label = new JBLabel("前端F12窗口localStore里的cowboy(输入我了可以不用输入楼下的楼下↓↓这个):");
-            label.setBounds(x = 1, y += height + 5, 500, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 1, 1);
             textField_cowboy = new JBTextField(TEMP_COWBODY);
-            textField_cowboy.setBounds(x + 500 + 5, y, 500, height);
-            jbxxp.add(textField_cowboy);
+            DialogForm.addInput(jbxxp, textField_cowboy, 1, 1, 0);
 
             label = new JBLabel("cowboy解码的AESKEY(我和楼上的是为了帮你计算楼下这个):");
-            label.setBounds(x = 1, y += height + 5, 500, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 2, 1);
             textField_cowboyAesKey = new JBTextField(TEMP_COWBODYAESKEY);
-            textField_cowboyAesKey.setBounds(x + 500 + 5, y, 500, height);
-            jbxxp.add(textField_cowboyAesKey);
+            DialogForm.addInput(jbxxp, textField_cowboyAesKey, 1, 2, 0);
 
             label = new JBLabel("Session中的Aeskey(输入我了可以不用输入楼上↑这2个):");
-            label.setBounds(x = 1, y += height + 5, 500, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 3, 1);
             textField_aesKey = new JBTextField(TEMP_AESKEY);
-            textField_aesKey.setBounds(x + 500 + 5, y, 500, height);
-            jbxxp.add(textField_aesKey);
+            DialogForm.addInput(jbxxp, textField_aesKey, 1, 3, 0);
 
             label = new JBLabel("Header中的crux:");
-            label.setBounds(x = 1, y += height + 5, w, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 4, 1);
             textField_crux = new JBTextField(TEMP_CRUX);
-            textField_crux.setBounds(x + w + 5, y, 500, height);
-            jbxxp.add(textField_crux);
+            DialogForm.addInput(jbxxp, textField_crux, 1, 4, 0);
 
             button_decode = new JButton("执行解码");
             button_decode.setToolTipText("把密文解密成明文");
             button_decode.addActionListener(e -> SwingUtilities.invokeLater(() -> decode()));
-            button_decode.setBounds(x + w + 500 + 20, y, 100, height + 15);
-            jbxxp.add(button_decode);
+            DialogForm.addControl(jbxxp, button_decode, 0, 5, 1);
 
             button_encode = new JButton("执行加码");
             button_encode.setToolTipText("把明文加密成密文");
             button_encode.addActionListener(e -> SwingUtilities.invokeLater(() -> encode()));
-            button_encode.setBounds(x + w + 500 + 20 + 100 + 20, y, 100, height + 15);
-            jbxxp.add(button_encode);
+            DialogForm.addControl(jbxxp, button_encode, 1, 5, 0);
 
             label = new JBLabel("原始文本:");
-            label.setBounds(x = 1, y += height + 5 + 15, w, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 6, 0);
             textArea_requst = new JBTextArea();
             JBScrollPane jbScrollPane = new JBScrollPane(textArea_requst);
             jbScrollPane.setAutoscrolls(true);
-            jbScrollPane.setBounds(x, y += height + 5, 600, 200);
             textArea_requst.setEnabled(true);
             textArea_requst.setEditable(true);
             textArea_requst.setLineWrap(true);
-            jbxxp.add(jbScrollPane);
+            DialogForm.addContent(jbxxp, jbScrollPane, 7);
 
             label = new JBLabel("结果:");
-            label.setBounds(x = 1, y += 200 + 5, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 8, 0);
             textArea_result = new JBTextArea();
             jbScrollPane = new JBScrollPane(textArea_result);
             jbScrollPane.setAutoscrolls(true);
-            jbScrollPane.setBounds(x, y += height + 5, 600, 400);
             textArea_result.setEnabled(true);
             textArea_result.setEditable(true);
             // textArea_result.setLineWrap(true);
-            jbxxp.add(jbScrollPane);
+            DialogForm.addContent(jbxxp, jbScrollPane, 9);
         }
 
         //设置点默认值

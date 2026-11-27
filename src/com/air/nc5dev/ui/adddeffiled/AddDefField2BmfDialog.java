@@ -1,5 +1,40 @@
 package com.air.nc5dev.ui.adddeffiled;
 
+import com.air.nc5dev.ui.DialogForm;
+import com.air.nc5dev.ui.ImportTableFieldsDialog;
+import com.air.nc5dev.util.meta.BmfReferenceLookup;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.progress.Task;
+import com.air.nc5dev.util.meta.consts.DataTypeStyleConverter;
+import javax.swing.DefaultCellEditor;
+import javax.swing.JComboBox;
+import java.util.Arrays;
+import java.util.Locale;
+import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
+import com.intellij.openapi.fileChooser.FileChooser;
+import com.intellij.openapi.fileChooser.FileChooserDescriptor;
+import com.intellij.openapi.editor.Document;
+import com.intellij.ui.components.JBTextField;
+import com.intellij.ui.JBSplitter;
+import com.intellij.util.ui.JBUI;
+import javax.swing.JButton;
+import javax.swing.BoxLayout;
+import java.util.HashSet;
+import java.util.Set;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.RowFilter;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.event.TableModelEvent;
+import javax.swing.table.TableRowSorter;
+import java.awt.BorderLayout;
+import java.awt.FlowLayout;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Objects;
+import java.util.regex.Pattern;
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.io.FileUtil;
 import com.air.nc5dev.ui.exportbmf.ExportbmfDialog;
@@ -11,6 +46,7 @@ import com.air.nc5dev.util.XmlUtil;
 import com.air.nc5dev.util.idea.LogUtil;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import com.air.nc5dev.util.meta.xml.MetaAggVOConvertToXmlUtil;
+import com.air.nc5dev.util.meta.BmfValidationUtil;
 import com.air.nc5dev.util.meta.xml.MetaBFMReadFromBmfFileUtil;
 import com.air.nc5dev.vo.meta.ClassDTO;
 import com.air.nc5dev.vo.meta.ComponentDTO;
@@ -72,11 +108,11 @@ public class AddDefField2BmfDialog extends DialogWrapper {
 
     public static String[] tablePropNames = new String[]{
             "序号", "名称", "显示名称", "类型样式"
-            , "类型", "字段名称", "字段类型", "参照名称"
+            , "类型", "字段名称", "字段类型", "参照名称", "长度", "缺省值", "描述"
     };
     public static String[] tablePropAttrs = new String[]{
             "attrsequence", "name", "displayName", "dataTypeStyleName"
-            , "typeName", "fieldName", "fieldType", "refModelName"
+            , "typeDisplayName", "fieldName", "fieldType", "refModelName", "attrLength", "defaultValue", "description"
     };
 
     VirtualFile bmf;
@@ -109,84 +145,543 @@ public class AddDefField2BmfDialog extends DialogWrapper {
      */
     Map<String, List<PropertyDTO>> propertyMap = new HashMap<>();
 
+    private String loadedXml;
+    private final Map<String, String> externalTypes = new HashMap<>();
+    private final Map<String, List<JButton>> referenceNodes = new HashMap<>();
+    private BmfReferenceLookup.Result referenceSources;
+    private Set<String> referenceIds = new HashSet<>();
+    private int referenceLookupGeneration;
+    private final Map<String, String> changedEntityKeys = new HashMap<>();
+    private Runnable modificationListener = () -> {};
+    private boolean loadingRows;
+    private final JLabel entityDetails = new JLabel();
+
     String oKButtonTextStr = "保存到文件";
 
     public AddDefField2BmfDialog(Project project, VirtualFile bmf) {
+        this(project, bmf, false);
+    }
+
+    public AddDefField2BmfDialog(Project project, VirtualFile bmf, boolean editorMode) {
         super(project);
         this.project = project;
         this.bmf = bmf;
         createCenterPanel();
-        init();
-        setOKButtonText(oKButtonTextStr);
-        setCancelButtonText("关闭窗口");
-        setTitle("快速新增自定义项字段或复制字段到元数据文件(表格点击右键操作)");
+        if (!editorMode) {
+            init();
+            setOKButtonText(oKButtonTextStr);
+            setCancelButtonText("关闭窗口");
+            setTitle("编辑 BMF 元数据");
+        }
     }
 
     private void createCenterPanel0() throws Exception {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         {
-            int x = 1;
-            int y = 1;
-            int w = 60;
-            int h = 40;
 
             panel_main = new JBPanel();
-            panel_main.setLayout(null);
-            panel_main.setBounds(0, 0, 1200, 800);
-            jtab.addTab(bmf.getPath(), panel_main);
+            DialogForm.install(panel_main);
+            jtab.addTab(bmf.getName(), DialogForm.scroll(panel_main));
 
             comboBoxModelClass = new DefaultComboBoxModel<ClassComboxDTO>(readClassList());
             JBLabel label = new JBLabel("选择实体:");
-            label.setBounds(x, y, w, 60);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 0, 1);
             comboBoxClass = new ComboBox(comboBoxModelClass);
-            comboBoxClass.setBounds(x + label.getWidth(), y, 600, h);
-            panel_main.add(comboBoxClass);
+            DialogForm.addInput(panel_main, comboBoxClass, 1, 0, 0);
 
             labelInfo = new JBLabel();
-            labelInfo.setBounds(x = 1, y += comboBoxClass.getHeight() + 3, getWidth() - 50, 30);
-            panel_main.add(labelInfo);
+            DialogForm.addControl(panel_main, labelInfo, 0, 1, 0);
 
             tableModelClass = new DefaultTableModel(null, tableNames);
             tableClass = new ClassEntityListTable(tableModelClass, this);
             panel_tableClass = new JBScrollPane(tableClass);
             panel_tableClass.setAutoscrolls(true);
-            panel_tableClass.setBounds(x = 1, y += labelInfo.getHeight() + 2, getWidth() - 50, 100);
-            panel_main.add(panel_tableClass);
+
 
             tableModelPropertis = new DefaultTableModel(null, tablePropNames);
+            tableModelPropertis.addTableModelListener(this::updateField);
             tablePropertis = new ProperteListTable(tableModelPropertis, this);
             panel_tablePropertis = new JBScrollPane(tablePropertis);
             panel_tablePropertis.setAutoscrolls(true);
-            panel_tablePropertis.setBounds(x = 1, y += panel_tableClass.getHeight() + 5, getWidth() - 50, 400);
-            panel_main.add(panel_tablePropertis);
+            tablePropertis.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+            tablePropertis.getColumnModel().getColumn(3).setCellEditor(new DefaultCellEditor(
+                    new JComboBox<>(new String[]{"SINGLE", "ARRAY", "LIST", "VECTOR", "SET", "REF"})));
+            String[] fieldTypes = Arrays.stream(PropertyDataTypeEnum.values())
+                    .filter(type -> type.getDataType().startsWith("BS"))
+                    .map(PropertyDataTypeEnum::getTypeDisplayName)
+                    .toArray(String[]::new);
+            tablePropertis.getColumnModel().getColumn(4).setCellEditor(new DefaultCellEditor(new JComboBox<>(fieldTypes)));
+            tablePropertis.getSelectionModel().addListSelectionListener(event -> {
+                if (!event.getValueIsAdjusting()) {
+                    showSelectionDetails();
+                }
+            });
+
+            JBTextField filter = new JBTextField(18);
+            filter.getEmptyText().setText("筛选名称、字段或参照");
+            TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(tableModelPropertis);
+            tablePropertis.setRowSorter(sorter);
+            filter.getDocument().addDocumentListener(new DocumentListener() {
+                private void apply() {
+                    String text = filter.getText().trim();
+                    sorter.setRowFilter(text.isEmpty() ? null : RowFilter.regexFilter("(?i)" + Pattern.quote(text), 1, 2, 5, 7));
+                }
+                @Override public void insertUpdate(DocumentEvent event) { apply(); }
+                @Override public void removeUpdate(DocumentEvent event) { apply(); }
+                @Override public void changedUpdate(DocumentEvent event) { apply(); }
+            });
+
+            JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEADING, JBUI.scale(6), 0));
+            toolbar.add(filter);
+            toolbar.add(command("新增自定义项", () -> addDef(PropertyDataTypeEnum.BS000010000100001056)));
+            toolbar.add(command("新增自由项", () -> addDef(PropertyDataTypeEnum.BS000010000100001059)));
+            toolbar.add(command("批量新增字段", this::addBatchFields));
+            JPanel fileActions = new JPanel(new FlowLayout(FlowLayout.LEADING, JBUI.scale(6), 0));
+            fileActions.add(command("选择引用类型…", this::chooseReferenceType));
+            fileActions.add(command("刷新引用来源", () -> refreshReferenceSources(true)));
+            fileActions.add(command("从数据库表导入字段…", this::importTableFields));
+            fileActions.add(command("设为主键", this::setPrimaryKey));
+            fileActions.add(command("保存", this::save2Files));
+            JPanel actions = new JPanel();
+            actions.setLayout(new BoxLayout(actions, BoxLayout.Y_AXIS));
+            actions.add(toolbar);
+            actions.add(fileActions);
+            DialogForm.addInput(panel_main, actions, 0, 2, 0);
+
+            JPanel details = new JPanel(new BorderLayout());
+            details.setBorder(JBUI.Borders.empty(8));
+            entityDetails.setVerticalAlignment(JLabel.TOP);
+            details.add(entityDetails, BorderLayout.CENTER);
+            JBSplitter fieldView = new JBSplitter(false, 0.76f);
+            fieldView.setFirstComponent(panel_tablePropertis);
+            fieldView.setSecondComponent(new JBScrollPane(details));
+            JBSplitter editor = new JBSplitter(true, 0.26f);
+            JBTabbedPane overview = new JBTabbedPane();
+            overview.addTab("实体关系", DialogForm.scroll(createRelationships()));
+            overview.addTab("实体列表", panel_tableClass);
+            editor.setFirstComponent(overview);
+            editor.setSecondComponent(fieldView);
+            DialogForm.addContent(panel_main, editor, 3);
 
             initListeners();
+            refreshReferenceSources(false);
         }
 
         //设置点默认值
         initDefualtValues();
     }
 
+    private JPanel createRelationships() throws org.dom4j.DocumentException {
+        JPanel graph = new JPanel();
+        DialogForm.install(graph);
+        Element root = org.dom4j.DocumentHelper.parseText(StringUtil.removeStart(loadedXml, "\uFEFF")).getRootElement();
+        Element cells = root.element("celllist");
+        Element relations = root.element("connectlist");
+        Map<String, String> labels = new HashMap<>();
+        Map<String, String> references = new HashMap<>();
+        if (cells != null) {
+            for (Element cell : cells.elements()) {
+                labels.put(cell.attributeValue("id"), Objects.toString(
+                        cell.attributeValue("displayName"), cell.attributeValue("name")));
+                if ("Reference".equalsIgnoreCase(cell.getName()) && cell.attributeValue("refId") != null) {
+                    references.put(cell.attributeValue("id"), cell.attributeValue("refId"));
+                }
+            }
+        }
+        int row = 0;
+        if (relations != null) {
+            for (Element relation : relations.elements()) {
+                String source = relation.attributeValue("source");
+                String target = relation.attributeValue("target");
+                if (!labels.containsKey(source) || !labels.containsKey(target)) {
+                    continue;
+                }
+                boolean aggregation = "AggregationRelation".equalsIgnoreCase(relation.getName());
+                DialogForm.addControl(graph, entityNode(source, labels.get(source), references.get(source)), 0, row, 1);
+                DialogForm.addControl(graph, new JLabel(aggregation ? "聚合  →" : "接口  →"), 1, row, 1);
+                DialogForm.addControl(graph, entityNode(target, labels.get(target), references.get(target)), 2, row++, 0);
+            }
+        }
+        if (row == 0) {
+            for (ClassComboxDTO entity : entits) {
+                DialogForm.addControl(graph, entityNode(entity.getId(), entity.getDisplayName(), null), 0, row++, 0);
+            }
+        }
+        return graph;
+    }
+
+    private JButton entityNode(String id, String label, String referenceId) {
+        JButton node = command(Objects.toString(label, id), () -> {
+            for (int i = 0; i < comboBoxModelClass.getSize(); i++) {
+                if (Objects.equals(id, comboBoxModelClass.getElementAt(i).getId())) {
+                    comboBoxClass.setSelectedIndex(i);
+                    return;
+                }
+            }
+        });
+        if (referenceId != null) {
+            referenceNodes.computeIfAbsent(referenceId, key -> new ArrayList<>()).add(node);
+            node.setToolTipText(referenceTooltip(referenceId));
+        }
+        return node;
+    }
+
+    // 按引用 ID 后台收集所有来源，切换类型后丢弃旧结果。
+    // Resolve sources for reference IDs in the background and discard results after the selected types change.
+    private void refreshReferenceSources(boolean force) {
+        Set<String> ids = new HashSet<>(referenceNodes.keySet());
+        propertyMap.values().stream().flatMap(List::stream)
+                .map(AddDefField2BmfDialog::referenceId)
+                .filter(Objects::nonNull).forEach(ids::add);
+        if (!force && ids.equals(referenceIds)) return;
+        referenceIds = ids;
+        referenceSources = ids.isEmpty() ? new BmfReferenceLookup.Result() : null;
+        int generation = ++referenceLookupGeneration;
+        updateReferenceTooltips();
+        if (ids.isEmpty()) return;
+
+        new Task.Backgroundable(project, "查找元数据引用来源", true) {
+            private BmfReferenceLookup.Result loaded;
+
+            @Override
+            public void run(ProgressIndicator indicator) {
+                try {
+                    loaded = BmfReferenceLookup.load(project, bmf, ids, indicator);
+                } catch (com.intellij.openapi.progress.ProcessCanceledException canceled) {
+                    throw canceled;
+                } catch (Exception e) {
+                    loaded = new BmfReferenceLookup.Result();
+                    loaded.notes.add("引用来源查询失败，可刷新重试");
+                    com.intellij.openapi.diagnostic.Logger.getInstance(AddDefField2BmfDialog.class).warn(e);
+                }
+            }
+
+            @Override
+            public void onSuccess() {
+                if (!isDisposed() && generation == referenceLookupGeneration) {
+                    referenceSources = loaded;
+                    updateReferenceTooltips();
+                }
+            }
+
+            @Override
+            public void onCancel() {
+                if (!isDisposed() && generation == referenceLookupGeneration) {
+                    referenceSources = new BmfReferenceLookup.Result();
+                    referenceSources.notes.add("查询已取消，可刷新重试");
+                    updateReferenceTooltips();
+                }
+            }
+        }.queue();
+    }
+
+    private void updateReferenceTooltips() {
+        referenceNodes.forEach((id, nodes) -> {
+            String tooltip = referenceTooltip(id);
+            nodes.forEach(node -> node.setToolTipText(tooltip));
+        });
+        tablePropertis.repaint();
+        showSelectionDetails();
+    }
+
+    static String referenceId(PropertyDTO field) {
+        if (field == null || StringUtil.isBlank(field.getDataType())) return null;
+        String id = field.getDataType();
+        return PropertyDataTypeEnum.ofType(id) == null ? id : null;
+    }
+
+    String preferredReferenceName(String id, String fallback) {
+        if (id == null || referenceSources == null) return fallback;
+        List<BmfReferenceLookup.Match> matches = referenceSources.matches(id);
+        return matches.isEmpty() ? fallback : matches.get(0).name;
+    }
+
+    String referenceTooltip(String id) {
+        if (referenceSources == null) return "正在查找引用来源，请稍候";
+        List<BmfReferenceLookup.Match> matches = referenceSources.matches(id);
+        StringBuilder result = new StringBuilder("<html><b>引用 ID</b> ").append(escape(id));
+        if (matches.isEmpty()) result.append("<br>工程、数据库和 NC HOME 中未找到匹配定义");
+        for (int i = 0; i < matches.size(); i++) {
+            BmfReferenceLookup.Match match = matches.get(i);
+            result.append("<br><b>版本 ")
+                    .append(StringUtil.isBlank(match.version) ? "未标注" : escape(match.version))
+                    .append(" · ").append(escape(match.source)).append("</b>");
+            if (i == 0) result.append("（采用）");
+            result.append(" · ").append(escape(match.kind)).append(" · ").append(escape(match.name))
+                    .append("<br>&nbsp;&nbsp;").append(escape(match.location));
+        }
+        for (String note : referenceSources.notes) result.append("<br>").append(escape(note));
+        return result.append("</html>").toString();
+    }
+
+    public void fieldsModified() {
+        tablePropertis.repaint();
+        modificationListener.run();
+    }
+
+    private static JButton command(String title, Runnable action) {
+        JButton button = new JButton(title);
+        button.addActionListener(event -> action.run());
+        return button;
+    }
+
+    private void addBatchFields() {
+        if (comboBoxClass.getSelectedItem() != null) {
+            new BatchAddFieldDialog(project, tablePropertis, this, selectedFieldIndex()).show();
+        }
+    }
+
+    private void setPrimaryKey() {
+        ClassComboxDTO entity = (ClassComboxDTO) comboBoxClass.getSelectedItem();
+        PropertyDTO selected = getSelect();
+        if (selected == null || selected.getState() == VOStatus.DELETED || entity == null) {
+            Messages.showInfoMessage(project, "请先选中一个有效字段", "设置实体主键");
+            return;
+        }
+        for (PropertyDTO field : result) {
+            if (field.getState() == VOStatus.DELETED) {
+                continue;
+            }
+            boolean key = field == selected;
+            if (Boolean.TRUE.equals(field.getIsKey()) != key) {
+                field.setIsKey(key);
+                if (field.getState() == VOStatus.UNCHANGED) {
+                    field.setState(VOStatus.UPDATED);
+                }
+            }
+        }
+        changedEntityKeys.put(entity.getId(), selected.getId());
+        entity.setKeyAttribute(selected.getId());
+        fieldsModified();
+        showSelectionDetails();
+    }
+
+    private void importTableFields() {
+        ClassComboxDTO entity = (ClassComboxDTO) comboBoxClass.getSelectedItem();
+        if (entity == null) {
+            return;
+        }
+        ImportTableFieldsDialog.importFields(project, entity.getDefaultTableName(), imported -> {
+            if (isDisposed() || imported.isEmpty()) {
+                return;
+            }
+            comboBoxClass.setSelectedItem(entity);
+            Set<String> fieldNames = new HashSet<>();
+            for (PropertyDTO field : result) {
+                if (field.getState() != VOStatus.DELETED && field.getFieldName() != null) {
+                    fieldNames.add(field.getFieldName().toLowerCase(Locale.ROOT));
+                }
+            }
+            List<PropertyDTO> newFields = imported.stream()
+                    .filter(field -> fieldNames.add(field.getFieldName().toLowerCase(Locale.ROOT)))
+                    .collect(Collectors.toList());
+            long keyCount = newFields.stream().filter(field -> Boolean.TRUE.equals(field.getIsKey())).count();
+            boolean hasExistingKey = StringUtil.isNotBlank(entity.getKeyAttribute())
+                    || result.stream().anyMatch(field -> Boolean.TRUE.equals(field.getIsKey())
+                    && field.getState() != VOStatus.DELETED);
+            if (hasExistingKey || keyCount != 1) {
+                newFields.forEach(field -> field.setIsKey(false));
+            }
+            insertFields(newFields, result.size(), true);
+            int skipped = imported.size() - newFields.size();
+            String message = "已添加 " + newFields.size() + " 个字段，跳过 " + skipped + " 个同名字段。";
+            if (keyCount > 1 && !hasExistingKey) {
+                message += " 源表使用复合主键，请在元数据中确认实体主属性。";
+            }
+            Messages.showInfoMessage(project, message, "从数据库表导入字段");
+        });
+    }
+
+    private void chooseReferenceType() {
+        if (tablePropertis.isEditing() && !tablePropertis.getCellEditor().stopCellEditing()) {
+            return;
+        }
+        PropertyDTO field = getSelect();
+        if (field == null || field.getState() == VOStatus.DELETED) {
+            Messages.showInfoMessage(project, "请先选中要设置引用类型的字段", "选择引用类型");
+            return;
+        }
+        FileChooserDescriptor descriptor = new FileChooserDescriptor(true, false, false, false, false, false)
+                .withFileFilter(file -> "bmf".equalsIgnoreCase(file.getExtension()))
+                .withTitle("选择引用实体所在的 BMF");
+        VirtualFile file = FileChooser.chooseFile(descriptor, project, bmf);
+        if (file == null) {
+            return;
+        }
+        try {
+            List<ClassComboxDTO> entities = MetaBFMReadFromBmfFileUtil.readEntityList(
+                    FileUtil.readUtf8String(file.toNioPath().toFile())).getClassDTOS().stream()
+                    .filter(entity -> ClassDTO.CLASSTYPE_ENTITY.equals(entity.getClassType()))
+                    .map(ClassComboxDTO::ofClassDTO).collect(Collectors.toList());
+            if (entities.isEmpty()) {
+                Messages.showInfoMessage(project, "所选 BMF 中没有可引用的实体", "选择引用类型");
+                return;
+            }
+            JComboBox<ClassComboxDTO> choices = new JComboBox<>(entities.toArray(new ClassComboxDTO[0]));
+            DialogWrapper picker = new DialogWrapper(project) {
+                {
+                    setTitle("选择引用实体");
+                    init();
+                }
+
+                @Override
+                protected JComponent createCenterPanel() {
+                    JPanel panel = new JPanel(new BorderLayout());
+                    panel.setBorder(JBUI.Borders.empty(8));
+                    panel.add(choices);
+                    return panel;
+                }
+            };
+            if (!picker.showAndGet()) {
+                return;
+            }
+            ClassComboxDTO entity = (ClassComboxDTO) choices.getSelectedItem();
+            field.setDataType(entity.getId());
+            if (!file.equals(bmf)) {
+                externalTypes.put(field.getId(), entity.getId());
+            } else {
+                externalTypes.remove(field.getId());
+            }
+            field.setDataTypeStyle(305);
+            field.setDataTypeStyleName("REF");
+            field.setTypeDisplayName(entity.getDisplayName());
+            field.setTypeName(entity.getName());
+            if (field.getState() == VOStatus.UNCHANGED) {
+                field.setState(VOStatus.UPDATED);
+            }
+            setPerpotiesTableRows(result);
+            refreshReferenceSources(false);
+        } catch (RuntimeException error) {
+            LogUtil.error("读取引用实体失败", error);
+            Messages.showErrorDialog(project, "无法读取所选 BMF 的实体", "选择引用类型");
+        }
+    }
+
+    private void updateField(TableModelEvent event) {
+        if (loadingRows || event.getType() != TableModelEvent.UPDATE || event.getColumn() < 0 || result == null) {
+            return;
+        }
+        int row = event.getFirstRow();
+        if (row < 0 || row >= result.size()) {
+            return;
+        }
+        PropertyDTO field = result.get(row);
+        String value = Objects.toString(tableModelPropertis.getValueAt(row, event.getColumn()), "");
+        switch (event.getColumn()) {
+            case 1: field.setName(value); break;
+            case 2: field.setDisplayName(value); break;
+            case 3:
+                field.setDataTypeStyle((Integer) new DataTypeStyleConverter().getConvertResult(value));
+                field.setDataTypeStyleName(value);
+                break;
+            case 4:
+                PropertyDataTypeEnum type = Arrays.stream(PropertyDataTypeEnum.values())
+                        .filter(candidate -> candidate.getDataType().startsWith("BS"))
+                        .filter(candidate -> candidate.getTypeDisplayName().equals(value))
+                        .findFirst().orElse(null);
+                if (type == null) {
+                    return;
+                }
+                externalTypes.remove(field.getId());
+                field.setDataType(type.getDataType())
+                        .setDbtype(type.getDbtype())
+                        .setTypeName(type.getTypeName())
+                        .setTypeDisplayName(type.getTypeDisplayName())
+                        .setFieldType(type.getFieldType());
+                loadingRows = true;
+                try {
+                    tableModelPropertis.setValueAt(field.getFieldType(), row, 6);
+                } finally {
+                    loadingRows = false;
+                }
+                break;
+            case 5: field.setFieldName(value); break;
+            case 6: field.setFieldType(value); break;
+            case 7: field.setRefModelName(value); break;
+            case 8:
+                try {
+                    Integer length = value.trim().isEmpty() ? null : Integer.valueOf(value.trim());
+                    if (length != null && length < 0) {
+                        throw new NumberFormatException();
+                    }
+                    field.setAttrLength(length);
+                } catch (NumberFormatException invalid) {
+                    loadingRows = true;
+                    try {
+                        tableModelPropertis.setValueAt(field.getAttrLength(), row, 8);
+                    } finally {
+                        loadingRows = false;
+                    }
+                    Messages.showErrorDialog(project, "字段长度应为空或非负整数", "编辑元数据");
+                    return;
+                }
+                break;
+            case 9: field.setDefaultValue(value); break;
+            case 10: field.setDescription(value); break;
+            default: return;
+        }
+        if (field.getState() == VOStatus.UNCHANGED) {
+            field.setState(VOStatus.UPDATED);
+        }
+        fieldsModified();
+        showSelectionDetails();
+        if (event.getColumn() == 4) refreshReferenceSources(false);
+    }
+
+    public JComponent editorComponent() {
+        return createCenterPanel();
+    }
+
+    public void disposeEditor() {
+        dispose();
+    }
+
+    public boolean hasPendingChanges() {
+        return !changedEntityKeys.isEmpty() || (tablePropertis != null && tablePropertis.isEditing()) || propertyMap.values().stream()
+                .flatMap(List::stream).anyMatch(field -> field.getState() != VOStatus.UNCHANGED);
+    }
+
+    // 先结束表格编辑并检查 XML 并发修改，再按字段状态保存到原始 BMF。
+    // Commit table edits and check for concurrent XML changes before writing field changes to the original BMF.
     public void save2Files() {
+        if (tablePropertis == null || (tablePropertis.isEditing() && !tablePropertis.getCellEditor().stopCellEditing())
+                || !hasPendingChanges()) {
+            return;
+        }
+        if (!validateFieldNames()) {
+            return;
+        }
+        if (!bmf.isValid() || !bmf.isWritable()) {
+            Messages.showErrorDialog(project, "元数据文件已失效或不可写", "保存元数据");
+            return;
+        }
+        Document sourceDocument = FileDocumentManager.getInstance().getCachedDocument(bmf);
+        if (!Objects.equals(loadedXml, FileUtil.readUtf8String(bmf.toNioPath().toFile()))
+                || (sourceDocument != null && FileDocumentManager.getInstance().isDocumentUnsaved(sourceDocument))) {
+            Messages.showErrorDialog(project, "源文件已修改，请处理 XML 编辑器中的修改后重新打开元数据编辑器", "保存元数据");
+            return;
+        }
 //        String bmfXml = FileUtil.readUtf8String(bmf.toNioPath().toFile());
 //        if (bmfXml.startsWith("\uFEFF")) {
 //            bmfXml = StringUtil.removeStart(bmfXml, "\uFEFF");
 //        }
-        org.dom4j.Document doc = null;
-        org.dom4j.Element root = null;
+        org.dom4j.Document doc;
+        org.dom4j.Element root;
+        Set<String> legacyTypes;
         try {
-            doc = new SAXReader().read(bmf.toNioPath().toFile());
+            doc = BmfValidationUtil.readXml(loadedXml);
             root = doc.getRootElement();
+            legacyTypes = BmfValidationUtil.existingFieldTypes(doc);
 
-            Integer version = Convert.toInt(root.attributeValue("version"), 1);
-            root.attribute("version").setValue(String.valueOf(version + 1));
+            long version = Long.parseLong(root.attributeValue("version"));
+            if (version < 0 || version == Long.MAX_VALUE) throw new IllegalArgumentException("组件版本无效：" + version);
+            root.addAttribute("version", String.valueOf(version + 1));
         } catch (Throwable e) {
             //出错了
             e.printStackTrace();
-            LogUtil.error("解析xml文件失败:" + e.getMessage(), e);
+            LogUtil.error("解析 XML 文件失败", e);
+            Messages.showErrorDialog(project, Objects.toString(e.getMessage(), e.toString()), "保存元数据失败");
             return;
         }
 
@@ -198,10 +693,6 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             celllist = root.element("celllist");
         }
         ets = celllist.elements("entity");
-
-        if (ets.size() < 0) {
-            ets = new ArrayList<>();
-        }
 
         HashMap<String, org.dom4j.Element> entityId2EleMap = Maps.newHashMap();
         for (Element et : ets) {
@@ -218,16 +709,29 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             }
 
             List<PropertyDTO> vs = propertyMap.get(entityId);
+            if (changedEntityKeys.containsKey(entityId)) {
+                e.addAttribute("keyAttributeId", changedEntityKeys.get(entityId));
+            } else if (StringUtil.isBlank(e.attributeValue("keyAttributeId"))) {
+                List<PropertyDTO> keys = vs.stream()
+                        .filter(field -> field.getState() != VOStatus.DELETED && Boolean.TRUE.equals(field.getIsKey()))
+                        .collect(Collectors.toList());
+                if (keys.size() == 1 && keys.get(0).getState() == VOStatus.NEW) {
+                    e.addAttribute("keyAttributeId", keys.get(0).getId());
+                }
+            }
             int i = 1;
             for (PropertyDTO v : vs) {
-                v.setAttrsequence(i++);
+                if (v.getState() != VOStatus.DELETED) {
+                    v.setAttrsequence(i++);
+                }
             }
 
             Map<String, Element> attrId2EleMap = new HashMap<>();
             Element attributelist = e.element("attributelist");
             if (attributelist != null) {
                 attrId2EleMap = attributelist.elements("attribute")
-                        .stream().collect(Collectors.toMap(v -> v.attributeValue("id"), v -> v));
+                        .stream().filter(element -> element.attributeValue("id") != null)
+                        .collect(Collectors.toMap(v -> v.attributeValue("id"), v -> v, (first, second) -> first));
             } else {
                 attributelist = e.addElement("attributelist");
             }
@@ -278,11 +782,95 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             }
         }
 
-        FileUtil.writeUtf8String(doc.asXML(), bmf.toNioPath().toFile());
-        LogUtil.infoAndHide("保存文件成功!");
-
-        readClassList();
+        addReferencedTypes(root);
+        String xml = doc.asXML();
+        // 快速编辑沿用统一校验，序列化结果合法后才进入写命令。
+        // Use the shared validation gate and enter the write command only after the serialized BMF passes.
+        try {
+            BmfValidationUtil.requireValidXml(xml, legacyTypes);
+        } catch (IllegalArgumentException error) {
+            Messages.showErrorDialog(project, error.getMessage(), "BMF 校验失败 · 文件未保存");
+            return;
+        }
+        IOException[] failure = new IOException[1];
+        WriteCommandAction.runWriteCommandAction(project, () -> {
+            try {
+                bmf.setBinaryContent(xml.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException error) {
+                failure[0] = error;
+            }
+        });
+        if (failure[0] != null) {
+            LogUtil.error("保存元数据失败", failure[0]);
+            Messages.showErrorDialog(project, failure[0].getMessage(), "保存元数据失败");
+            return;
+        }
+        LogUtil.infoAndHide("元数据已保存");
+        ClassComboxDTO selectedEntity = (ClassComboxDTO) comboBoxClass.getSelectedItem();
+        changedEntityKeys.clear();
+        externalTypes.clear();
+        comboBoxModelClass = new DefaultComboBoxModel<>(readClassList());
+        comboBoxClass.setModel(comboBoxModelClass);
+        if (selectedEntity != null) {
+            for (int index = 0; index < comboBoxModelClass.getSize(); index++) {
+                if (Objects.equals(selectedEntity.getId(), comboBoxModelClass.getElementAt(index).getId())) {
+                    comboBoxClass.setSelectedIndex(index);
+                    break;
+                }
+            }
+        }
         loadPerpotes((ClassComboxDTO) comboBoxClass.getSelectedItem());
+    }
+
+    private void addReferencedTypes(Element root) {
+        Element dependencies = root.element("refdepends");
+        Set<String> known = new HashSet<>();
+        if (dependencies != null) {
+            for (Element dependency : dependencies.elements("dependfile")) {
+                known.add(dependency.attributeValue("entityid"));
+            }
+        }
+        List<String> targets = propertyMap.values().stream().flatMap(List::stream)
+                .filter(field -> field.getState() != VOStatus.DELETED)
+                .map(field -> externalTypes.get(field.getId()))
+                .filter(Objects::nonNull)
+                .filter(known::add)
+                .collect(Collectors.toList());
+        if (!targets.isEmpty()) {
+            if (dependencies == null) {
+                dependencies = root.addElement("refdepends");
+            }
+            for (String target : targets) {
+                dependencies.addElement("dependfile").addAttribute("entityid", target);
+            }
+        }
+    }
+
+    private boolean validateFieldNames() {
+        for (ClassComboxDTO entity : entits) {
+            Map<String, PropertyDTO> names = new HashMap<>();
+            for (PropertyDTO field : propertyMap.get(entity.getId())) {
+                if (field.getState() == VOStatus.DELETED) {
+                    if (StringUtil.isNotBlank(entity.getKeyAttribute())
+                            && Objects.equals(entity.getKeyAttribute(), field.getId())) {
+                        Messages.showErrorDialog(project, entity.getDisplayName() + " 的主键已标记删除，请先指定新的主键",
+                                "保存元数据");
+                        return false;
+                    }
+                    continue;
+                }
+                String name = Objects.toString(field.getName(), "").trim().toLowerCase(Locale.ROOT);
+                PropertyDTO previous = names.putIfAbsent(name, field);
+                if ((name.isEmpty() && field.getState() != VOStatus.UNCHANGED)
+                        || (previous != null && (previous.getState() != VOStatus.UNCHANGED
+                        || field.getState() != VOStatus.UNCHANGED))) {
+                    Messages.showErrorDialog(project, entity.getDisplayName() + " 存在空白或重复的字段名称 "
+                            + Objects.toString(field.getName(), ""), "保存元数据");
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     public void initFiles(int type) {
@@ -351,19 +939,48 @@ public class AddDefField2BmfDialog extends DialogWrapper {
 
         ArrayList<PropertyDTO> ps = new ArrayList();
         for (int row : rows) {
-            ps.add(CollUtil.get(getResult(), row));
+            ps.add(getRow(row));
         }
         return ps;
     }
 
     public PropertyDTO getSelect() {
-        PropertyDTO p = CollUtil.get(getResult(), tablePropertis.getSelectedRow());
-        return p;
+        return getRow(tablePropertis.getSelectedRow());
     }
 
     public void loadPerpotes(ClassComboxDTO c) {
-        List<PropertyDTO> ps = propertyMap.get(c.getId());
-        setPerpotiesTableRows(ps);
+        if (tablePropertis.isEditing()) {
+            tablePropertis.getCellEditor().stopCellEditing();
+        }
+        setPerpotiesTableRows(c == null ? new ArrayList<>() : propertyMap.get(c.getId()));
+        showSelectionDetails();
+    }
+
+    private void showSelectionDetails() {
+        ClassComboxDTO entity = (ClassComboxDTO) comboBoxClass.getSelectedItem();
+        PropertyDTO field = getSelect();
+        if (field != null) {
+            String type = preferredReferenceName(referenceId(field), field.getTypeDisplayName());
+            entityDetails.setText("<html><b>字段属性</b><br><br>名称 " + escape(field.getName())
+                    + "<br>显示名称 " + escape(field.getDisplayName()) + "<br>字段名称 " + escape(field.getFieldName())
+                    + "<br>类型 " + escape(type) + "<br>主键 " + (Boolean.TRUE.equals(field.getIsKey()) ? "是" : "否")
+                    + "<br>参照 " + escape(field.getRefModelName())
+                    + "<br>长度 " + Objects.toString(field.getAttrLength(), "") + "<br>描述 "
+                    + escape(field.getDescription()) + "</html>");
+        } else {
+            entityDetails.setText(entity == null ? "没有可编辑的实体" : "<html><b>实体属性</b><br><br>名称 "
+                    + escape(entity.getDisplayName()) + "<br>表名 " + escape(entity.getDefaultTableName())
+                    + "<br>类名 " + escape(entity.getFullClassName()) + "<br>ID " + escape(entity.getId()) + "</html>");
+        }
+    }
+
+    private static String escape(String value) {
+        return Objects.toString(value, "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    public int selectedFieldIndex() {
+        int view = tablePropertis.getSelectedRow();
+        return view < 0 ? -1 : tablePropertis.convertRowIndexToModel(view);
     }
 
     Vector<ClassComboxDTO> entits;
@@ -371,6 +988,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
 
     private Vector<ClassComboxDTO> readClassList() {
         String xml = FileUtil.readUtf8String(bmf.toNioPath().toFile());
+        loadedXml = xml;
         componentDTO = MetaBFMReadFromBmfFileUtil.readEntityList(xml);
         List<? extends ClassDTO> es = componentDTO.getClassDTOS();
 
@@ -391,8 +1009,10 @@ public class AddDefField2BmfDialog extends DialogWrapper {
     }
 
     public PropertyDTO getRow(int row) {
-        PropertyDTO p = CollUtil.get(getResult(), row);
-        return p;
+        if (row < 0 || row >= tablePropertis.getRowCount() || result == null) {
+            return null;
+        }
+        return result.get(tablePropertis.convertRowIndexToModel(row));
     }
 
     public static volatile List<PropertyDTO> copyedPropertis;
@@ -406,9 +1026,9 @@ public class AddDefField2BmfDialog extends DialogWrapper {
     }
 
     public void setPerpotiesTableRows(List<PropertyDTO> vs) {
-        result = vs;
-
+        loadingRows = true;
         removeAll(tableModelPropertis);
+        result = vs;
         if (CollUtil.isNotEmpty(vs)) {
             for (PropertyDTO e : vs) {
                 Vector row = new Vector();
@@ -419,11 +1039,19 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             }
             tablePropertis.fitTableColumns();
         }
+        loadingRows = false;
+        modificationListener.run();
     }
 
     private void initListeners() {
         tablePropertis.addMouseListener(new ProperteListTableMouseListenerImpl(this));
         tableClass.addMouseListener(new ClassListTableMouseListenerImpl(this));
+        tableClass.getSelectionModel().addListSelectionListener(event -> {
+            int row = tableClass.getSelectedRow();
+            if (!event.getValueIsAdjusting() && row >= 0 && row < comboBoxModelClass.getSize()) {
+                comboBoxClass.setSelectedIndex(tableClass.convertRowIndexToModel(row));
+            }
+        });
         comboBoxClass.addItemListener(new ItemListener() {
             @Override
             public void itemStateChanged(ItemEvent e) {
@@ -458,6 +1086,9 @@ public class AddDefField2BmfDialog extends DialogWrapper {
     }
 
     public void addDef(PropertyDataTypeEnum type) {
+        if (comboBoxClass.getSelectedItem() == null) {
+            return;
+        }
         AddDefFieldDialog d = new AddDefFieldDialog(getProject(), this, type);
         if (d.showAndGet()) {
             String prefix = d.getTextFieldFieldCodePrefix().getText().trim();
@@ -465,12 +1096,15 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             int start = d.getTextFieldNum().getNumber();
             int count = d.getTextFieldCount().getNumber();
 
-            PropertyDTO p = d.getPropertyDTO();
-            ArrayList<PropertyDTO> ps = new ArrayList<>(count << 1 + 16);
+            PropertyDTO template = d.getPropertyDTO();
+            PropertyDTO p = type.is(PropertyDataTypeEnum.ofType(template.getDataType()))
+                    ? template : new PropertyDTO().setAttrLength(20).setNullable(true);
+            ArrayList<PropertyDTO> ps = new ArrayList<>(count);
             for (int i = 0; i < count; i++) {
                 try {
                     p = p.clone();
                     p.setId(StringUtil.uuid());
+                    p.setDataTypeStyle(300);
                     p.setFieldName(prefix + (start + i));
                     p.setName(prefix + (start + i));
                     p.setDisplayName(prefixName+ (start + i));
@@ -485,105 +1119,59 @@ public class AddDefField2BmfDialog extends DialogWrapper {
                 }
             }
 
-            past2LineAfter(ps, getTablePropertis().getSelectedRow() + 1);
+            past2LineAfter(ps, selectedFieldIndex() + 1);
         }
     }
 
-    public void past2LineAfter(List<PropertyDTO> ps, int startRow) {
-        if (startRow >= getResult().size()) {
-            past2tail(ps);
+    public void past2LineAfter(List<PropertyDTO> fields, int index) {
+        insertFields(fields, index, false);
+    }
+
+    // 新增字段使用新的 ID 和当前实体 ID，避免粘贴时覆盖其他实体的字段或主键。
+    // Assign new IDs owned by the selected entity so pasted fields cannot replace another entity's fields or key.
+    private void insertFields(List<PropertyDTO> fields, int index, boolean preserveKey) {
+        ClassComboxDTO entity = (ClassComboxDTO) comboBoxClass.getSelectedItem();
+        if (entity == null || CollUtil.isEmpty(fields)) {
             return;
         }
-
-        if (CollUtil.isEmpty(ps)) {
-            return;
-        }
-
+        List<PropertyDTO> copies = new ArrayList<>(fields.size());
         try {
-            int i = 0;
-            ArrayList<PropertyDTO> nps = new ArrayList<>();
-            for (PropertyDTO p : getResult()) {
-                if (i == startRow) {
-                    for (PropertyDTO p2 : ps) {
-                        PropertyDTO np = p2.clone();
-                        np.setId(StringUtil.uuid());
-                        np.setAttrsequence(i++);
-                        np.setState(VOStatus.NEW);
-                        nps.add(np);
-                    }
+            for (PropertyDTO field : fields) {
+                PropertyDTO copy = field.clone();
+                copy.setId(StringUtil.uuid());
+                copy.setClassID(entity.getId());
+                if (!preserveKey) {
+                    copy.setIsKey(false);
                 }
-
-                p.setAttrsequence(i++);
+                copy.setState(VOStatus.NEW);
+                copies.add(copy);
             }
-
-            getResult().addAll(startRow, nps);
-
-            setPerpotiesTableRows(getResult());
-        } catch (CloneNotSupportedException ex) {
-            ex.printStackTrace();
+        } catch (CloneNotSupportedException error) {
+            LogUtil.error("复制元数据字段失败", error);
+            return;
         }
+
+        getResult().addAll(Math.max(0, Math.min(index, getResult().size())), copies);
+        for (int row = 0; row < getResult().size(); row++) {
+            getResult().get(row).setAttrsequence(row + 1);
+        }
+        setPerpotiesTableRows(getResult());
+        refreshReferenceSources(false);
     }
 
     public void past2top() {
-        List<PropertyDTO> ps = getCopyedPropertis();
-        past2top(ps);
+        past2top(getCopyedPropertis());
     }
 
-    public void past2top(List<PropertyDTO> ps) {
-        if (CollUtil.isEmpty(ps)) {
-            return;
-        }
-
-        try {
-            int i = 0;
-            ArrayList<PropertyDTO> nps = new ArrayList<>();
-            for (PropertyDTO p : ps) {
-                PropertyDTO np = p.clone();
-                np.setId(StringUtil.uuid());
-                np.setAttrsequence(i++);
-                np.setState(VOStatus.NEW);
-                nps.add(np);
-            }
-
-            for (PropertyDTO p : getResult()) {
-                p.setAttrsequence(i++);
-            }
-
-            getResult().addAll(0, nps);
-            setPerpotiesTableRows(getResult());
-        } catch (CloneNotSupportedException ex) {
-            ex.printStackTrace();
-        }
+    public void past2top(List<PropertyDTO> fields) {
+        past2LineAfter(fields, 0);
     }
 
     public void past2tail() {
-        List<PropertyDTO> ps = getCopyedPropertis();
-        past2tail(ps);
+        past2tail(getCopyedPropertis());
     }
 
-    public void past2tail(List<PropertyDTO> ps) {
-        if (CollUtil.isEmpty(ps)) {
-            return;
-        }
-
-        try {
-            int i = 0;
-            ArrayList<PropertyDTO> nps = new ArrayList<>();
-            for (PropertyDTO p : getResult()) {
-                p.setAttrsequence(i++);
-            }
-            for (PropertyDTO p : ps) {
-                PropertyDTO np = p.clone();
-                np.setId(StringUtil.uuid());
-                np.setAttrsequence(i++);
-                np.setState(VOStatus.NEW);
-                nps.add(np);
-            }
-
-            getResult().addAll(nps);
-            setPerpotiesTableRows(getResult());
-        } catch (CloneNotSupportedException ex) {
-            ex.printStackTrace();
-        }
+    public void past2tail(List<PropertyDTO> fields) {
+        past2LineAfter(fields, getResult().size());
     }
 }

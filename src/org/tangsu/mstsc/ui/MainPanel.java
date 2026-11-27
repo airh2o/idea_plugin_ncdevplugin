@@ -1,5 +1,6 @@
 package org.tangsu.mstsc.ui;
 
+import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.lang.UUID;
 import cn.hutool.core.util.NumberUtil;
 import cn.hutool.core.util.ReflectUtil;
@@ -86,8 +87,10 @@ public class MainPanel extends JBPanel {
      */
     public MainPanel(MstscEntitServiceImpl mstscEntitService) {
         this.mstscEntitService = mstscEntitService;
-        setLayout(null);
-        setBounds(0, 0, 1010, 720);
+        // 将连接列表、配置表单和按钮按区域布局，让 RDP 页面可随窗口伸缩。
+        // Lay out the connection list, settings, and actions in separate regions so the RDP page resizes with the window.
+        DialogForm.install(this);
+
 
         tablePanel();
 
@@ -99,63 +102,54 @@ public class MainPanel extends JBPanel {
     }
 
     private void btnPanel() {
-        int y = pane_config.getY() + pane_config.getHeight() + 1;
-        panel_btn = new JPanel();
-        panel_btn.setBounds(1, y, getWidth() - 1, 57);
-        add(panel_btn);
-        panel_btn.setLayout(null);
 
-        y = 10;
-        int hight = 35;
-        int width = 64;
+        panel_btn = new JPanel();
+
+        DialogForm.addInput(this, panel_btn, 0, 2, 0);
+        DialogForm.install(panel_btn);
+
+
+
         btnNewButton_add = new JButton("新增");
-        btnNewButton_add.setBounds(587, y, width, hight);
-        panel_btn.add(btnNewButton_add);
+
+        DialogForm.addControl(panel_btn, btnNewButton_add, 0, 1, 1);
 
         btnNewButton_del = new JButton("删除");
         // btnNewButton_del.setForeground(new Color(0, 0, 0));
         // btnNewButton_del.setBackground(new Color(255, 0, 0));
-        btnNewButton_del.setBounds(520, y, width, hight);
-        panel_btn.add(btnNewButton_del);
+
+        DialogForm.addControl(panel_btn, btnNewButton_del, 1, 1, 1);
 
         textField_search = new JTextField();
-        textField_search.setBounds(77, y, 433, hight);
-        panel_btn.add(textField_search);
+
+        DialogForm.addInput(panel_btn, textField_search, 1, 0, 0);
         textField_search.setColumns(10);
 
         JLabel lblNewLabel = new JLabel("过滤:");
-        lblNewLabel.setBounds(10, y, 54, hight);
-        panel_btn.add(lblNewLabel);
+
+        DialogForm.addControl(panel_btn, lblNewLabel, 0, 0, 1);
 
         btnNewButton_save = new JButton("保存");
-        btnNewButton_save.setBounds(655, y, width, hight);
-        panel_btn.add(btnNewButton_save);
+
+        DialogForm.addControl(panel_btn, btnNewButton_save, 2, 1, 1);
 
         btnNewButton_reload = new JButton("刷新");
-        btnNewButton_reload.setBounds(725, y, width, hight);
-        panel_btn.add(btnNewButton_reload);
+
+        DialogForm.addControl(panel_btn, btnNewButton_reload, 3, 1, 0);
         btnNewButton_link = new JButton("连接");
 
         // btnNewButton_link.setForeground(new Color(0, 255, 0));
         btnNewButton_link.setFont(UIManager.getFont("Button.font"));
-        btnNewButton_link.setBounds(797, y, 60, hight);
-        panel_btn.add(btnNewButton_link);
+
+        DialogForm.addControl(panel_btn, btnNewButton_link, 0, 2, 1);
 
         btnNewButton_export = new JButton("导出");
-        btnNewButton_export.setBounds(
-                btnNewButton_link.getX() + btnNewButton_link.getWidth() + 3
-                , y
-                , 54
-                , hight);
-        panel_btn.add(btnNewButton_export);
+
+        DialogForm.addControl(panel_btn, btnNewButton_export, 1, 2, 1);
 
         btnNewButton_import = new JButton("导入");
-        btnNewButton_import.setBounds(
-                btnNewButton_export.getX() + btnNewButton_export.getWidth() + 3
-                , y
-                , 54
-                , hight);
-        panel_btn.add(btnNewButton_import);
+
+        DialogForm.addControl(panel_btn, btnNewButton_import, 2, 2, 0);
 
         //  btnNewButton_del.setUI(new BEButtonUI().setNormalColor(BEButtonUI.NormalColor.red));
         //  btnNewButton_add.setUI(new BEButtonUI().setNormalColor(BEButtonUI.NormalColor.green));
@@ -164,204 +158,174 @@ public class MainPanel extends JBPanel {
     }
 
     private void configPanel() {
-        int x = 1;
-        int y = pane_table.getY() + pane_table.getHeight() + 1;
-        int w = pane_table.getWidth();
-        int h = 240;
+
+
+
+
 
         JPanel panel = new JPanel();
         pane_config = new JScrollPane(panel);
         pane_config.setAutoscrolls(true);
-        pane_config.setBounds(x, y, w, h);
-        panel.setBounds(2, 2, w - 10, h + 100);
-        add(pane_config);
-        //pane_config.setLayout(null);
-        panel.setLayout(null);
 
-        y = 1;
-        x = 1;
-        w = 40;
-        h = 30;
+
+        DialogForm.addContent(this, pane_config, 1);
+
+        DialogForm.install(panel);
+
+
+
+
         JLabel lblNewLabel_1 = new JLabel("编码:");
-        lblNewLabel_1.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1);
 
-        x += w + 2;
-        w = 100;
+        DialogForm.addControl(panel, lblNewLabel_1, 0, 0, 1);
+
+
         textField_code = new JTextField();
-        textField_code.setBounds(x, y, w, h);
-        panel.add(textField_code);
+
+        DialogForm.addInput(panel, textField_code, 1, 0, 0);
         textField_code.setColumns(10);
 
-        x += w + 2;
-        w = 40;
-        JLabel lblNewLabel_1_1 = new JLabel("名称:");
-        lblNewLabel_1_1.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_1);
 
-        x += w + 2;
-        w = 200;
+        JLabel lblNewLabel_1_1 = new JLabel("名称:");
+
+        DialogForm.addControl(panel, lblNewLabel_1_1, 0, 1, 1);
+
+
         textField_name = new JTextField();
         textField_name.setColumns(10);
-        textField_name.setBounds(x, y, w, h);
-        panel.add(textField_name);
 
-        x += w + 2;
-        w = 40;
+        DialogForm.addInput(panel, textField_name, 1, 1, 0);
+
+
         JLabel lblNewLabel_1_1_1 = new JLabel("IP:");
-        lblNewLabel_1_1_1.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_1_1);
 
-        x += w + 2;
-        w = 200;
+        DialogForm.addControl(panel, lblNewLabel_1_1_1, 0, 2, 1);
+
+
         textField_ip = new JTextField();
         textField_ip.setColumns(10);
-        textField_ip.setBounds(x, y, w, h);
-        panel.add(textField_ip);
 
-        x += w + 2;
-        w = 40;
+        DialogForm.addInput(panel, textField_ip, 1, 2, 0);
+
+
         JLabel lblNewLabel_1_1_1_1 = new JLabel("端口:");
-        lblNewLabel_1_1_1_1.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_1_1_1);
 
-        x += w + 2;
-        w = 70;
+        DialogForm.addControl(panel, lblNewLabel_1_1_1_1, 0, 3, 1);
+
+
         textField_port = new JTextField();
         textField_port.setColumns(10);
         textField_port.setText("3389");
-        textField_port.setBounds(x, y, w, h);
-        panel.add(textField_port);
 
-        x += w + 2;
-        w = 65;
+        DialogForm.addInput(panel, textField_port, 1, 3, 0);
+
+
         JLabel lblNewLabel_1_2 = new JLabel("用户名:");
-        lblNewLabel_1_2.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_2);
 
-        x += w + 2;
-        w = 120;
+        DialogForm.addControl(panel, lblNewLabel_1_2, 0, 4, 1);
+
+
         textField_user = new JTextField();
         textField_user.setColumns(10);
         textField_user.setText("Administrator");
-        textField_user.setBounds(x, y, w, h);
-        panel.add(textField_user);
 
-        y += h + 3;
-        x = 1;
+        DialogForm.addInput(panel, textField_user, 1, 4, 0);
 
-        w = 40;
+
+
         JLabel lblNewLabel_1_1_2 = new JLabel("密码:");
-        lblNewLabel_1_1_2.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_1_2);
 
-        x += w + 2;
-        w = 300;
+        DialogForm.addControl(panel, lblNewLabel_1_1_2, 0, 5, 1);
+
+
         textField_pass = new JTextField();
         textField_pass.setColumns(10);
-        textField_pass.setBounds(x, y, w, h);
-        panel.add(textField_pass);
 
-        x += w + 1;
-        w = 40;
+        DialogForm.addInput(panel, textField_pass, 1, 5, 0);
+
+
         JLabel lblNewLabel_1_1_1_1_1 = new JLabel("排序:");
-        lblNewLabel_1_1_1_1_1.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_1_1_1_1);
 
-        x += w + 2;
-        w = 70;
+        DialogForm.addControl(panel, lblNewLabel_1_1_1_1_1, 0, 6, 1);
+
+
         textField_order = new JTextField();
         textField_order.setColumns(10);
-        textField_order.setBounds(x, y, w, h);
-        panel.add(textField_order);
 
-        x += w + 2;
-        w = 40;
+        DialogForm.addInput(panel, textField_order, 1, 6, 0);
+
+
         JLabel lblNewLabel_1_1_3 = new JLabel("备注:");
-        lblNewLabel_1_1_3.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_1_3);
 
-        x += w + 2;
-        w = 420;
+        DialogForm.addControl(panel, lblNewLabel_1_1_3, 0, 7, 1);
+
+
         textField_memo = new JTextField();
         textField_memo.setColumns(10);
-        textField_memo.setBounds(x, y, w, h);
-        panel.add(textField_memo);
 
-        y += h + 3;
-        x = 1;
+        DialogForm.addInput(panel, textField_memo, 1, 7, 0);
 
-        w = 65;
+
+
         JLabel lblNewLabel_1_1_1_1_2 = new JLabel("分辨率:");
-        lblNewLabel_1_1_1_1_2.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_1_1_1_2);
 
-        x += w + 2;
-        w = 120;
+        DialogForm.addControl(panel, lblNewLabel_1_1_1_1_2, 0, 8, 1);
+
+
         initSizeCombobox();
-        comboBox_size.setBounds(x, y, w, h);
-        panel.add(comboBox_size);
 
-        x += w + 2;
-        w = 60;
+        DialogForm.addInput(panel, comboBox_size, 1, 8, 1);
+
+
         textField_width = new JTextField();
         textField_width.setColumns(10);
-        textField_width.setBounds(x, y, w, h);
-        panel.add(textField_width);
 
-        x += w + 2;
-        w = 10;
+        DialogForm.addInput(panel, textField_width, 2, 8, 0);
+
+
         JLabel lblNewLabel_1_2_1 = new JLabel("*");
-        lblNewLabel_1_2_1.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_2_1);
 
-        x += w + 2;
-        w = 60;
+        DialogForm.addControl(panel, lblNewLabel_1_2_1, 0, 9, 1);
+
+
         textField_higth = new JTextField();
         textField_higth.setColumns(10);
-        textField_higth.setBounds(x, y, w, h);
-        panel.add(textField_higth);
 
-        x += w + 2;
-        w = 100;
+        DialogForm.addInput(panel, textField_higth, 1, 9, 0);
+
+
         checkBox_full = new JCheckBox("是否全屏");
         checkBox_full.setSelected(true);
-        checkBox_full.setBounds(x, y, w, h);
-        panel.add(checkBox_full);
 
-        x += w + 2;
-        w = 150;
+        DialogForm.addControl(panel, checkBox_full, 0, 10, 1);
+
+
         checkBox_disk = new JCheckBox("映射本地硬盘");
-        checkBox_disk.setBounds(x, y, w, h);
-        panel.add(checkBox_disk);
 
-        x += w + 2;
-        w = 150;
+        DialogForm.addControl(panel, checkBox_disk, 1, 10, 0);
+
+
         checkBox_relink = new JCheckBox("断开自动重连");
-        checkBox_relink.setBounds(x, y, w, h);
-        panel.add(checkBox_relink);
 
-        x += w + 2;
-        w = 150;
+        DialogForm.addControl(panel, checkBox_relink, 0, 11, 1);
+
+
         checkBox_wapper = new JCheckBox("是否真实桌面");
-        checkBox_wapper.setBounds(x, y, w, h);
-        panel.add(checkBox_wapper);
 
-        y += h + 3;
-        x = 1;
+        DialogForm.addControl(panel, checkBox_wapper, 1, 11, 0);
 
-        w = 40;
+
+
         JLabel lblNewLabel_1_1_4 = new JLabel("行ID:");
-        lblNewLabel_1_1_4.setBounds(x, y, w, h);
-        panel.add(lblNewLabel_1_1_4);
 
-        x += w + 2;
-        w = 300;
+        DialogForm.addControl(panel, lblNewLabel_1_1_4, 0, 12, 1);
+
+
         textField_id = new JTextField();
         // textField_id.setEditable(false);
         textField_id.setColumns(10);
-        textField_id.setBounds(x, y, w, h);
-        panel.add(textField_id);
+
+        DialogForm.addInput(panel, textField_id, 1, 12, 0);
     }
 
     private void initSizeCombobox() {
@@ -387,10 +351,8 @@ public class MainPanel extends JBPanel {
         table = new BaseSimpleListTable(tableModel);
         pane_table = new JScrollPane(table);
         pane_table.setAutoscrolls(true);
-        pane_table.setBounds(1, 1, getWidth() - 50, 330);
-        table.setBounds(0, 0, pane_table.getWidth() - 10, pane_table.getHeight() - 10);
-        //pane_table.setLayout(null);
-        add(pane_table);
+
+        DialogForm.addContent(this, pane_table, 0);
     }
 
     public void initListeners() {

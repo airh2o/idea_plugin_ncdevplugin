@@ -5,19 +5,21 @@ import com.intellij.openapi.ui.DialogWrapper;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
-import java.awt.Dimension;
 
 public class NC5HomeConfigDialogUI extends DialogWrapper {
     private NC5HomeConfigDiaLogPanel centerPanel;
-    Project project;
+    private final Project project;
+
     public NC5HomeConfigDialogUI(@Nullable Project project) {
         super(project);
-        super.init();
-        setTitle("配置NC HOME(只需要保证HOME位置对和客户端IP端口配置正确)");
-        super.getPeer().setSize(centerPanel.getWidth() + 10, centerPanel.getHeight() + 10);
+        this.project = project;
+        setTitle("配置 NC HOME");
+        init();
     }
 
     @Override
+    // 将销毁入口公开给外部配置 Action，由 DialogWrapper 释放窗口资源。
+    // Expose disposal to the configuration action and let DialogWrapper release the dialog resources.
     public void dispose() {
         super.dispose();
     }
@@ -26,7 +28,6 @@ public class NC5HomeConfigDialogUI extends DialogWrapper {
     @Override
     protected JComponent createCenterPanel() {
         centerPanel = new NC5HomeConfigDiaLogPanel(project);
-        centerPanel.setPreferredSize(new Dimension(769, 606));
         return centerPanel;
     }
 

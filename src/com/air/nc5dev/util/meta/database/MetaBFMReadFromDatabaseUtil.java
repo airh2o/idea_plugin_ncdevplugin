@@ -41,7 +41,12 @@ public class MetaBFMReadFromDatabaseUtil implements IMetaBMFReader<String> {
      */
     @Override
     public ComponentAggVO readAggVO(String source, Project project) throws Exception {
+        // 查不到组件时报告组件标识，避免组装 BMF 时只得到空指针。
+        // Report the missing component ID before assembling the BMF so the failure identifies the cause.
         ComponentDTO componentVO = queryVO(source);
+        if (componentVO == null) {
+            throw new SQLException("找不到元数据组件 " + source);
+        }
         return queryVOAgg(componentVO, project);
     }
 

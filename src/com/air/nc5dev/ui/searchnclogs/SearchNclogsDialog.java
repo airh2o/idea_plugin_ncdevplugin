@@ -1,5 +1,6 @@
 package com.air.nc5dev.ui.searchnclogs;
 
+import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.io.LineHandler;
@@ -149,32 +150,26 @@ public class SearchNclogsDialog extends DialogWrapper {
         JBPanel panel5;
         JLabel label_6;
         {
-            int x = 21;
-            int y = 16;
-            int height = 30;
-            int width = 600;
 
             JBPanel jbxxp = new JBPanel();
-            jbxxp.setLayout(null);
+            // 用共享表单显示日志路径、筛选条件、查询进度和输出，窄窗中也能滚动查看。
+            // Use the shared form for log paths, filters, progress, and output so they stay reachable in a narrow window.
+            DialogForm.install(jbxxp);
             JBScrollPane jbxx = new JBScrollPane(jbxxp);
             jbxx.setAutoscrolls(true);
             jtab.addTab("配置", jbxx);
 
             JLabel label = new JBLabel("进度:");
-            label.setBounds(x, y, 60, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 0, 1);
             threadProgressBar = new JProgressBar();
-            threadProgressBar.setBounds(x + 85, y, 800, height);
             // threadProgressBar.setForeground(Color.BLACK);
             threadProgressBar.setStringPainted(true);
-            jbxxp.add(threadProgressBar);
+            DialogForm.addInput(jbxxp, threadProgressBar, 1, 0, 0);
 
             label = new JBLabel("要搜索的文件夹路径(多个?隔开):");
-            label.setBounds(x, y = threadProgressBar.getY() + threadProgressBar.getHeight() + 2, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 1, 1);
             textField_sqlFile = new JBTextField();
-            textField_sqlFile.setBounds(label.getX() + label.getWidth() + 2, y, 750, height);
-            jbxxp.add(textField_sqlFile);
+            DialogForm.addInput(jbxxp, textField_sqlFile, 1, 1, 1);
             JButton button_selectSqlFile = new JButton("选择nclogs文件夹路径");
             button_selectSqlFile.addActionListener(new ActionListener() {
                 public void actionPerformed(ActionEvent e) {
@@ -195,14 +190,11 @@ public class SearchNclogsDialog extends DialogWrapper {
                     textField_sqlFile.setText(Arrays.stream(fs).map(f -> f.getPath()).collect(Collectors.joining("?")));
                 }
             });
-            button_selectSqlFile.setBounds(textField_sqlFile.getX() + textField_sqlFile.getWidth() + 2, y, 150, height);
-            jbxxp.add(button_selectSqlFile);
+            DialogForm.addControl(jbxxp, button_selectSqlFile, 2, 1, 0);
 
             label = new JBLabel("输出的结果文件:");
-            label.setBounds(x, y = textField_sqlFile.getY() + textField_sqlFile.getHeight() + 2, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 2, 1);
             textField_sucessFile = new JBTextField();
-            textField_sucessFile.setBounds(label.getX() + label.getWidth() + 2, y, 800, height);
             textField_sucessFile.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
@@ -211,29 +203,24 @@ public class SearchNclogsDialog extends DialogWrapper {
                     }
                 }
             });
-            jbxxp.add(textField_sucessFile);
+            DialogForm.addInput(jbxxp, textField_sucessFile, 1, 2, 1);
             button_openlogfile = new JButton("打开结果文件");
             button_openlogfile.addActionListener(new ActionListener() {
                 public void actionPerformed(ActionEvent e) {
                     IoUtil.tryOpenFileExpolor(new File(textField_sucessFile.getText()));
                 }
             });
-            button_openlogfile.setBounds(textField_sucessFile.getX() + textField_sucessFile.getWidth() + 2, y, 120, height);
-            jbxxp.add(button_openlogfile);
+            DialogForm.addControl(jbxxp, button_openlogfile, 2, 2, 0);
 
 
             label = new JBLabel("文件名过滤规则(支持正则):");
-            label.setBounds(x, y += height + 5, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 3, 1);
             textField_filefilter = new JBTextField();
-            textField_filefilter.setBounds(label.getX() + label.getWidth() + 2, y, 800, height);
-            jbxxp.add(textField_filefilter);
+            DialogForm.addInput(jbxxp, textField_filefilter, 1, 3, 0);
 
             label = new JBLabel("匹配文本:");
-            label.setBounds(x, y += height + 5, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 4, 1);
             textField_match = new JBTextField();
-            textField_match.setBounds(label.getX() + label.getWidth() + 2, y, 750, height);
             textField_match.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
@@ -242,18 +229,15 @@ public class SearchNclogsDialog extends DialogWrapper {
                     }
                 }
             });
-            jbxxp.add(textField_match);
+            DialogForm.addInput(jbxxp, textField_match, 1, 4, 0);
             label = new JBLabel("是否支持正则:");
-            label.setBounds(textField_match.getX() + textField_match.getWidth() + 2, y, 150, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 5, 1);
             checkBox_matchRex = new JBCheckBox();
             checkBox_matchRex.setSelected(true);
-            checkBox_matchRex.setBounds(label.getX() + label.getWidth() + 2, y, 30, height);
-            jbxxp.add(checkBox_matchRex);
+            DialogForm.addControl(jbxxp, checkBox_matchRex, 1, 5, 0);
 
             label = new JBLabel("数据源:");
-            label.setBounds(x, y += height + 5, 60, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 6, 0);
             final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
             comboBox_dataSourceIndex = new JComboBox(new Vector(
                     dataSourceVOS.stream()
@@ -267,7 +251,6 @@ public class SearchNclogsDialog extends DialogWrapper {
                 } catch (Throwable e) {
                 }
             }
-            comboBox_dataSourceIndex.setBounds(label.getX() + label.getWidth() + 2, y, 250, height);
             //  jbxxp.add(comboBox_dataSourceIndex);
             JButton button_TestDb = new JButton("测试连接");
             button_TestDb.addActionListener(new ActionListener() {
@@ -294,29 +277,22 @@ public class SearchNclogsDialog extends DialogWrapper {
                     }
                 }
             });
-            button_TestDb.setBounds(comboBox_dataSourceIndex.getX() + comboBox_dataSourceIndex.getWidth() + 2, y, 85,
-                    height);
             //   jbxxp.add(button_TestDb);
 
             label = new JBLabel("是否忽略错误行:");
-            label.setBounds(button_TestDb.getX() + button_TestDb.getWidth() + 2, y, 120, height);
             //  jbxxp.add(label);
             checkBox_skipErrorLine = new JBCheckBox();
             checkBox_skipErrorLine.setSelected(true);
-            checkBox_skipErrorLine.setBounds(label.getX() + label.getWidth() + 2, y, 30, height);
             //   jbxxp.add(checkBox_skipErrorLine);
 
             label = new JBLabel("是否自动提交:");
-            label.setBounds(checkBox_skipErrorLine.getX() + checkBox_skipErrorLine.getWidth() + 2, y, 100, height);
             //   jbxxp.add(label);
             checkBox_autoCommit = new JBCheckBox();
             checkBox_autoCommit.setSelected(false);
-            checkBox_autoCommit.setBounds(label.getX() + label.getWidth() + 2, y, 30, height);
             //  jbxxp.add(checkBox_autoCommit);
 
             label = new JBLabel("查询结果:");
-            label.setBounds(x, y = y + height + 5, 80, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 7, 1);
             tableModel_result = new DefaultTableModel(new Object[]{"序号", "是否成功", "文件路径", "行内容"}, 0);
             table_result = new JBTable(tableModel_result);
             JBScrollPane jbScrollPane = new JBScrollPane(table_result);
@@ -324,15 +300,13 @@ public class SearchNclogsDialog extends DialogWrapper {
             table_result.setBorder(LineBorder.createBlackLineBorder());
             table_result.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
             table_result.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this));
-            jbScrollPane.setBounds(x, y = y + height + 5, 770, 200);
-            jbxxp.add(jbScrollPane);
+            DialogForm.addContent(jbxxp, jbScrollPane, 8);
 
             button_execute = new JButton("执行");
             button_execute.addActionListener(e -> {
                 onExecute();
             });
-            button_execute.setBounds(label.getX() + label.getWidth() + 2, label.getY(), 150, 30);
-            jbxxp.add(button_execute);
+            DialogForm.addControl(jbxxp, button_execute, 1, 7, 0);
 
             button_commit = new JButton("结束事务(关闭连接)");
             button_commit.addActionListener(e -> {
@@ -363,21 +337,17 @@ public class SearchNclogsDialog extends DialogWrapper {
                 button_commit.setEnabled(false);
             });
             button_commit.setEnabled(false);
-            button_commit.setBounds(button_execute.getX() + button_execute.getWidth() + 2, label.getY(),
-                    button_execute.getWidth(), button_execute.getHeight());
             //  jbxxp.add(button_commit);
 
             label = new JBLabel("日志:");
-            label.setBounds(x, jbScrollPane.getY() + jbScrollPane.getHeight() + 2, 60, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 9, 0);
             textArea_msg = new JBTextArea();
             jbScrollPane = new JBScrollPane(textArea_msg);
             jbScrollPane.setAutoscrolls(true);
-            jbScrollPane.setBounds(label.getX(), label.getY() + label.getHeight() + 2, 800, 120);
             textArea_msg.setEnabled(true);
             textArea_msg.setEditable(true);
             textArea_msg.setLineWrap(true);
-            jbxxp.add(jbScrollPane);
+            DialogForm.addContent(jbxxp, jbScrollPane, 10);
         }
 
         //设置点默认值
@@ -417,7 +387,6 @@ public class SearchNclogsDialog extends DialogWrapper {
             for (int row = 0; row < rowCount; row++) {
                 int preferedWidth = (int) myTable.getCellRenderer(row, col).getTableCellRendererComponent(myTable,
                         myTable.getValueAt(row, col), false, false, row, col).getPreferredSize().getWidth();
-                width = Math.max(width, preferedWidth);
             }
             header.setResizingColumn(column); // 此行很重要
             column.setWidth(width + myTable.getIntercellSpacing().width + 5);

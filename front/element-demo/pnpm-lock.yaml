@@ -32,6 +32,9 @@ dependencies:
   element-ui:
     specifier: ^2.3.4
     version: 2.15.14(vue@2.7.15)
+  fflate:
+    specifier: 0.8.2
+    version: 0.8.2
   font-awesome:
     specifier: ^4.7.0
     version: 4.7.0
@@ -6314,3 +6317,7 @@ packages:
       y18n: 3.2.2
       yargs-parser: 4.2.1
     dev: true
+
+  /fflate@0.8.2:
+    resolution: {integrity: sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A==}
+    dev: false

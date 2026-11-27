@@ -79,11 +79,9 @@ public class CheckStyleInspection extends LocalInspectionTool {
         try {
             return asProblemDescriptors(
                     asyncResultOf(() -> {
-                        try {
-                            return inspectFile(psiFile, scannableFiles, module, manager);
-                        } finally {
-                            scannableFiles.forEach(ScannableFile::deleteIfRequired);
-                        }
+                        // 临时扫描文件由 inspectFile 的 finally 统一释放，避免同一次检查重复清理。
+                        // Let inspectFile's finally block own temporary scan files and avoid cleaning them up twice.
+                        return inspectFile(psiFile, scannableFiles, module, manager);
                     }, NO_PROBLEMS_FOUND, FIVE_SECONDS),
                     manager, isOnTheFly);
 

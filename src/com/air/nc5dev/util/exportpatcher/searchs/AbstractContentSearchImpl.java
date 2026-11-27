@@ -1,5 +1,6 @@
 package com.air.nc5dev.util.exportpatcher.searchs;
 
+import com.air.nc5dev.util.exportpatcher.ModuleJarLayout;
 import cn.hutool.core.collection.CollUtil;
 import com.air.nc5dev.enums.NcVersionEnum;
 import com.air.nc5dev.util.IdeaProjectGenerateUtil;
@@ -14,7 +15,10 @@ import com.air.nc5dev.vo.ModuleWarpVO;
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.roots.CompilerModuleExtension;
+import com.intellij.openapi.util.io.FileUtil;
+import com.intellij.openapi.vfs.VirtualFile;
 import lombok.Data;
+import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -165,76 +169,60 @@ public abstract class AbstractContentSearchImpl implements IFileContentSearch {
             return true;
         }
 
-        String path = file.getPath();
-        path = StringUtil.replaceChars(path, "/", File.separator);
-        path = StringUtil.replaceChars(path, "\\", File.separator);
-        String orginPath = path;
-        if (contentVO.getSelectFiles().contains(path)) {
-            return true;
-        }
-
-        String out = null;
+        // 按路径边界筛选，避免目录同名前缀包含了未选择的同级文件。
+        // Match at path boundaries so a shared name prefix cannot pull in unselected siblings.
+        String path = FileUtil.toSystemIndependentName(file.getPath());
+        String sourceRoot = sourceBaseDirFile == null ? null : FileUtil.toSystemIndependentName(sourceBaseDirFile.getPath());
+        String relativeOutput = null;
         String modulePath = null;
         if (module != null) {
             CompilerModuleExtension compilerModuleExtension = CompilerModuleExtension.getInstance(module.getModule());
-            out = compilerModuleExtension.getCompilerOutputPath().getPath();
-            out = StringUtil.replaceChars(out, "/", File.separator);
-            out = StringUtil.replaceChars(out, "\\", File.separator);
-            if (out.indexOf(out.length() - 1) != File.separatorChar) {
-                out = out + File.separatorChar;
+            VirtualFile output = compilerModuleExtension == null ? null : compilerModuleExtension.getCompilerOutputPath();
+            if (output != null && FileUtil.isAncestor(output.getPath(), path, true)) {
+                relativeOutput = FileUtil.getRelativePath(output.getPath(), path, '/');
             }
-
             modulePath = IdeaProjectGenerateUtil.getModuleBaseDir(module.getModule());
-            modulePath = StringUtil.replaceChars(modulePath, "/", File.separator);
-            modulePath = StringUtil.replaceChars(modulePath, "\\", File.separator);
+            if (modulePath != null) modulePath = FileUtil.toSystemIndependentName(modulePath);
         }
 
         for (String key : contentVO.getSelectFiles()) {
-            String s = key;
-            if (sourceBaseDirFile != null) {
-                s = StringUtil.removeAll(key, sourceBaseDirFile.getPath() + File.separatorChar);
-            }
-            if (StringUtil.endsWith(s.toLowerCase(), ".java")) {
-                s = s.substring(0, s.length() - 5);
-            }
-            if (out != null) {
-                path = StringUtil.removeAll(path, out);
-            }
-
-            if (StringUtil.startsWith(path, s)) {
-                //选择了这个文件或者这个文件所属的文件夹或上级文件夹！
+            String s = FileUtil.toSystemIndependentName(key);
+            if (FileUtil.isAncestor(s, path, false)) {
                 return true;
             }
-
-            if (StringUtil.equals(s, modulePath)) {
-                //选择了整个模块！
+            if (modulePath != null && FileUtil.pathsEqual(s, modulePath)) {
                 return true;
+            }
+            if (relativeOutput != null && sourceRoot != null && FileUtil.isAncestor(sourceRoot, s, false)) {
+                if (FileUtil.pathsEqual(sourceRoot, s)) return true;
+                String relativeSource = FileUtil.getRelativePath(sourceRoot, s, '/');
+                if (relativeSource != null && matchesSelectedSource(relativeSource, relativeOutput)) return true;
             }
 
             //3个文件夹
-            if (StringUtil.endsWith(s, File.separatorChar + NC_TYPE_PRIVATE)
-                    || StringUtil.endsWith(s, File.separatorChar + NC_TYPE_PUBLIC)
-                    || StringUtil.endsWith(s, File.separatorChar + NC_TYPE_CLIENT)
-                    || StringUtil.endsWith(s, File.separatorChar + NC_TYPE_TEST)
+            if (StringUtil.endsWith(s, "/" + NC_TYPE_PRIVATE)
+                    || StringUtil.endsWith(s, "/" + NC_TYPE_PUBLIC)
+                    || StringUtil.endsWith(s, "/" + NC_TYPE_CLIENT)
+                    || StringUtil.endsWith(s, "/" + NC_TYPE_TEST)
             ) {
                 String s2 = s;
                 boolean is = false;
-                if (StringUtil.endsWith(s2, File.separatorChar + NC_TYPE_PRIVATE)) {
-                    s2 = StringUtil.removeEnd(s2, File.separatorChar + NC_TYPE_PRIVATE);
+                if (StringUtil.endsWith(s2, "/" + NC_TYPE_PRIVATE)) {
+                    s2 = StringUtil.removeEnd(s2, "/" + NC_TYPE_PRIVATE);
                     is = NC_TYPE_PRIVATE.equals(ncType);
-                } else if (StringUtil.endsWith(s2, File.separatorChar + NC_TYPE_PUBLIC)) {
-                    s2 = StringUtil.removeEnd(s2, File.separatorChar + NC_TYPE_PUBLIC);
+                } else if (StringUtil.endsWith(s2, "/" + NC_TYPE_PUBLIC)) {
+                    s2 = StringUtil.removeEnd(s2, "/" + NC_TYPE_PUBLIC);
                     is = NC_TYPE_PUBLIC.equals(ncType);
-                } else if (StringUtil.endsWith(s2, File.separatorChar + NC_TYPE_CLIENT)) {
-                    s2 = StringUtil.removeEnd(s2, File.separatorChar + NC_TYPE_CLIENT);
+                } else if (StringUtil.endsWith(s2, "/" + NC_TYPE_CLIENT)) {
+                    s2 = StringUtil.removeEnd(s2, "/" + NC_TYPE_CLIENT);
                     is = NC_TYPE_CLIENT.equals(ncType);
-                } else if (StringUtil.endsWith(s2, File.separatorChar + NC_TYPE_TEST)) {
-                    s2 = StringUtil.removeEnd(s2, File.separatorChar + NC_TYPE_TEST);
+                } else if (StringUtil.endsWith(s2, "/" + NC_TYPE_TEST)) {
+                    s2 = StringUtil.removeEnd(s2, "/" + NC_TYPE_TEST);
                     is = NC_TYPE_TEST.equals(ncType);
                 }
-                s2 = StringUtil.removeEnd(s2, File.separatorChar + "src");
-                s2 = StringUtil.removeEnd(s2, File.separatorChar + "java");
-                if (is && StringUtil.equals(s2, modulePath)) {
+                s2 = StringUtil.removeEnd(s2, "/java");
+                s2 = StringUtil.removeEnd(s2, "/src");
+                if (is && modulePath != null && FileUtil.pathsEqual(s2, modulePath)) {
                     //选择了模块的3个文件夹某一个
                     return true;
                 }
@@ -242,6 +230,19 @@ public abstract class AbstractContentSearchImpl implements IFileContentSearch {
         }
 
         return false;
+    }
+
+    static boolean matchesSelectedSource(String selected, String output) {
+        // 识别源码对应的主类和内部类。 Match the source file's primary class and its nested classes.
+        if (FileUtil.isAncestor(selected, output, false)) return true;
+        if (!StringUtils.endsWithIgnoreCase(selected, ".java") || !StringUtils.endsWithIgnoreCase(output, ".class")) {
+            return false;
+        }
+        String sourceClass = selected.substring(0, selected.length() - 5);
+        String outputClass = output.substring(0, output.length() - 6);
+        int innerClass = outputClass.indexOf('$', outputClass.lastIndexOf('/') + 1);
+        return FileUtil.pathsEqual(sourceClass, outputClass)
+                || (innerClass >= 0 && FileUtil.pathsEqual(sourceClass, outputClass.substring(0, innerClass)));
     }
 
     /**
@@ -340,54 +341,15 @@ public abstract class AbstractContentSearchImpl implements IFileContentSearch {
      */
     public static List<File> compressJar(File moduleHomeDir, boolean compressEndDeleteClass, File manifest,
                                          ExportContentVO contentVO) {
-        ArrayList<File> fs = new ArrayList<>();
-        //public
-        fs.addAll(compressJar(new File(moduleHomeDir
-                        , "classes"
-                )
-                , new File(moduleHomeDir, "lib")
-                , "public_" + moduleHomeDir.getName()
-                , manifest));
-        //private
-        fs.addAll(compressJar(new File(moduleHomeDir
-                        , "META-INF"
-                        + File.separatorChar + "classes"
-                )
-                , new File(moduleHomeDir, "META-INF"
-                        + File.separatorChar + "lib"
-                )
-                , "private_" + moduleHomeDir.getName()
-                , manifest));
-        //client
-        if (!NcVersionEnum.isNCCOrBIP(contentVO.ncVersion)) {
-            fs.addAll(compressJar(new File(moduleHomeDir
-                            , "client"
-                            + File.separatorChar + "classes"
-                    )
-                    , new File(moduleHomeDir, "client"
-                            + File.separatorChar + "lib"
-                    )
-                    , "ui_" + moduleHomeDir.getName()
-                    , manifest));
+        List<File> fs = new ArrayList<>();
+        List<ModuleJarLayout> layouts = ModuleJarLayout.enabled(NcVersionEnum.isNCCOrBIP(contentVO.ncVersion));
+        for (ModuleJarLayout layout : layouts) {
+            fs.addAll(compressJar(layout.classesDirectory(moduleHomeDir),
+                    layout.libraryDirectory(moduleHomeDir), layout.archiveName(moduleHomeDir), manifest));
         }
-
-        //删除打包前文件
         if (compressEndDeleteClass) {
-            //public
-            IoUtil.cleanUpDirFiles(new File(moduleHomeDir, "classes"));
-            //private
-            IoUtil.cleanUpDirFiles(new File(moduleHomeDir
-                            , "META-INF"
-                            + File.separatorChar + "classes"
-                    )
-            );
-            //client
-            if (!NcVersionEnum.isNCCOrBIP(contentVO.ncVersion)) {
-                IoUtil.cleanUpDirFiles(new File(moduleHomeDir
-                                , "client"
-                                + File.separatorChar + "classes"
-                        )
-                );
+            for (ModuleJarLayout layout : layouts) {
+                IoUtil.cleanUpDirFiles(layout.classesDirectory(moduleHomeDir));
             }
         }
 

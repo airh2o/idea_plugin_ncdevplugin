@@ -94,8 +94,6 @@ public class SearchTableFieldDialog extends DialogWrapper {
                     int extentHeight = viewport.getExtentSize().height;
                     int viewHeight = viewport.getViewSize().height;
 
-                    int y = Math.max(0, r.y - ((extentHeight - r.height) / 2));
-                    y = Math.min(y, viewHeight - extentHeight);
 
                     viewport.setViewPosition(new Point(0, y));
                     * */
@@ -122,23 +120,19 @@ public class SearchTableFieldDialog extends DialogWrapper {
 
     private void createCenterPanel0() throws Exception {
         contentPane = new JBPanel();
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         JBPanel panel_main = contentPane;
-        panel_main.setLayout(null);
+        // 用共享布局让过滤输入框随窗口变宽，保留对现有表格的查找入口。
+        // Let the filter input expand with the dialog and retain search on the supplied table.
+        DialogForm.install(panel_main);
         {
-            int x = 1;
-            int y = 1;
 
             labelInfo = new JBLabel("");
-            labelInfo.setBounds(x, y, getWidth(), 30);
-            panel_main.add(labelInfo);
+            DialogForm.addControl(panel_main, labelInfo, 0, 0, 0);
 
             JBLabel label = new JBLabel("搜索文本:");
-            label.setBounds(x, y += labelInfo.getHeight() + 2, 60, 30);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 1, 1);
             textFieldText = new JBTextField();
-            textFieldText.setBounds(x += label.getWidth() + 2, y, 380, 30);
-            panel_main.add(textFieldText);
+            DialogForm.addInput(panel_main, textFieldText, 1, 1, 0);
 
             initListeners();
         }

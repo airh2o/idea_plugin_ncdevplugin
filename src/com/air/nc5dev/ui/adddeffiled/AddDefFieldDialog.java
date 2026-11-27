@@ -1,5 +1,6 @@
 package com.air.nc5dev.ui.adddeffiled;
 
+import com.air.nc5dev.ui.DialogForm;
 import com.air.nc5dev.util.idea.LogUtil;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import com.air.nc5dev.vo.meta.PropertyDTO;
@@ -42,6 +43,10 @@ public class AddDefFieldDialog extends DialogWrapper {
         this.addDefField2BmfDialog = addDefField2BmfDialog;
         this.type = type;
         this.propertyDTO = addDefField2BmfDialog.getSelect();
+        if (this.propertyDTO == null) {
+            ClassComboxDTO entity = (ClassComboxDTO) addDefField2BmfDialog.getComboBoxClass().getSelectedItem();
+            this.propertyDTO = new PropertyDTO().setClassID(entity.getId());
+        }
         createCenterPanel();
         init();
         setTitle("新增字段");
@@ -49,39 +54,31 @@ public class AddDefFieldDialog extends DialogWrapper {
 
     private void createCenterPanel0() throws Exception {
         contentPane = new JBPanel();
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         JBPanel panel_main = contentPane;
+        // 按行组织字段编码、显示名和类型，字段编辑弹框可按内容调整大小。
+        // Align the field code, label, and type in a form that can size to its contents.
+        DialogForm.install(panel_main);
         {
-            int x = 1;
-            int y = 1;
 
             JBLabel label = new JBLabel("字段编码前缀:");
-            label.setBounds(x, y, 80, 40);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 0, 1);
             textFieldFieldCodePrefix = new JBTextField();
-            textFieldFieldCodePrefix.setBounds(x += label.getWidth() + 2, y, 150, 40);
-            panel_main.add(textFieldFieldCodePrefix);
+            DialogForm.addInput(panel_main, textFieldFieldCodePrefix, 1, 0, 0);
 
             label = new JBLabel("字段名称前缀:");
-            label.setBounds(x, y, 80, 40);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 1, 1);
             textFieldFieldNamePrefix = new JBTextField();
-            textFieldFieldNamePrefix.setBounds(x += label.getWidth() + 2, y, 150, 40);
-            panel_main.add(textFieldFieldNamePrefix);
+            DialogForm.addInput(panel_main, textFieldFieldNamePrefix, 1, 1, 0);
 
             label = new JBLabel("开始数字:");
-            label.setBounds(x += textFieldFieldNamePrefix.getWidth() + 3, y, 80, 40);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 2, 1);
             textFieldNum = new JBIntSpinner(1, 1, Integer.MAX_VALUE);
-            textFieldNum.setBounds(x += label.getWidth() + 2, y, 60, 40);
-            panel_main.add(textFieldNum);
+            DialogForm.addInput(panel_main, textFieldNum, 1, 2, 0);
 
             label = new JBLabel("增加字段数量:");
-            label.setBounds(x += textFieldNum.getWidth() + 3, y, 80, 40);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 3, 1);
             textFieldCount = new JBIntSpinner(1, 1, Integer.MAX_VALUE);
-            textFieldCount.setBounds(x += label.getWidth() + 2, y, 60, 40);
-            panel_main.add(textFieldCount);
+            DialogForm.addInput(panel_main, textFieldCount, 1, 3, 0);
 
             initListeners();
         }
@@ -109,8 +106,12 @@ public class AddDefFieldDialog extends DialogWrapper {
             int i = 1;
 
 
-            textFieldFieldCodePrefix.setText(removeNumEnd(propertyDTO.getFieldName()));
-            textFieldFieldNamePrefix.setText(removeNumEnd(propertyDTO.getDisplayName()));
+            boolean free = type.is(PropertyDataTypeEnum.BS000010000100001059);
+            boolean usingSameType = type.is(PropertyDataTypeEnum.ofType(propertyDTO.getDataType()));
+            textFieldFieldCodePrefix.setText(usingSameType && propertyDTO.getFieldName() != null
+                    ? removeNumEnd(propertyDTO.getFieldName()) : free ? "vfree" : "vdef");
+            textFieldFieldNamePrefix.setText(usingSameType && propertyDTO.getDisplayName() != null
+                    ? removeNumEnd(propertyDTO.getDisplayName()) : free ? "自由项" : "自定义项");
 
             for (PropertyDTO p : addDefField2BmfDialog.getResult()) {
                 if (type.is(PropertyDataTypeEnum.ofTypeDefualt(p.getDataType()))) {
@@ -119,7 +120,7 @@ public class AddDefFieldDialog extends DialogWrapper {
             }
 
             textFieldNum.setNumber(i);
-            textFieldCount.setNumber(50);
+            textFieldCount.setNumber(1);
         } catch (Throwable e) {
             e.printStackTrace();
             LogUtil.error(e.getMessage(), e);

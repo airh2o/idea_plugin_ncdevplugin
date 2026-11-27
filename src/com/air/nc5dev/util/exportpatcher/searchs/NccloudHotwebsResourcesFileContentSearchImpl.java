@@ -28,6 +28,7 @@ import java.util.Map;
 public class NccloudHotwebsResourcesFileContentSearchImpl extends AbstractContentSearchImpl {
     @Override
     public void search(ExportContentVO contentVO) {
+        if (contentVO.getHotwebsResourcePath() == null || contentVO.getHotwebsResourcePath().isBlank()) return;
         File dist = new File(new File(contentVO.getHotwebsResourcePath()), "dist");
         if (!dist.isDirectory()) {
             return;
@@ -42,9 +43,7 @@ public class NccloudHotwebsResourcesFileContentSearchImpl extends AbstractConten
             return;
         }
 
-        File p_hotwebs = new File(new File(contentVO.getOutPath()).getParentFile(), "hotwebs");
-        File nccloud = new File(p_hotwebs, "nccloud");
-        File resources = new File(nccloud, "resources");
+        File resources = outputDirectory(contentVO);
 
         contentVO.indicator.setText("导出模块resources:" + resources.getPath());
         contentVO.addOutFiles(new FileContentVO()
@@ -54,5 +53,11 @@ public class NccloudHotwebsResourcesFileContentSearchImpl extends AbstractConten
                 .setHasChildDir(true)
                 .setName(FileContentVO.NAME_MODULE_RESOURCES)
         );
+    }
+
+    public static File outputDirectory(ExportContentVO options) {
+        // 预览和复制使用同一个前端部署目录，避免路径预测偏差。
+        // Preview and copy share the frontend deployment directory so their paths agree.
+        return new File(new File(options.getOutPath()).getParentFile(), "hotwebs/nccloud/resources");
     }
 }

@@ -1,5 +1,7 @@
 package com.air.nc5dev.ui.searchdatabasefull;
 
+import com.air.nc5dev.ui.TemporaryDatabaseDialog;
+import com.air.nc5dev.ui.DialogForm;
 import com.air.nc5dev.ui.MyTableCellEditor;
 import com.air.nc5dev.ui.MyTableRenderer;
 import com.air.nc5dev.ui.SearchTableFieldDialog;
@@ -132,127 +134,87 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
         JBPanel panel5;
         JLabel label_6;
         {
-            int x = 21;
-            int y = 16;
-            int height = 30;
-            int width = 600;
 
             JBPanel jbxxp = new JBPanel();
-            jbxxp.setLayout(null);
+            // 将全库搜索的连接与匹配条件放在可伸缩结果区上方，多个结果面板保留各自滚动。
+            // Place database and matching options above expandable results areas with independent scrolling.
+            DialogForm.install(jbxxp);
             JBScrollPane jbxx = new JBScrollPane(jbxxp);
             jbxx.setAutoscrolls(true);
             jtab.addTab("配置", jbxx);
 
             JLabel label = new JBLabel("进度:");
-            label.setBounds(x, y, 60, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 0, 1);
             threadProgressBar = new JProgressBar();
-            threadProgressBar.setBounds(x + 85, y, 800, height);
             // threadProgressBar.setForeground(Color.BLACK);
             threadProgressBar.setStringPainted(true);
-            jbxxp.add(threadProgressBar);
+            DialogForm.addInput(jbxxp, threadProgressBar, 1, 0, 0);
 
             label = new JBLabel("搜索内容:");
-            label.setBounds(x, y = threadProgressBar.getY() + threadProgressBar.getHeight() + 2, 80, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 1, 1);
             textField_key = new JBTextField();
-            textField_key.setBounds(label.getX() + label.getWidth() + 2, y, 800, height);
-            jbxxp.add(textField_key);
+            DialogForm.addInput(jbxxp, textField_key, 1, 1, 0);
 
             label = new JBLabel("查询数据库所有表名称的sql:");
-            label.setBounds(x, y += height + 5, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 2, 1);
             textField_selectAllTableSql = new JBTextField();
-            textField_selectAllTableSql.setBounds(label.getX() + label.getWidth() + 2, y, 800, height);
-            jbxxp.add(textField_selectAllTableSql);
+            DialogForm.addInput(jbxxp, textField_selectAllTableSql, 1, 2, 0);
 
             label = new JBLabel("跳过列名(列名的某部分contains判断)多个用英文,隔开:");
-            label.setBounds(x, y += height + 5, 200, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 3, 1);
             textField_skipColumns = new JBTextField();
-            textField_skipColumns.setBounds(label.getX() + label.getWidth() + 2, y, 800, height);
-            jbxxp.add(textField_skipColumns);
+            DialogForm.addInput(jbxxp, textField_skipColumns, 1, 3, 0);
 
             label = new JBLabel("数据源:");
-            label.setBounds(x, y += height + 5, 60, height);
-            jbxxp.add(label);
-            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
+            DialogForm.addControl(jbxxp, label, 0, 4, 1);
+            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.readDataSources(getProject());
             comboBox_dataSourceIndex = new JComboBox(new Vector(
                     dataSourceVOS.stream()
                             .map(v -> v.getDataSourceName() + '/' + v.getUser())
                             .collect(Collectors.toList())
             ));
-            if (comboBox_dataSourceIndex.getModel().getSize() > 0) {
-                try {
-                    comboBox_dataSourceIndex.setSelectedIndex(ConvertUtil.toInt(ProjectNCConfigUtil.getConfigValue(
-                            "data_source_index"), 0));
-                } catch (Throwable e) {
-                }
-            }
+            comboBox_dataSourceIndex.setSelectedIndex(NCPropXmlUtil.getDefaultDataSourceIndex(getProject(), dataSourceVOS));
             comboBox_dataSourceIndex.addActionListener(e -> {
-                NCDataSourceVO dataSourceVO = dataSourceVOS.get(comboBox_dataSourceIndex.getSelectedIndex());
-                if (dataSourceVO.getDatabaseType().toLowerCase().contains("oracle")) {
+                NCDataSourceVO dataSourceVO = TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex, dataSourceVOS::get);
+                if (dataSourceVO == null) {
+                    return;
+                }
+                String databaseType = dataSourceVO.getDatabaseType() == null
+                        ? dataSourceVO.getDatabaseUrl().toLowerCase(java.util.Locale.ROOT)
+                        : dataSourceVO.getDatabaseType().toLowerCase(java.util.Locale.ROOT);
+                if (databaseType.contains("oracle")) {
                     textField_selectAllTableSql.setText(" select * from (select lower(table_name) name from " +
                             "user_tables) where name not like '%temp%' and name not like '%log%' ");
-                } else if (dataSourceVO.getDatabaseType().toLowerCase().contains("server")) {
+                } else if (databaseType.contains("server")) {
                     textField_selectAllTableSql.setText(" select name from sys.objects where type='U' and name not " +
                             "like '%temp%' and name not like '%log%' ");
-                } else if (dataSourceVO.getDatabaseType().toLowerCase().contains("mysql")) {
+                } else if (databaseType.contains("mysql")) {
                     textField_selectAllTableSql.setText(" show tables ");
                 }
             });
-            comboBox_dataSourceIndex.setBounds(label.getX() + label.getWidth() + 2, y, 250, height);
-            jbxxp.add(comboBox_dataSourceIndex);
-            JButton button_TestDb = new JButton("测试连接");
-            button_TestDb.addActionListener(new ActionListener() {
-                public void actionPerformed(ActionEvent e) {
-                    Integer i = comboBox_dataSourceIndex.getSelectedIndex();
-                    NCDataSourceVO ds = NCPropXmlUtil.get(i);
-                    if (ds == null) {
-                        Messages.showErrorDialog(project, "数据源索引不存在: " + i + " ,数据源数量: "
-                                        + (NCPropXmlUtil.getDataSourceVOS(getProject()) == null ? 0 :
-                                        NCPropXmlUtil.getDataSourceVOS(getProject()).size())
-                                , "错误:");
-                        return;
-                    }
-                    Connection conn = null;
-                    try {
-                        conn = ConnectionUtil.getConn(ds);
-                        Messages.showInfoMessage(project, JSON.toJSONString(ds, true), "恭喜!测试成功:");
-                    } catch (Throwable ex) {
-                        ex.printStackTrace();
-                        Messages.showErrorDialog(project, "连接失败: " + JSON.toJSONString(ds, true)
-                                + " !错误原因:\n" + ExceptionUtil.toStringLines(ex, 5), "错误");
-                    } finally {
-                        IoUtil.close(conn);
-                    }
-                }
-            });
-            button_TestDb.setBounds(comboBox_dataSourceIndex.getX() + comboBox_dataSourceIndex.getWidth() + 2, y, 85,
-                    height);
-            jbxxp.add(button_TestDb);
+            DialogForm.addInput(jbxxp, comboBox_dataSourceIndex, 1, 4, 1);
+            JButton button_TestDb = TemporaryDatabaseDialog.testButton(project,
+                    () -> TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex, index -> NCPropXmlUtil.getDataSource(getProject(), index)));
+            DialogForm.addControl(jbxxp, button_TestDb, 2, 4, 1);
+            DialogForm.addControl(jbxxp,
+                    TemporaryDatabaseDialog.selectorButton(project, comboBox_dataSourceIndex), 3, 4, 0);
 
             label = new JBLabel("是否多线程查询(不建议):");
-            label.setBounds(button_TestDb.getX() + button_TestDb.getWidth() + 2, y, 140, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 5, 1);
             checkBox_async = new JBCheckBox();
             checkBox_async.setSelected(false);
             checkBox_async.addActionListener(e -> textField_threadNum.setEnabled(checkBox_async.isSelected()));
-            checkBox_async.setBounds(label.getX() + label.getWidth() + 2, y, 30, height);
-            jbxxp.add(checkBox_async);
+            DialogForm.addControl(jbxxp, checkBox_async, 1, 5, 0);
 
             label = new JBLabel("线程数量:");
-            label.setBounds(checkBox_async.getX() + checkBox_async.getWidth() + 2, y, 60, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 6, 1);
             textField_threadNum = new JBTextField();
-            textField_threadNum.setBounds(label.getX() + label.getWidth() + 2, y, 70, height);
             textField_threadNum.setEnabled(false);
-            jbxxp.add(textField_threadNum);
+            DialogForm.addInput(jbxxp, textField_threadNum, 1, 6, 0);
             textField_threadNum.setColumns(10);
 
             label = new JBLabel("Like语句匹配类型:");
-            label.setBounds(textField_threadNum.getX() + textField_threadNum.getWidth() + 2, y, 100, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 7, 1);
             comboBox_LikeType = new JComboBox(new Vector(
                     CollUtil.newArrayList("like '%内容%'", "like '内容%'", "like '%内容'", "='内容'")
             ));
@@ -261,19 +223,15 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
                         "data_source_index"), 0));
             } catch (Throwable e) {
             }
-            comboBox_LikeType.setBounds(label.getX() + label.getWidth() + 2, y, 150, height);
-            jbxxp.add(comboBox_LikeType);
+            DialogForm.addInput(jbxxp, comboBox_LikeType, 1, 7, 0);
 
             label = new JBLabel("是否快速查询(不分开查询每个列):");
-            label.setBounds(comboBox_LikeType.getX() + comboBox_LikeType.getWidth() + 2, y, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 8, 1);
             checkBox_fastQuery = new JBCheckBox();
-            checkBox_fastQuery.setBounds(label.getX() + label.getWidth() + 2, y, 30, height);
-            jbxxp.add(checkBox_fastQuery);
+            DialogForm.addControl(jbxxp, checkBox_fastQuery, 1, 8, 0);
 
             label = new JBLabel("查询结果:");
-            label.setBounds(x, y = y + height + 5, 80, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 9, 1);
             Vector heads = new Vector();
             heads.add("选择");
             heads.add("序号");
@@ -287,14 +245,13 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
             selectTable.setBorder(LineBorder.createBlackLineBorder());
             selectTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
             selectTable.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this));
-            jbScrollPane.setBounds(x, y = y + height + 5, 770, 200);
             // 对每一列设置单元格渲染器
             for (int i = 0; i < selectTable.getColumnCount(); i++) {
                 selectTable.getColumnModel().getColumn(i).setCellRenderer(new MyTableRenderer());
             }
             selectTable.getColumnModel().getColumn(0).setCellEditor(
                     new MyTableCellEditor(this, new JBCheckBox()));
-            jbxxp.add(jbScrollPane);
+            DialogForm.addContent(jbxxp, jbScrollPane, 10);
 
             button_Search = new JButton("开始搜索");
             button_Search.addActionListener(e -> {
@@ -305,8 +262,7 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
                     onOK();
                 }
             });
-            button_Search.setBounds(label.getX() + label.getWidth() + 2, label.getY(), 150, 30);
-            jbxxp.add(button_Search);
+            DialogForm.addControl(jbxxp, button_Search, 1, 9, 1);
 
             JButton button_CloseDB = new JButton("关闭数据库");
             button_CloseDB.addActionListener(e -> {
@@ -315,21 +271,17 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
                             // new DbConnectionFactory().closeDBAll();
                         });
             });
-            button_CloseDB.setBounds(button_Search.getX() + button_Search.getWidth() + 2, label.getY(),
-                    button_Search.getWidth(), button_Search.getHeight());
-            jbxxp.add(button_CloseDB);
+            DialogForm.addControl(jbxxp, button_CloseDB, 2, 9, 0);
 
             label = new JBLabel("日志:");
-            label.setBounds(x, jbScrollPane.getY() + jbScrollPane.getHeight() + 2, 60, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 11, 0);
             textArea_msg = new JBTextArea();
             jbScrollPane = new JBScrollPane(textArea_msg);
             jbScrollPane.setAutoscrolls(true);
-            jbScrollPane.setBounds(label.getX(), label.getY() + label.getHeight() + 2, 800, 120);
             textArea_msg.setEnabled(true);
             textArea_msg.setEditable(true);
             textArea_msg.setLineWrap(true);
-            jbxxp.add(jbScrollPane);
+            DialogForm.addContent(jbxxp, jbScrollPane, 12);
         }
 
         //设置点默认值
@@ -369,7 +321,9 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
                             .splitToList(textField_skipColumns.getText().toLowerCase())
             );
         }
-        re.setDataSource(NCPropXmlUtil.get(comboBox_dataSourceIndex.getSelectedIndex()));
+        // 将本次选中的连接交给搜索任务，使后台查询和界面显示的数据源一致。
+        // Pass the selected connection to the search task so background queries use the source shown in the UI.
+        re.setDataSource(TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex, index -> NCPropXmlUtil.getDataSource(getProject(), index)));
 
         return re;
     }
@@ -390,7 +344,6 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
             for (int row = 0; row < rowCount; row++) {
                 int preferedWidth = (int) myTable.getCellRenderer(row, col).getTableCellRendererComponent(myTable,
                         myTable.getValueAt(row, col), false, false, row, col).getPreferredSize().getWidth();
-                width = Math.max(width, preferedWidth);
             }
             header.setResizingColumn(column); // 此行很重要
             column.setWidth(width + myTable.getIntercellSpacing().width + 5);

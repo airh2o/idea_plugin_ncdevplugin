@@ -18,7 +18,9 @@ import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 /***
@@ -77,7 +79,7 @@ public class NCPropXmlUtil {
             return null;
         }
 
-        if (index > dataSourceVOS.size() - 1) {
+        if (index < 0 || index >= dataSourceVOS.size()) {
             return null;
         }
 
@@ -101,7 +103,7 @@ public class NCPropXmlUtil {
 
         return stream().filter(e -> {
             return e.getDataSourceName().equals(dataSourceName);
-        }).findFirst().get();
+        }).findFirst().orElse(null);
     }
 
     /***
@@ -181,21 +183,54 @@ public class NCPropXmlUtil {
      * 从prop文件中 重新读取数据源信息
      */
     public static final void loadConfFromFile(@Nullable String ncHome) {
-        NCPropXmlUtil.dataSourceVOS = new ArrayList<>();
-        final File propFile = getPropFile(ncHome);
+        NCPropXmlUtil.dataSourceVOS = readDataSources(ncHome, getPropFile(ncHome), ProjectUtil.getProject());
+    }
 
-        if (null == propFile || !propFile.exists()) {
-            return;
-        }
+    // 按传入工程读取 NC HOME 和 prop.xml，允许后台查询使用正确的工程配置。
+    // Read NC HOME and prop.xml from the supplied project so background lookups use the right configuration.
+    public static List<NCDataSourceVO> readDataSources(Project project) {
+        String home = ProjectNCConfigUtil.getNCHomePath(project);
+        if (StringUtil.isBlank(home)) return Collections.emptyList();
+        String propPath = ProjectNCConfigUtil.getConfigValue(project,
+                ProjectNCConfigUtil.KEY_PROJECT_NC_CONFIG_PROP_PATH, DEFUAL_NC_PROP_PATH);
+        return readDataSources(home, new File(home, propPath), project);
+    }
 
+    private static List<NCDataSourceVO> readDataSources(String ncHome, File propFile, Project project) {
+        List<NCDataSourceVO> sources = new ArrayList<>();
+        if (propFile == null || !propFile.isFile()) return sources;
         Document document = XmlUtil.xmlFile2Document2(propFile);
         Element root = document.getDocumentElement();
         NodeList dataSources = root.getElementsByTagName("dataSource");
-        Element element;
         for (int i = 0; i < dataSources.getLength(); i++) {
-            element = (Element) dataSources.item(i);
-            dataSourceVOS.add(new NCDataSourceVO(ncHome, element, root));
+            Element element = (Element) dataSources.item(i);
+            sources.add(new NCDataSourceVO(ncHome, element, root, project));
         }
+        return sources;
+    }
+
+    public static String getDefaultDataSourceName(Project project) {
+        return ProjectNCConfigUtil.getConfigValue(project, ProjectNCConfigUtil.KEY_DEFAULT_DATA_SOURCE);
+    }
+
+    public static int getDefaultDataSourceIndex(Project project, List<NCDataSourceVO> sources) {
+        if (sources == null || sources.isEmpty()) return -1;
+        // 名称可跨 prop.xml 排序变化恢复，旧配置仍可按索引读取。 Restore by name after reordering, with legacy index fallback.
+        String name = getDefaultDataSourceName(project);
+        if (StringUtil.isNotBlank(name)) {
+            for (int i = 0; i < sources.size(); i++) {
+                if (Objects.equals(name, sources.get(i).getDataSourceName())) return i;
+            }
+            return -1;
+        }
+        int index = ConvertUtil.toInt(ProjectNCConfigUtil.getConfigValue(project, "data_source_index"), 0);
+        return index >= 0 && index < sources.size() ? index : 0;
+    }
+
+    public static NCDataSourceVO getDataSource(Project project, int index) {
+        if (index < 0) return null;
+        List<NCDataSourceVO> sources = readDataSources(project);
+        return index < sources.size() ? sources.get(index) : null;
     }
 
     /**

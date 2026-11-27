@@ -37,6 +37,7 @@ public class ProjectNCConfigUtil {
     private static final int PLUGIN_RUNTIME_MARK = new Object().hashCode();
     /*** NC配置文件在项目中文件的名字 ***/
     public static final String DEFUAL_NC_CONFIG_PROJECT_FILENAME = "nc.properties";
+    public static final String KEY_DEFAULT_DATA_SOURCE = "data_source_name";
     public static final String[] dsTypes = new String[]{"ORACLE11G", "ORACLE10G", "SQLSERVER2008", "DB297"};
     public static final String[] LIB_SCOPES = new String[]{"Compile", "Provided", "Runtime", "Test"};
     public static final String[] dsTypeClasss = new String[]{"oracle.jdbc.OracleDriver", "oracle.jdbc.OracleDriver"
@@ -457,6 +458,8 @@ public class ProjectNCConfigUtil {
     /**
      * 检查项目是否有 NC配置文件，没有就初始化
      */
+    // 从当前工程的 .idea 读取配置并兼容旧文件名，避免读写另一个工程。
+    // Read settings from the current project's .idea directory and retain compatibility with the legacy file name.
     public static void initConfigFile(Project project) {
         if (project == null) {
             return;
@@ -464,7 +467,7 @@ public class ProjectNCConfigUtil {
 
         File configFile = new File("");
         try {
-            File projectHome = new File(ProjectUtil.getDefaultProject().getBasePath());
+            File projectHome = new File(project.getBasePath());
             File ideaDir = new File(projectHome, Project.DIRECTORY_STORE_FOLDER);
             configFile = new File(ideaDir, DEFUAL_NC_CONFIG_PROJECT_FILENAME);
             if (!configFile.isFile()) {
@@ -475,20 +478,22 @@ public class ProjectNCConfigUtil {
                 }
             }
             if (!configFile.exists()) {
+                java.nio.file.Files.createDirectories(configFile.toPath().toAbsolutePath().getParent());
                 configFile.createNewFile();
             }
-            isInit.put(project.getBasePath(), true);
-            //读取
             Properties ncConf = new Properties();
-            ncConf.load(new FileInputStream(configFile));
+            try (FileInputStream input = new FileInputStream(configFile)) {
+                ncConf.load(input);
+            }
+            isInit.put(project.getBasePath(), true);
             configPropertis.put(project.getBasePath(), ncConf);
             ProjectNCConfigUtil.configFile.put(project.getBasePath(), configFile);
 
-            if (StringUtils.isBlank(getNCClientIP())) {
-                setNCClientIP("127.0.0.1");
+            if (StringUtils.isBlank(ncConf.getProperty(KEY_PROJECT_NC_CONFIG_CLIENT_IP))) {
+                ncConf.setProperty(KEY_PROJECT_NC_CONFIG_CLIENT_IP, "127.0.0.1");
             }
-            if (StringUtils.isBlank(getNCClientPort())) {
-                setNCClientPort("80");
+            if (StringUtils.isBlank(ncConf.getProperty(KEY_PROJECT_NC_CONFIG_CLIENT_PORT))) {
+                ncConf.setProperty(KEY_PROJECT_NC_CONFIG_CLIENT_PORT, "80");
             }
         } catch (IOException e) {
             Messages.showErrorDialog(project
@@ -616,7 +621,9 @@ public class ProjectNCConfigUtil {
             return NcVersionEnum.valueOf(version);
         }
 
-        File f = new File(getNCHome(), "webapps"
+        File home = getNCHome(project);
+        if (home == null) return NcVersionEnum.NC6;
+        File f = new File(home, "webapps"
                 + File.separatorChar + "u8c_web"
                 + File.separatorChar + "webapps"
                 + File.separatorChar + "Client"
@@ -627,7 +634,7 @@ public class ProjectNCConfigUtil {
             return NcVersionEnum.U8Cloud;
         }
 
-        f = new File(getNCHome(), "webapps"
+        f = new File(home, "webapps"
                 + File.separatorChar + "nc_web"
                 + File.separatorChar + "Client"
                 + File.separatorChar + "appletjar"
@@ -637,7 +644,7 @@ public class ProjectNCConfigUtil {
             return NcVersionEnum.NC5;
         }
 
-        f = new File(getNCHome(), "hotwebs"
+        f = new File(home, "hotwebs"
                 + File.separatorChar + "yonbip"
         );
 
@@ -645,7 +652,7 @@ public class ProjectNCConfigUtil {
             return NcVersionEnum.BIP;
         }
 
-        f = new File(getNCHome(), "hotwebs"
+        f = new File(home, "hotwebs"
                 + File.separatorChar + "nccloud"
         );
 

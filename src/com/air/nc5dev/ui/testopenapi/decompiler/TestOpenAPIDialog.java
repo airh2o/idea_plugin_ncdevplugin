@@ -1,5 +1,6 @@
 package com.air.nc5dev.ui.testopenapi.decompiler;
 
+import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.util.StrUtil;
 import com.air.nc5dev.decompiler.DecompilerUtil;
 import com.air.nc5dev.ui.MyTableCellEditor;
@@ -98,16 +99,12 @@ public class TestOpenAPIDialog extends DialogWrapper {
     private void createCenterPanel0() throws Exception {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         {
-            int x = 1;
-            int y = 1;
-            int w = 60;
-            int h = 40;
 
             panel_main = new JBPanel();
-            panel_main.setLayout(null);
-            panel_main.setBounds(0, 0, height, width);
+            // 用共享布局组织 OpenAPI 参数和结果，避免高缩放下控件重叠。
+            // Lay out OpenAPI inputs and results with the shared form to prevent overlap at higher display scaling.
+            DialogForm.install(panel_main);
             jtab.addTab("选项", panel_main);
 
          /*   final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
@@ -118,79 +115,52 @@ public class TestOpenAPIDialog extends DialogWrapper {
             ));
 
             JBLabel label = new JBLabel("数据源:");
-            label.setBounds(1, y, w, 60);
             panel_main.add(label);
             comboBoxDb = new ComboBox(comboBoxModelDb);
-            comboBoxDb.setBounds(x += w, y, 150, h);
             panel_main.add(comboBoxDb);*/
 
             labelInfo = new JBLabel();
-            labelInfo.setBounds(1
-                    , y //+= comboBoxDb.getHeight() + 3
-                    , getWidth()
-                    , h);
-            panel_main.add(labelInfo);
+            DialogForm.addControl(panel_main, labelInfo, 0, 0, 0);
 
             JBLabel label = new JBLabel();
-            label.setBounds(1
-                    , labelInfo.getY() + labelInfo.getHeight() + 5
-                    , 80
-                    , h);
             label.setText("NCHOME:");
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 1, 1);
             home = new JBTextField();
             home.setEditable(true);
-            home.setBounds(label.getX() + label.getWidth() + 5, label.getY(), contentPane.getWidth() - 10 - label.getWidth(), h);
             home.addFocusListener(new FocusAdapter() {
                 @Override
                 public void focusLost(FocusEvent e) {
                     loadPaths();
                 }
             });
-            panel_main.add(home);
+            DialogForm.addInput(panel_main, home, 1, 1, 0);
 
             label = new JBLabel();
-            label.setBounds(1
-                    , home.getY() + home.getHeight() + 5
-                    , 80
-                    , 30);
             label.setText("输出路径:");
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 2, 1);
             out = new JBTextField();
             out.setEditable(true);
-            out.setBounds(label.getX() + label.getWidth() + 5, label.getY(), contentPane.getWidth() - 10 - label.getWidth(), h);
-            panel_main.add(out);
+            DialogForm.addInput(panel_main, out, 1, 2, 0);
 
             outlog = new JBCheckBox("输出日志文件");
             outlog.setEnabled(true);
             outlog.setSelected(false);
-            outlog.setBounds(1, label.getY() + label.getHeight() + 10, 130, h);
-            panel_main.add(outlog);
+            DialogForm.addControl(panel_main, outlog, 0, 3, 1);
 
             jarname = new JBCheckBox("Jar文件名作为文件夹");
             jarname.setEnabled(true);
             jarname.setSelected(false);
-            jarname.setBounds(outlog.getX() + outlog.getWidth() + 5, outlog.getY(), 150, h);
-            panel_main.add(jarname);
+            DialogForm.addInput(panel_main, jarname, 1, 3, 0);
 
             label = new JBLabel();
-            label.setBounds(jarname.getX() + jarname.getWidth() + 5
-                    , jarname.getY()
-                    , 100
-                    , h);
             label.setText("输出文件编码:");
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 4, 1);
             encoding = new JBTextField();
             encoding.setEditable(true);
-            encoding.setBounds(label.getX() + label.getWidth() + 5, label.getY(), 150, h);
-            panel_main.add(encoding);
+            DialogForm.addInput(panel_main, encoding, 1, 4, 1);
 
             buttonSearch = new JButton("启动反编译");
-            buttonSearch.setBounds(encoding.getX() + encoding.getWidth() + 5
-                    , encoding.getY()
-                    , 100
-                    , h);
-            panel_main.add(buttonSearch);
+            DialogForm.addControl(panel_main, buttonSearch, 2, 4, 0);
             buttonSearch.addActionListener(e -> execute());
 
             Vector heads = new Vector();
@@ -213,8 +183,7 @@ public class TestOpenAPIDialog extends DialogWrapper {
             paths.getColumnModel().getColumn(0).setCellEditor(new MyTableCellEditor(this, new JBCheckBox()));
             //textFieldSerach.setLineWrap(true);
             JBScrollPane jbScrollPane = new JBScrollPane(paths);
-            jbScrollPane.setBounds(x = 1, encoding.getY() + encoding.getHeight() + 2, getWidth(), 200);
-            panel_main.add(jbScrollPane);
+            DialogForm.addContent(panel_main, jbScrollPane, 5);
 
             textFieldSerach = new JBTextArea();
             textFieldSerach.setEditable(true);
@@ -235,8 +204,7 @@ public class TestOpenAPIDialog extends DialogWrapper {
             });
             //textFieldSerach.setLineWrap(true);
             JBScrollPane jbScrollPane2 = new JBScrollPane(textFieldSerach);
-            jbScrollPane2.setBounds(x = 1, jbScrollPane.getY() + jbScrollPane.getHeight() + 5, getWidth(), 200);
-            panel_main.add(jbScrollPane2);
+            DialogForm.addContent(panel_main, jbScrollPane2, 6);
         }
 
         //设置点默认值
@@ -376,7 +344,6 @@ public class TestOpenAPIDialog extends DialogWrapper {
             for (int row = 0; row < rowCount; row++) {
                 int preferedWidth = (int) myTable.getCellRenderer(row, col).getTableCellRendererComponent(myTable,
                         myTable.getValueAt(row, col), false, false, row, col).getPreferredSize().getWidth();
-                width = Math.max(width, preferedWidth);
             }
             header.setResizingColumn(column); // 此行很重要
             column.setWidth(width + myTable.getIntercellSpacing().width + 5);

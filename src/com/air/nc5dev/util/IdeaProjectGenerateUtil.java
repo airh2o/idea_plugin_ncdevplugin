@@ -845,27 +845,23 @@ public class IdeaProjectGenerateUtil {
             return null;
         }
 
-        String path = module.getModuleFile().getParent().getPath();
+        // 模块文件未出现在 VFS 时改用内容根或模块文件路径，让模块仍能参与补丁导出。
+        // Fall back to content roots or the module file path when the module file is absent from the VFS so the module can still be exported.
+        VirtualFile moduleFile = module.getModuleFile();
+        if (moduleFile == null || moduleFile.getParent() == null) {
+            VirtualFile[] roots = ModuleRootManager.getInstance(module).getContentRoots();
+            if (roots.length > 0) {
+                return roots[0].getPath();
+            }
+            return new File(module.getModuleFilePath()).getAbsoluteFile().getParent();
+        }
+
+        VirtualFile directory = moduleFile.getParent();
         String projectPath = module.getProject().getBasePath();
-
-        path = StrUtil.replace(path, "\\", File.separator);
-        path = StrUtil.replace(path, "/", File.separator);
-
-        projectPath = StrUtil.replace(projectPath, "\\", File.separator);
-        projectPath = StrUtil.replace(projectPath, "/", File.separator);
-
-        if (!path.endsWith(File.separator)) {
-            path += File.separator;
+        if (projectPath != null && new File(projectPath, ".idea").equals(new File(directory.getPath()))) {
+            return projectPath;
         }
-        if (!projectPath.endsWith(File.separator)) {
-            projectPath += File.separator;
-        }
-
-        if ((projectPath + ".idea" + File.separator).equals(path)) {
-            return module.getProject().getBasePath();
-        }
-
-        return module.getModuleFile().getParent().getPath();
+        return directory.getPath();
     }
 
     private static void searchJavas(String ncType

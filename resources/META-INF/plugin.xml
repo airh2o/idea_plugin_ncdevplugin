@@ -287,6 +287,10 @@
         <action id="nc5dev.info.TestOpenAPIAction" class="com.air.nc5dev.acion.TestOpenAPIAction"
                 text="测试OpenAPI" description="">
         </action>
+        <!-- NCC 调试窗口提供单独入口，保留以前的测试 Action。
+             Expose the new NCC debugger independently of the legacy test action. -->
+        <action id="nc5dev.info.NccOpenApiAction" class="com.air.nc5dev.acion.NccOpenApiAction"
+                text="NCC OpenAPI 测试" description="配置、发送并查看 NCC OpenAPI 请求与响应"/>
         <action id="ExportChangeCodeFilesAction" class="com.air.nc5dev.acion.ExportChangeCodeFilesAction"
                 text="导出被修改的标品代码文件情况" description="只识别被修改jar文件里的类">
             <!--            <add-to-group group-id="GenerateGroup" anchor="last"/>-->
@@ -303,6 +307,7 @@
 
             <reference ref="nc5dev.export.exportncpatcher"/>
             <reference ref="nc5dev.export.RestNcUserPassWordAction"/>
+            <reference ref="nc5dev.info.NccOpenApiAction"/>
             <!--            <reference ref="nc5dev.info.TestOpenAPIAction"/>-->
             <separator/>
             <!-- 方便使用的小功能 -->
@@ -514,7 +519,27 @@
             <add-to-group group-id="MainToolBar" anchor="last"/>
         </group>
 
+        <!-- 项目树提供独立的画板入口，显式切换到元数据设计页签。
+             Offer a dedicated Project tree action that explicitly selects the metadata designer. -->
+        <action id="nc5dev.meta.OpenBmfDesigner" class="com.air.nc5dev.acion.meta.OpenBmfDesignerAction"
+                text="元数据设计" description="打开 BMF 元数据画板">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="first"/>
+        </action>
+
     </actions>
+
+    <!-- 在 IDE 显式保存和关闭事件中处理内存草稿。
+         Handle in-memory drafts on explicit IDE save and close events. -->
+    <applicationListeners>
+        <listener class="com.air.nc5dev.editor.bmf.BmfFileEditorProvider$ManualSave"
+                  topic="com.intellij.openapi.actionSystem.ex.AnActionListener"/>
+        <listener class="com.air.nc5dev.editor.bmf.BmfFileEditorProvider$UnsavedCloseGuard"
+                  topic="com.intellij.openapi.project.ProjectManagerListener"/>
+    </applicationListeners>
+    <projectListeners>
+        <listener class="com.air.nc5dev.editor.bmf.BmfFileEditorProvider$UnsavedCloseGuard"
+                  topic="com.intellij.openapi.fileEditor.FileEditorManagerListener$Before"/>
+    </projectListeners>
 
     <!-- 已经使用打开项目后初始化监听的方式   <application-components>
             <component>
@@ -524,7 +549,14 @@
         </application-components>-->
 
     <extensions defaultExtensionNs="com.intellij">
-        <!--     <fileTypeFactory implementation="com.air.nc5dev.editor.bmf.languageinfo.BmfMDPFileTypeFactory"/>-->
+        <!-- 注册 BMF 画板并保留 XML 文件类型，让双击入口和源码编辑共存。
+             Register the BMF canvas and keep XML as the file language so double-click and source editing coexist. -->
+        <fileEditorProvider implementation="com.air.nc5dev.editor.bmf.BmfFileEditorProvider"/>
+        <editorTabTitleProvider implementation="com.air.nc5dev.editor.bmf.BmfFileEditorProvider$UnsavedTabTitle"/>
+        <projectViewNodeDecorator implementation="com.air.nc5dev.editor.bmf.BmfProjectViewVersions"/>
+        <projectService serviceImplementation="com.air.nc5dev.editor.bmf.BmfProjectViewVersions$Queue"/>
+        <fileType name="NC BMF" language="XML" extensions="bmf" fieldName="INSTANCE"
+                  implementationClass="com.air.nc5dev.editor.bmf.languageinfo.BmfMDPFileType"/>
 
         <!-- 日志输出窗口服务注册 -->
         <projectService serviceInterface="com.air.nc5dev.service.ui.IMeassgeConsole"
@@ -576,7 +608,12 @@
         <!--        代码 合法性 检查！-->
         <checkinHandlerFactory implementation="com.air.nc5dev.codecheck.NCCheckinHandlerFactoryImpl"
                                order="first"/>
-        <inspectionToolProvider implementation="com.air.nc5dev.codecheck.NCLocalInspectionToolProvider"/>
+        <!-- 将 NC 导入规范注册为 Java 实时检查，警告可在 IDE 检查设置中管理。
+             Register the NC import rules as a Java inspection so warnings can be managed in the IDE inspection settings. -->
+        <localInspection language="JAVA" shortName="NCSourceImport"
+                         displayName="NC 源代码目录导入规范" groupName="NC 开发"
+                         enabledByDefault="true" level="WARNING"
+                         implementationClass="com.air.nc5dev.codecheck.NCDefualtLocalInspectionTool"/>
 
 
         <!--        codecheck 项目参考-->

@@ -131,75 +131,55 @@ public class MakeBmfDialog extends DialogWrapper {
     private void createCenterPanel0() throws Exception {
         JBPanel jtab = new JBPanel();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         JBLabel label;
 
         {
-            int x = 5;
-            int y = 1;
-            int h = 30;
-            int w = 570;
 
             panel_info = jtab;
-            panel_info.setLayout(null);
-            panel_info.setBounds(0, 0, width, height);
+            // 用共享表单对齐版本、模块和模板参数，窗口缩放时输入框随宽度伸缩。
+            // Use the shared form for version, module, and template inputs so they resize with the dialog.
+            DialogForm.install(panel_info);
 
             label = new JBLabel("NC版本:");
-            label.setBounds(x, y += h + 2, w, h);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 0, 1);
             comboBox_version = new JComboBox<NcVersionEnum>(NcVersionEnum.values());
             comboBox_version.setSelectedItem(ProjectNCConfigUtil.getNCVersion());
-            comboBox_version.setBounds(x, y += h + 2, w, h);
-            panel_info.add(comboBox_version);
+            DialogForm.addInput(panel_info, comboBox_version, 1, 0, 0);
 
             label = new JBLabel("模块:");
-            label.setBounds(x, y += h + 2, w, h);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 1, 1);
             textField_module = new JBTextField();
-            textField_module.setBounds(x, y += h + 2, w, h);
-            panel_info.add(textField_module);
+            DialogForm.addInput(panel_info, textField_module, 1, 1, 0);
 
             label = new JBLabel("多语模块编码:");
-            label.setBounds(x, y += h + 2, w, h);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 2, 1);
             textField_langCode = new JBTextField();
-            textField_langCode.setBounds(x, y += h + 2, w, h);
-            panel_info.add(textField_langCode);
+            DialogForm.addInput(panel_info, textField_langCode, 1, 2, 0);
 
             label = new JBLabel("单据编码:");
-            label.setBounds(x, y += h + 2, w, h);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 3, 1);
             textField_billtype = new JBTextField();
-            textField_billtype.setBounds(x, y += h + 2, w, h);
-            panel_info.add(textField_billtype);
+            DialogForm.addInput(panel_info, textField_billtype, 1, 3, 0);
 
             label = new JBLabel("单据名称:");
-            label.setBounds(x, y += h + 2, w, h);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 4, 1);
             textField_billtypename = new JBTextField();
-            textField_billtypename.setBounds(x, y += h + 2, w, h);
-            panel_info.add(textField_billtypename);
+            DialogForm.addInput(panel_info, textField_billtypename, 1, 4, 0);
 
             label = new JBLabel("自定义项数量:");
-            label.setBounds(x, y += h + 2, w, h);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 5, 1);
             textField_defnum = new JBTextField();
-            textField_defnum.setBounds(x, y += h + 2, w, h);
-            panel_info.add(textField_defnum);
+            DialogForm.addInput(panel_info, textField_defnum, 1, 5, 0);
 
             label = new JBLabel("自定义项前缀(多个用,隔开.比如 vdef,vbdef 意思是主实体用vdef,其他实体用vbddef. 比如 vdef 就是都用vdef):");
-            label.setBounds(x, y += h + 2, w, h);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 6, 1);
             textField_defnumPerfix = new JBTextField();
-            textField_defnumPerfix.setBounds(x, y += h + 2, w, h);
-            panel_info.add(textField_defnumPerfix);
+            DialogForm.addInput(panel_info, textField_defnumPerfix, 1, 6, 0);
 
             label = new JBLabel("文件输出路径:");
-            label.setBounds(x, y += h + 2, w, h);
-            panel_info.add(label);
+            DialogForm.addControl(panel_info, label, 0, 7, 1);
             textField_path = new JBTextField();
-            textField_path.setBounds(x, y += h + 2, w, h);
-            panel_info.add(textField_path);
+            DialogForm.addInput(panel_info, textField_path, 1, 7, 0);
         }
 
         //设置点默认值

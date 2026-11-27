@@ -1,5 +1,7 @@
 package com.air.nc5dev.ui.datadictionary;
 
+import com.air.nc5dev.ui.TemporaryDatabaseDialog;
+import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.io.FileUtil;
 import com.air.nc5dev.util.CollUtil;
 import com.air.nc5dev.util.NCPropXmlUtil;
@@ -16,8 +18,8 @@ import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.components.*;
 import lombok.Data;
 import org.jetbrains.annotations.NotNull;
@@ -28,8 +30,6 @@ import java.awt.*;
 import java.io.File;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Vector;
-import java.util.stream.Collectors;
 
 /***
  *     弹框UI        <br>
@@ -44,9 +44,10 @@ import java.util.stream.Collectors;
 @Data
 public class NCDataDictionaryDialog extends DialogWrapper {
     JBTabbedPane contentPane;
+    JPanel dialogContent;
     JBPanel panel_main;
-    DefaultComboBoxModel<NCDataSourceVO> comboBoxModelDb;
-    ComboBox comboBoxDb;
+    private NCDataSourceVO currentSource;
+    private NCDataSourceVO temporarySource;
     JBTextArea textFieldSerach;
     JButton buttonSearch;
     JButton buttonClose;
@@ -61,59 +62,76 @@ public class NCDataDictionaryDialog extends DialogWrapper {
         this.project = project;
         createCenterPanel();
         init();
-        setOKButtonText("查看字典(生成临时文件 浏览器直接打开)");
-        setCancelButtonText("导出离线文件");
-        setTitle("生成NC数据字典");
+        setOKButtonText("在浏览器查看字典");
+        setCancelButtonText("关闭窗口");
+        setTitle("NC 数据字典");
     }
 
     private void createCenterPanel0() throws Exception {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         {
-            int x = 1;
-            int y = 1;
-            int w = 60;
-            int h = 40;
 
             panel_main = new JBPanel();
-            panel_main.setLayout(null);
-            panel_main.setBounds(0, 0, height, width);
-            jtab.addTab("选项", panel_main);
+            DialogForm.install(panel_main);
+            jtab.addTab("导出选项", panel_main);
 
-            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
-            comboBoxModelDb = new DefaultComboBoxModel<>(new Vector(
-                    dataSourceVOS.stream()
-                            .map(v -> v.getDataSourceName() + '/' + v.getUser())
-                            .collect(Collectors.toList())
-            ));
+            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.readDataSources(getProject());
+            int defaultIndex = NCPropXmlUtil.getDefaultDataSourceIndex(getProject(), dataSourceVOS);
+            currentSource = defaultIndex >= 0 ? dataSourceVOS.get(defaultIndex) : null;
 
-            JBLabel label = new JBLabel("数据源:");
-            label.setBounds(1, y, w, 60);
-            panel_main.add(label);
-            comboBoxDb = new ComboBox(comboBoxModelDb);
-            comboBoxDb.setBounds(x += w, y, 150, h);
-            panel_main.add(comboBoxDb);
+            // 连接栏放在页签外，快速查询与原有导出都使用同一选择。
+            // Keep the connection selector outside the tabs so quick lookup and export use the same selection.
+            JPanel connectionBar = new JPanel();
+            DialogForm.install(connectionBar);
+            DialogForm.addControl(connectionBar, new JBLabel("数据源"), 0, 0, 1);
+            DictionaryLookupPanel lookup = DictionaryLookupPanel.nc(project, this::selectedDataSource,
+                    () -> ProjectNCConfigUtil.getNCVersion(project));
+            JButton sourceSelector = new JButton(sourceCaption(currentSource));
+            sourceSelector.setHorizontalAlignment(SwingConstants.LEFT);
+            sourceSelector.getAccessibleContext().setAccessibleName("选择数据源");
+            // 使用菜单式选择器，避开部分运行环境中 Swing ComboBox 弹窗滚动条初始化失败的问题。
+            // Use a menu-backed selector to avoid ComboBox popup scrollbar failures in affected runtimes.
+            sourceSelector.addActionListener(event -> {
+                JPopupMenu sources = new JPopupMenu();
+                for (NCDataSourceVO source : dataSourceVOS) addSourceItem(sources, sourceSelector, lookup, source);
+                if (temporarySource != null) {
+                    if (!dataSourceVOS.isEmpty()) sources.addSeparator();
+                    addSourceItem(sources, sourceSelector, lookup, temporarySource);
+                }
+                if (sources.getComponentCount() == 0) {
+                    JMenuItem empty = new JMenuItem("没有已配置的数据源");
+                    empty.setEnabled(false);
+                    sources.add(empty);
+                }
+                sources.show(sourceSelector, 0, sourceSelector.getHeight());
+            });
+            DialogForm.addInput(connectionBar, sourceSelector, 1, 0, 1);
+            DialogForm.addControl(connectionBar, TemporaryDatabaseDialog.button(getProject(), source -> {
+                temporarySource = source;
+                selectSource(sourceSelector, lookup, source);
+            }), 2, 0, 0);
+            jtab.insertTab("快速查询", null, lookup, null, 0);
+            jtab.setSelectedComponent(lookup);
+            dialogContent = new JPanel(new BorderLayout());
+            dialogContent.add(connectionBar, BorderLayout.NORTH);
+            dialogContent.add(jtab, BorderLayout.CENTER);
 
             labelInfo = new JBLabel();
-            labelInfo.setBounds(1, y += comboBoxDb.getHeight() + 3, getWidth(), h);
-            panel_main.add(labelInfo);
+            DialogForm.addControl(panel_main, labelInfo, 0, 2, 0);
 
             textFieldSerach = new JBTextArea();
             textFieldSerach.setEditable(true);
             textFieldSerach.setLineWrap(true);
             JBScrollPane jbScrollPane = new JBScrollPane(textFieldSerach);
-            jbScrollPane.setBounds(x = 1, y += h + 5, 500, h = 150);
-            panel_main.add(jbScrollPane);
+            DialogForm.addContent(panel_main, jbScrollPane, 3);
 
-            w = getWidth() - 10;
             buttonSearch = new JButton("搜索");
-            buttonSearch.setBounds(x += jbScrollPane.getWidth() + 5, y, w = 60, h = 40);
-            panel_main.add(buttonSearch);
+            buttonSearch.addActionListener(event -> jtab.setSelectedComponent(lookup));
+            DialogForm.addControl(panel_main, buttonSearch, 0, 1, 1);
 
             buttonClose = new JButton("关闭窗口");
-            buttonClose.setBounds(x += w + 5, y, w = 100, h = 40);
-            panel_main.add(buttonClose);
+            DialogForm.addControl(panel_main, buttonClose, 1, 1, 0);
             buttonClose.addActionListener(e -> close(0));
         }
 
@@ -126,9 +144,14 @@ public class NCDataDictionaryDialog extends DialogWrapper {
      */
     @Override
     protected void doOKAction() {
+        NCDataSourceVO source = selectedDataSource();
+        if (source == null) {
+            Messages.showWarningDialog(project, "请选择数据源或输入临时数据库连接", "NC 数据字典");
+            return;
+        }
         try {
-            ConnectionUtil.initDataSourceClass(NCPropXmlUtil.getDataSourceVOS(getProject()).get(comboBoxDb.getSelectedIndex()), project,
-                    contentPane);
+            ConnectionUtil.initDataSourceClass(source, project, contentPane);
+            String componentSql = textFieldSerach.getText();
             start = System.currentTimeMillis();
             Task.Backgroundable backgroundable = new Task.Backgroundable(project, "正在生成...耗时会比较长...完成后会自动打开...请耐心等待") {
                 @Override
@@ -143,6 +166,8 @@ public class NCDataDictionaryDialog extends DialogWrapper {
                                         "nc_data_dictionary_" + System.currentTimeMillis() + ".html")
                                 , false
                                 , indicator
+                                , source
+                                , componentSql
                         );
                     } catch (Throwable e) {
                         LogUtil.error(e.getMessage(), e);
@@ -162,15 +187,13 @@ public class NCDataDictionaryDialog extends DialogWrapper {
     }
 
     public void export2Files() {
-        List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
-        if (dataSourceVOS == null) {
-            LogUtil.infoAndHide("没有配置NC HOME哦!");
+        NCDataSourceVO source = selectedDataSource();
+        if (source == null) {
+            Messages.showWarningDialog(project, "请选择数据源或输入临时数据库连接", "NC 数据字典");
             return;
         }
-
-        ConnectionUtil.initDataSourceClass(dataSourceVOS.get(comboBoxDb.getSelectedIndex())
-                , project
-                , contentPane);
+        ConnectionUtil.initDataSourceClass(source, project, contentPane);
+        String componentSql = textFieldSerach.getText();
         //选择保存位置
         File outDir = new File(getProject().getBasePath(), "nc_data_dictionary_" + System.currentTimeMillis());
         JFileChooser fileChooser = new JFileChooser();
@@ -209,6 +232,8 @@ public class NCDataDictionaryDialog extends DialogWrapper {
                                 f
                                 , true
                                 , indicator
+                                , source
+                                , componentSql
                         );
                     } catch (Throwable e) {
                         LogUtil.error(e.getMessage(), e);
@@ -228,15 +253,20 @@ public class NCDataDictionaryDialog extends DialogWrapper {
     }
 
     public void export2Files0(File f, boolean openDir, ProgressIndicator indicator) {
+        export2Files0(f, openDir, indicator, selectedDataSource(), textFieldSerach.getText());
+    }
+
+    private void export2Files0(File f, boolean openDir, ProgressIndicator indicator, NCDataSourceVO source,
+                               String componentSql) {
         if (f == null) {
             return;
         }
 
         try {
-            NCDataSourceVO ds = NCPropXmlUtil.getDataSourceVOS(getProject()).get(comboBoxDb.getSelectedIndex());
-            LoadDataDictionaryAggVOUtil util = new LoadDataDictionaryAggVOUtil(getProject(), ds);
+            // 使用任务开始时的数据源和 SQL。 Export uses the data source and SQL captured when the job starts.
+            LoadDataDictionaryAggVOUtil util = new LoadDataDictionaryAggVOUtil(getProject(), source);
             util.setIndicator(indicator);
-            util.setCompomentSql(textFieldSerach.getText());
+            util.setCompomentSql(componentSql);
             DataDictionaryAggVO agg = util.read();
 
             agg.setClassId2EnumValuesMap(null);
@@ -255,9 +285,9 @@ public class NCDataDictionaryDialog extends DialogWrapper {
             }*/
 
             String html = ProjectUtil.getResourceTemplatesUtf8Txt("nc_data_dictionary/index.html");
-            html = html.replace("{{DataDictionaryAggVOJsonString}}", str);
             html = html.replace("{{version}}", agg.getNcVersion());
             html = html.replace("<title>NC 数据字典", "<title>" + agg.getNcVersion() + " 数据字典");
+            html = html.replace("{{DataDictionaryAggVOJsonString}}", str.replace("<", "\\u003c"));
 
             String name = StringUtil.replaceAll(agg.getNcVersion(), ":", ".");
             name = StringUtil.replaceAll(name, "&", ".");
@@ -329,9 +359,17 @@ public class NCDataDictionaryDialog extends DialogWrapper {
     }
 
     @Override
-    public void doCancelAction() {
-        start = System.currentTimeMillis();
-        export2Files();
+    protected Action[] createActions() {
+        // 将导出保留为独立操作，让关闭按钮和 Esc 只关闭窗口。
+        // Keep export as its own action so Close and Escape only dismiss the dialog.
+        Action offline = new AbstractAction("导出离线文件") {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent event) {
+                start = System.currentTimeMillis();
+                export2Files();
+            }
+        };
+        return new Action[]{getOKAction(), offline, getCancelAction()};
     }
 
     @Override
@@ -345,7 +383,27 @@ public class NCDataDictionaryDialog extends DialogWrapper {
             }
         }
 
-        return this.contentPane;
+        return dialogContent;
+    }
+
+    private NCDataSourceVO selectedDataSource() {
+        return currentSource;
+    }
+
+    private void addSourceItem(JPopupMenu menu, JButton selector, DictionaryLookupPanel lookup, NCDataSourceVO source) {
+        JRadioButtonMenuItem item = new JRadioButtonMenuItem(sourceCaption(source), currentSource == source);
+        item.addActionListener(event -> selectSource(selector, lookup, source));
+        menu.add(item);
+    }
+
+    private void selectSource(JButton selector, DictionaryLookupPanel lookup, NCDataSourceVO source) {
+        currentSource = source;
+        selector.setText(sourceCaption(source));
+        lookup.resetSource();
+    }
+
+    private static String sourceCaption(NCDataSourceVO source) {
+        return source == null ? "选择数据源…" : source.getDataSourceName() + " / " + source.getUser();
     }
 
     public void initDefualtValues() {
@@ -353,7 +411,7 @@ public class NCDataDictionaryDialog extends DialogWrapper {
             textFieldSerach.setText("select id,name,namespace,displayName,ownModule,version " +
                     "\nfrom md_component where 1=1 " +
                     "\norder by ts desc ");
-            labelInfo.setText("保存文件弹框 直接点击取消 不选择文件 就是关闭窗口！");
+            labelInfo.setText("导出离线文件时可选择保存目录");
         } catch (Throwable e) {
             e.printStackTrace();
             LogUtil.error(e.getMessage(), e);

@@ -1,6 +1,7 @@
 package com.air.nc5dev.editor.bmf.languageinfo;
 
 import com.intellij.openapi.fileTypes.LanguageFileType;
+import com.intellij.lang.xml.XMLLanguage;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,13 +22,15 @@ public class BmfMDPFileType extends LanguageFileType {
     public static final BmfMDPFileType INSTANCE = new BmfMDPFileType();
 
     private BmfMDPFileType() {
-        super(BmfMDPLanguage.INSTANCE);
+        // BMF 内容仍按 XML 解析，画板和原生 XML 编辑器可共用同一文件。
+        // Keep BMF files backed by XML so the metadata canvas and native XML editor can open the same file.
+        super(XMLLanguage.INSTANCE);
     }
 
     @NotNull
     @Override
     public String getName() {
-        return "元数据文件";
+        return "NC BMF";
     }
 
     @NotNull

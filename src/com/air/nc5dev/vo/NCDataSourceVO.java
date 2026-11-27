@@ -2,6 +2,7 @@ package com.air.nc5dev.vo;
 
 import com.air.nc5dev.ui.compoment.SimpleListColumn;
 import com.air.nc5dev.util.NCPassWordUtil;
+import com.intellij.openapi.project.Project;
 import lombok.Data;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -47,12 +48,18 @@ public class NCDataSourceVO {
     }
 
     public NCDataSourceVO(String ncHome, Element e, Element root) {
-        this.element = e;
-        this.ncHome = ncHome;
-        read(this.element, root);
+        this(ncHome, e, root, null);
     }
 
-    private void read(Element element, Element root) {
+    // 按当前工程解密 NC HOME 数据源，避免切换项目时套用其他工程的版本或密码。
+    // Decode NC HOME data sources in the owning project so switching projects cannot reuse another project's version or password.
+    public NCDataSourceVO(String ncHome, Element e, Element root, Project project) {
+        this.element = e;
+        this.ncHome = ncHome;
+        read(this.element, root, project);
+    }
+
+    private void read(Element element, Element root, Project project) {
         dataSourceName = getSonElementTextContent(element, "dataSourceName", 0);
         oidMark = getSonElementTextContent(element, "oidMark", 0);
         databaseUrl = getSonElementTextContent(element, "databaseUrl", 0);
@@ -64,7 +71,7 @@ public class NCDataSourceVO {
         if (root.getElementsByTagName("isEncode").getLength() > 0) {
             isEncode = root.getElementsByTagName("isEncode").item(0).getTextContent();
         }
-        password = NCPassWordUtil.decode(dataSourceName, null, passwordOrgin, isEncode);
+        password = NCPassWordUtil.decode(dataSourceName, project, passwordOrgin, isEncode);
         driverClassName = getSonElementTextContent(element, "driverClassName", 0);
         databaseType = getSonElementTextContent(element, "databaseType", 0);
         maxCon = getSonElementTextContent(element, "maxCon", 0);

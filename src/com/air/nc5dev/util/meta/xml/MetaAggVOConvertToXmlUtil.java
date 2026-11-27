@@ -4,6 +4,9 @@ import com.air.nc5dev.util.CollUtil;
 import com.air.nc5dev.util.StringUtil;
 import com.air.nc5dev.util.V;
 import com.air.nc5dev.util.XmlUtil;
+import com.air.nc5dev.util.meta.BmfValidationUtil;
+import com.air.nc5dev.util.meta.BmfAttributePath;
+import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import com.air.nc5dev.vo.meta.AccessorParameterDTO;
 import com.air.nc5dev.vo.meta.AssociationDTO;
 import com.air.nc5dev.vo.meta.BizItfMapDTO;
@@ -25,6 +28,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -83,7 +88,11 @@ public class MetaAggVOConvertToXmlUtil {
      * @return
      */
     public String toBmfStr() throws SQLException {
-        return toBmf().asXML();
+        // 从数据库导出时在返回 XML 前校验，调用方只会写出通过校验的文件。
+        // Check the exported payload before returning it so callers only write validated BMF files.
+        String xml = toBmf().asXML();
+        BmfValidationUtil.requireValidXml(xml, Set.of());
+        return xml;
     }
 
     public Document toBmf() throws SQLException {
@@ -93,9 +102,10 @@ public class MetaAggVOConvertToXmlUtil {
 
         celllist = celllist();
 
-        connectlist = connectlist();
-
         refdepends = refdepends();
+        connectlist = connectlist();
+        layoutNodes();
+        resolveMappingPaths();
 
         //这个目前应该没毛用
         rulers = rulers();
@@ -125,7 +135,7 @@ public class MetaAggVOConvertToXmlUtil {
 
         if (agg.getClassVOlist() != null && StringUtil.isBlank(v.getMainEntity())) {
             for (ClassDTO c : agg.getClassVOlist()) {
-                if (c.isPrimary) {
+                if (ClassDTO.CLASSTYPE_ENTITY.equals(c.getClassType()) && Boolean.TRUE.equals(c.getIsPrimary())) {
                     v.setMainEntity(c.getId());
                     break;
                 }
@@ -140,8 +150,6 @@ public class MetaAggVOConvertToXmlUtil {
         Element celllist = component.addElement("celllist");
 
         //<component> <celllist>
-        int x = 1;
-        int y = 1;
         agg.setClassVOlist(V.get(agg.getClassVOlist(), new ArrayList<>()));
         agg.setItfEntityId2PropertyIdsMap(V.get(agg.getItfEntityId2PropertyIdsMap(), new HashMap<>()));
 
@@ -155,8 +163,6 @@ public class MetaAggVOConvertToXmlUtil {
         }
 
         for (ClassDTO c : agg.getClassVOlist()) {
-            c.setX(x += 40);
-            c.setY(y += 40);
             if (ClassDTO.CLASSTYPE_ENTITY.equals(c.getClassType())) {
                 Element entity = celllist.addElement("entity");
                 XmlUtil.addAttr(doc, entity, c, NAMEMAPING_ENTITY);
@@ -220,6 +226,16 @@ public class MetaAggVOConvertToXmlUtil {
                         property.addAttribute("value", accessorParameterDTO.getParaValue());
                     }
                 }
+            } else if (ClassDTO.CLASSTYPE_BUSINESSITF.equals(c.getClassType())) {
+                Element business = celllist.addElement("busiIterface");
+                XmlUtil.addAttr(doc, business, c, NAMEMAPING_ENTITY);
+                Element properties = business.addElement("busiItfAttrs");
+                if (c.getPerperties() != null) for (PropertyDTO p : c.getPerperties()) {
+                    Element attribute = properties.addElement("attribute");
+                    XmlUtil.addAttr(doc, attribute, p, NAMEMAPING_ENTITY_ATTRIBUTE);
+                    attribute.addAttribute("dataTypeStyle", p.getDataTypeStyleName());
+                    attribute.addAttribute("visibility", p.getVisibilityName());
+                }
             } else if (ClassDTO.CLASSTYPE_ENUMERATE.equals(c.getClassType())) {
                 Element enumerate = celllist.addElement("Enumerate");
                 XmlUtil.addAttr(doc, enumerate, c, NAMEMAPING_ENUMERATE);
@@ -243,9 +259,16 @@ public class MetaAggVOConvertToXmlUtil {
         //<component> <connectlist>
         //<component> <connectlist> <busiitfconnection>
         Element connectlist = component.addElement("connectlist");
-        for (BusiitfconnectionDTO b : agg.getBusiitfconnectionList()) {
+        Map<String, String> referenceNodeIds = new LinkedHashMap<>();
+        for (Element reference : celllist.elements("Reference")) {
+            referenceNodeIds.put(reference.attributeValue("refId"), reference.attributeValue("id"));
+        }
+        Set<String> interfaceLinks = new HashSet<>();
+        for (BusiitfconnectionDTO b : V.get(agg.getBusiitfconnectionList(), List.<BusiitfconnectionDTO>of())) {
+            if (!interfaceLinks.add(b.getSource() + ":" + b.getRealtarget())) continue;
             Element busiitfconnection = connectlist.addElement("busiitfconnection");
             XmlUtil.addAttr(doc, busiitfconnection, b, NAMEMAPPER_BUSIITFCONNECTION);
+            busiitfconnection.addAttribute("target", referenceNodeIds.getOrDefault(b.getRealtarget(), b.getTarget()));
 
             Element points = busiitfconnection.addElement("points");
         }
@@ -253,8 +276,10 @@ public class MetaAggVOConvertToXmlUtil {
         //<component> <connectlist> <AggregationRelation>
         HashSet<Object> distent = Sets.newHashSet();
         distent.clear();
-        for (AssociationDTO b : agg.getAssociationVOList()) {
-            String key = b.getTarget() + ":" + b.getSource();
+        for (AssociationDTO b : V.get(agg.getAssociationVOList(), List.<AssociationDTO>of())) {
+            String source = StringUtil.get(b.getSource(), StringUtil.get(b.getStartBeanID(), b.getStartElementID()));
+            String target = StringUtil.get(b.getTarget(), b.getEndElementID());
+            String key = target + ":" + source;
             if (distent.contains(key)) {
                 continue;
             }
@@ -262,6 +287,19 @@ public class MetaAggVOConvertToXmlUtil {
 
             Element aggregationRelation = connectlist.addElement("AggregationRelation");
             XmlUtil.addAttr(doc, aggregationRelation, b, NAMEMAPPER_AGGREGATIONRELATION);
+            aggregationRelation.addAttribute("source", source);
+            aggregationRelation.addAttribute("target", target);
+            aggregationRelation.addAttribute("realsource", source);
+            aggregationRelation.addAttribute("realtarget", target);
+            if (StringUtil.isBlank(aggregationRelation.attributeValue("srcAttributeid"))) {
+                for (PropertyDTO field : V.get(agg.getPropertyVOlist().get(source), List.<PropertyDTO>of())) {
+                    if (target != null && target.equals(field.getDataType())
+                            && ("ARRAY".equalsIgnoreCase(field.getDataTypeStyleName()) || Boolean.TRUE.equals(field.getDynamicattr()))) {
+                        aggregationRelation.addAttribute("srcAttributeid", field.getId());
+                        break;
+                    }
+                }
+            }
 
             Element points = aggregationRelation.addElement("points");
         }
@@ -272,16 +310,75 @@ public class MetaAggVOConvertToXmlUtil {
     protected Element refdepends() {
         //<component> <refdepends>
         Element refdepends = component.addElement("refdepends");
-        for (ReferenceDTO r : agg.getReferenceList()) {
+        Set<String> external = new LinkedHashSet<>();
+        for (ReferenceDTO r : V.get(agg.getReferenceList(), List.<ReferenceDTO>of())) {
+            if (StringUtil.isBlank(r.getRefId()) || !external.add(r.getRefId())) continue;
             //<component> <celllist> <Reference>
             Element reference = celllist.addElement("Reference");
             XmlUtil.addAttr(doc, reference, r, null);
 
-            Element dependfile = refdepends.addElement("dependfile");
-            dependfile.addAttribute("entityid", r.getRefId());
         }
+        Set<String> local = new HashSet<>();
+        celllist.elements().forEach(node -> local.add(node.attributeValue("id")));
+        for (Element entity : celllist.elements("entity")) {
+            for (Element field : entity.element("attributelist").elements("attribute")) {
+                String type = field.attributeValue("dataType");
+                if (!StringUtil.isBlank(type) && !local.contains(type) && PropertyDataTypeEnum.ofType(type) == null
+                        && type.matches("[A-Za-z0-9][A-Za-z0-9_-]{7,127}")) {
+                    external.add(type);
+                }
+            }
+        }
+        external.forEach(id -> refdepends.addElement("dependfile").addAttribute("entityid", id));
 
         return refdepends;
+    }
+
+    // 将主实体放在实体区首位，其他实体和引用分区排布，保存坐标后官方画板也能正确打开。
+    // Lay out the primary entity first and separate object categories, persisting coordinates for external editors.
+    private void layoutNodes() {
+        List<Element> ordered = new ArrayList<>(celllist.elements());
+        String main = component.attributeValue("mainEntity", "");
+        ordered.sort(java.util.Comparator.comparingInt(node -> {
+            if (main.equals(node.attributeValue("id"))) return 0;
+            if ("entity".equals(node.getName())) return 1;
+            if ("Enumerate".equals(node.getName())) return 2;
+            if ("busiIterface".equals(node.getName())) return 3;
+            return 4;
+        }));
+        int column = 0;
+        int row = 0;
+        String group = "";
+        for (Element node : ordered) {
+            if (!group.equals(node.getName())) {
+                if (column > 0) row++;
+                column = 0;
+                group = node.getName();
+            }
+            node.addAttribute("x", Integer.toString(28 + column * 228));
+            node.addAttribute("y", Integer.toString(32 + row * 128));
+            node.addAttribute("width", "168");
+            node.addAttribute("height", "82");
+            if (++column == 4) {
+                column = 0;
+                row++;
+            }
+        }
+    }
+
+    // 以已组装的子实体字段校正数据库来源路径的 ID，避免把临时生成的 ID 写进 BMF。
+    // Resolve path IDs from the assembled child fields so generated placeholder IDs never become BMF references.
+    private void resolveMappingPaths() {
+        for (Element entity : celllist.elements("entity")) {
+            Element mappings = entity.element("busimaps");
+            if (mappings == null) continue;
+            for (Element mapping : mappings.elements("busimap")) {
+                String path = mapping.attributeValue("attrpath");
+                Element field = BmfAttributePath.fieldById(entity, mapping.attributeValue("attrid"));
+                Element child = BmfAttributePath.childFieldByPath(entity, field, path);
+                if (child != null) mapping.addAttribute("attrpathid", child.attributeValue("id"));
+            }
+        }
     }
 
     protected Element rulers() {

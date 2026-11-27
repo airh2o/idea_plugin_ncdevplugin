@@ -1,14 +1,15 @@
 package com.air.nc5dev.util;
 
+import com.air.nc5dev.util.exportpatcher.ModuleJarLayout;
+import com.air.nc5dev.util.exportpatcher.PatchPreviewEntry;
+import com.air.nc5dev.util.exportpatcher.output.AbstractOutPutFileImpl;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.io.file.FileNameUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.MD5;
 import com.air.nc5dev.enums.NcVersionEnum;
-import com.air.nc5dev.util.exportpatcher.beforafter.AbstarctAfterRule;
-import com.air.nc5dev.util.exportpatcher.beforafter.AbstarctBeforRule;
-import com.air.nc5dev.util.exportpatcher.beforafter.EmptyAfterRule;
-import com.air.nc5dev.util.exportpatcher.beforafter.EmptyBeforRule;
 import com.air.nc5dev.util.exportpatcher.beforafter.HotwebsModuleClassBeforRule;
 import com.air.nc5dev.util.exportpatcher.output.IOutPutFile;
 import com.air.nc5dev.util.exportpatcher.output.SimpleCopyOutPutFileImpl;
@@ -42,6 +43,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -49,11 +52,15 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Random;
 import java.util.Scanner;
 import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 /**
  * 导出NC补丁 工具类      <br>
@@ -115,34 +122,19 @@ public class ExportNCPatcherUtil {
      * @Param [outPath, project] 输出文件夹，项目对象
      */
     public static final void export(@NotNull ExportContentVO contentVO) {
-        ArrayList<IFileContentSearch> searchs = getSearchs(contentVO);
-        for (IFileContentSearch search : searchs) {
-            search.process(contentVO);
+        collectExportFiles(contentVO);
+        IOutPutFile copy = new SimpleCopyOutPutFileImpl();
+        for (FileContentVO file : contentVO.getOutFiles()) {
+            contentVO.indicator.checkCanceled();
+            contentVO.indicator.setText("复制补丁文件");
+            IOutPutFile executor = file.getExecutor() == null ? copy : file.getExecutor();
+            executor.outPut(contentVO, file, null, null);
         }
+        packageModuleJars(contentVO);
+        finishExport(contentVO);
+    }
 
-        IOutPutFile simpleExecutor = new SimpleCopyOutPutFileImpl();
-        AbstarctBeforRule beforRule = new EmptyBeforRule();
-        AbstarctAfterRule afterRule = new EmptyAfterRule();
-
-        if (NcVersionEnum.isNCCOrBIP(contentVO.ncVersion)) {
-            beforRule.addNext(new HotwebsModuleClassBeforRule());
-        }
-
-        for (FileContentVO outFile : contentVO.getOutFiles()) {
-            if (contentVO.indicator != null && contentVO.indicator.isCanceled()) {
-                break;
-            }
-
-            if (outFile.getExecutor() == null) {
-                outFile.setExecutor(simpleExecutor);
-            }
-
-            outFile.getExecutor().outPut(contentVO, outFile, beforRule, afterRule);
-        }
-
-        if (contentVO.indicator.isCanceled()) {
-            return;
-        }
+    private static void finishExport(ExportContentVO contentVO) {
 
         //处理NCC特殊的模块补丁结构
         if (contentVO.isExportSql()
@@ -166,6 +158,199 @@ public class ExportNCPatcherUtil {
                 && !contentVO.indicator.isCanceled()) {
             reWriteSourceFile(contentVO);
         }
+    }
+
+    // 收集并转换实际输出位置，供普通导出、预览和勾选导出共用。
+    // Collect files and apply final directory rules for ordinary export, preview, and checked export.
+    private static void collectExportFiles(ExportContentVO options) {
+        options.indicator.setText("收集补丁文件");
+        for (IFileContentSearch search : getSearchs(options)) {
+            options.indicator.checkCanceled();
+            search.process(options);
+        }
+        if (NcVersionEnum.isNCCOrBIP(options.ncVersion)) {
+            HotwebsModuleClassBeforRule layout = new HotwebsModuleClassBeforRule();
+            for (FileContentVO file : options.getOutFiles()) {
+                layout.doBefor(options, file);
+            }
+        }
+    }
+
+    // 复制阶段结束后再生成模块 JAR，确保归档能看到该模块的全部输出。
+    // Create module JARs after copying so packaging can see the module's complete output.
+    private static void packageModuleJars(ExportContentVO options) {
+        if (options.no2Jar || (!options.exportModules && !options.exportHotwebsClass)) {
+            return;
+        }
+        for (Module module : options.getSelectExportModules()) {
+            options.indicator.checkCanceled();
+            ExportConfigVO config = options.getModule2ExportConfigVoMap().get(module);
+            if (config == null || config.ignoreModule || !config.toJar) {
+                continue;
+            }
+            File moduleDirectory = moduleOutputDirectory(options, module);
+            File manifest = StringUtil.isBlank(config.manifestFilePath) ? null : new File(config.manifestFilePath);
+            options.indicator.setText("生成模块 JAR · " + moduleDirectory.getName());
+            AbstractContentSearchImpl.compressJar(moduleDirectory, config.toJarThenDelClass,
+                    manifest != null && manifest.isFile() ? manifest : null, options);
+        }
+    }
+
+    public static void preview(ExportContentVO options, BiConsumer<String, String> entry) {
+        previewEntries(options, row -> entry.accept(row.source, row.path));
+    }
+
+    public static void previewEntries(ExportContentVO options, Consumer<PatchPreviewEntry> entry) {
+        collectExportFiles(options);
+        boolean[] frontendFound = {false};
+        visitPreviewCopies(options, row -> {
+            frontendFound[0] |= row.isFrontendResource();
+            entry.accept(row);
+        });
+        String prefix = options.isFormat4Ygj() ? "replacement/" : "";
+        if (options.isExportResources() && hasHotwebsFront(options) && !frontendFound[0]
+                && StringUtil.isNotBlank(options.hotwebsResourcePath)) {
+            File destination = NccloudHotwebsResourcesFileContentSearchImpl.outputDirectory(options);
+            String path = AbstractOutPutFileImpl.relativeOutputPath(options, destination);
+            entry.accept(PatchPreviewEntry.generated("前端 dist 暂无产物，构建后重新预览以选择文件", path + "/"));
+        }
+        if (options.isExportSql()) {
+            entry.accept(PatchPreviewEntry.generated("按 SQL 导出选项单独生成", prefix + "sql/全量汇总.sql"));
+        }
+        if (options.isFormat4Ygj()) {
+            for (String filename : new String[]{"packmetadata.xml", "installpatch.xml", "readme.txt"}) {
+                entry.accept(PatchPreviewEntry.generated("导出时生成云管家描述文件", filename));
+            }
+        }
+    }
+
+    private static void visitPreviewCopies(ExportContentVO options, Consumer<PatchPreviewEntry> entry) {
+        for (FileContentVO file : options.getOutFiles()) {
+            options.indicator.checkCanceled();
+            previewCopy(options, entry, file, file.getFile(), file.getFileTo());
+            previewCopy(options, entry, file, file.getSrcFile(), file.getSrcFileTo());
+        }
+    }
+
+    private static void previewCopy(ExportContentVO options, Consumer<PatchPreviewEntry> entry,
+                                    FileContentVO file, String from, String to) {
+        if (StrUtil.isAllNotBlank(from, to)) {
+            AbstractOutPutFileImpl.visitCopies(file, new File(from), new File(to),
+                    (source, target) -> describeCopy(options, entry, file, source, target));
+        }
+    }
+
+    private static void describeCopy(ExportContentVO options, Consumer<PatchPreviewEntry> preview,
+                                     FileContentVO file, File source, File target) {
+        options.indicator.checkCanceled();
+        boolean keepOriginal = true;
+        if (file.getModule() != null && !options.no2Jar && (options.exportModules || options.exportHotwebsClass)) {
+            Module module = file.getModule().getModule();
+            ExportConfigVO config = options.getModule2ExportConfigVoMap().get(module);
+            if (config != null && config.toJar && !config.ignoreModule) {
+                File moduleDirectory = moduleOutputDirectory(options, module);
+                for (ModuleJarLayout layout : ModuleJarLayout.enabled(NcVersionEnum.isNCCOrBIP(options.ncVersion))) {
+                    String entry = layout.entryName(moduleDirectory, target);
+                    if (entry != null) {
+                        for (boolean sourceArchive : new boolean[]{false, true}) {
+                            if (layout.includes(entry, sourceArchive)) {
+                                File archive = layout.archive(moduleDirectory, sourceArchive);
+                                String jar = AbstractOutPutFileImpl.relativeOutputPath(options, archive);
+                                File manifest = StringUtil.isBlank(config.manifestFilePath) ? null : new File(config.manifestFilePath);
+                                preview.accept(new PatchPreviewEntry(source.getAbsolutePath(), jar + "!/" + entry, archive, entry,
+                                        manifest, layout.classesDirectory(moduleDirectory).getName()));
+                            }
+                        }
+                        keepOriginal = !config.toJarThenDelClass;
+                        break;
+                    }
+                }
+            }
+        }
+        if (keepOriginal) {
+            preview.accept(new PatchPreviewEntry(source.getAbsolutePath(),
+                    AbstractOutPutFileImpl.relativeOutputPath(options, target), target, null, null, null));
+        }
+    }
+
+    public static void exportSelected(ExportContentVO options, Map<String, String> selection) throws IOException {
+        // 重新解析同一批路径，确认构建后源文件仍然匹配，再执行任何补丁写入。
+        // Resolve the same destinations again and validate the selected sources before writing any files.
+        options.getOutFiles().clear();
+        collectExportFiles(options);
+        Map<String, PatchPreviewEntry> matched = new LinkedHashMap<>();
+        visitPreviewCopies(options, entry -> {
+            if (entry.source.equals(selection.get(entry.path))) matched.putIfAbsent(entry.path, entry);
+        });
+        if (matched.size() != selection.size()) {
+            List<String> missing = new ArrayList<>(selection.keySet());
+            missing.removeAll(matched.keySet());
+            throw new IOException("预览中的 " + missing.size() + " 项已变化，请重新预览：" + missing.get(0));
+        }
+        writeSelectedFiles(options, matched.values());
+        finishExport(options);
+    }
+
+    static void writeSelectedFiles(ExportContentVO options, Iterable<PatchPreviewEntry> entries) throws IOException {
+        Map<Path, List<PatchPreviewEntry>> destinations = new LinkedHashMap<>();
+        for (PatchPreviewEntry entry : entries) {
+            Path destination = entry.destination.toPath().toAbsolutePath().normalize();
+            destinations.computeIfAbsent(destination, ignored -> new ArrayList<>()).add(entry);
+        }
+        for (Map.Entry<Path, List<PatchPreviewEntry>> target : destinations.entrySet()) {
+            long directCopies = target.getValue().stream().filter(entry -> entry.jarEntry == null).count();
+            if (directCopies > 0 && target.getValue().size() > 1) {
+                throw new IOException("同一目标不能同时复制整文件和写入 JAR 条目：" + target.getKey().getFileName());
+            }
+        }
+        Path output = new File(options.getOutPath()).getAbsoluteFile().getParentFile().toPath();
+        Files.createDirectories(output);
+        for (Map.Entry<Path, List<PatchPreviewEntry>> target : destinations.entrySet()) {
+            options.indicator.checkCanceled();
+            Path destination = target.getKey();
+            List<PatchPreviewEntry> files = target.getValue();
+            PatchPreviewEntry first = files.get(0);
+            Files.createDirectories(destination.getParent());
+            if (first.jarEntry == null) {
+                options.indicator.setText2(first.source + " → " + first.path);
+                Files.copy(Path.of(first.source), destination, StandardCopyOption.COPY_ATTRIBUTES);
+            } else {
+                writeSelectedArchive(options, destination, files);
+            }
+        }
+    }
+
+    private static void writeSelectedArchive(ExportContentVO options, Path destination,
+                                             List<PatchPreviewEntry> files) throws IOException {
+        // 直接写入被勾选的 JAR 条目，避免打包同目录下未勾选的文件。
+        // Write selected JAR entries directly so unchecked siblings cannot enter the archive.
+        PatchPreviewEntry first = files.get(0);
+        File configuredManifest = first.manifest != null && first.manifest.isFile() ? first.manifest : null;
+        PatchPreviewEntry selectedManifest = files.stream().filter(entry -> "META-INF/MANIFEST.MF".equalsIgnoreCase(entry.jarEntry))
+                .findFirst().orElse(null);
+        if (selectedManifest != null) configuredManifest = new File(selectedManifest.source);
+        Path temporary = Files.createTempFile(destination.getParent(), ".nc-patch-", ".jar");
+        try {
+            try (JarOutputStream archive = new JarOutputStream(Files.newOutputStream(temporary),
+                    AbstractContentSearchImpl.getManiFest(configuredManifest, first.defaultManifestName))) {
+                for (PatchPreviewEntry entry : files) {
+                    options.indicator.checkCanceled();
+                    if (entry == selectedManifest) continue;
+                    options.indicator.setText2(entry.source + " → " + entry.path);
+                    archive.putNextEntry(new JarEntry(entry.jarEntry));
+                    Files.copy(Path.of(entry.source), archive);
+                    archive.closeEntry();
+                }
+            }
+            Files.move(temporary, destination);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private static File moduleOutputDirectory(ExportContentVO options, Module module) {
+        String name = options.getModuleName2ExportModuleNameMap().getOrDefault(module.getName(), module.getName());
+        return new File(options.outPath, name);
     }
 
     public static ArrayList<IFileContentSearch> getSearchs(ExportContentVO contentVO) {
@@ -398,8 +583,10 @@ public class ExportNCPatcherUtil {
             exsitSqlSet = new HashSet<>(60000);
         }
 
-        NCPropXmlUtil.loadConfFromFile(ProjectNCConfigUtil.getNCHomePath());
-        NCDataSourceVO ds = NCPropXmlUtil.get(contentVO.data_source_index);
+        NCDataSourceVO ds = contentVO.temporaryDataSource;
+        if (ds == null) {
+            ds = NCPropXmlUtil.getDataSource(contentVO.project, contentVO.data_source_index);
+        }
         if (ds == null) {
             return;
         }

@@ -84,6 +84,10 @@ public class ExportContentVO {
      * 选择的数据源
      */
     public int data_source_index = 0;
+    @com.alibaba.fastjson.annotation.JSONField(serialize = false, deserialize = false)
+    // 临时 JDBC 连接仅交给当前导出任务，避免连接凭据进入补丁配置。
+    // Pass a temporary JDBC connection only to the current export job so credentials stay out of saved patch settings.
+    public transient NCDataSourceVO temporaryDataSource;
     /**
      * NC版本
      */

@@ -1,0 +1,315 @@
+package com.air.nc5dev.editor.bmf;
+
+import com.intellij.ui.JBColor;
+import org.dom4j.Element;
+
+import javax.swing.JComponent;
+import javax.swing.ToolTipManager;
+import javax.swing.UIManager;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Cursor;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Line2D;
+import java.awt.geom.Arc2D;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
+import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.integer;
+
+final class BmfCanvasGraph extends JComponent {
+    private static final int MARGIN = 26;
+    private static final Color ENTITY = new JBColor(new Color(43, 100, 155), new Color(112, 172, 230));
+    private static final Color ENUM = new JBColor(new Color(113, 78, 155), new Color(193, 145, 228));
+    private static final Color REFERENCE = new JBColor(new Color(15, 107, 101), new Color(101, 191, 171));
+    private final BmfCanvasDocument model;
+    private final Consumer<Element> select;
+    private final Runnable changed;
+    private final Function<Element, String> tooltip;
+    private Element active;
+    private Element dragging;
+    private Point press;
+    private Point dragAt;
+    private double scale = 1;
+    private Consumer<Element> connect;
+    private Element connectionStart;
+
+    BmfCanvasGraph(BmfCanvasDocument model, Consumer<Element> select, Runnable changed, Function<Element, String> tooltip) {
+        this.model = model;
+        this.select = select;
+        this.changed = changed;
+        this.tooltip = tooltip;
+        setOpaque(true);
+        ToolTipManager.sharedInstance().registerComponent(this);
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                if (event.getButton() != MouseEvent.BUTTON1) return;
+                Element hit = hit(toModel(event.getPoint()));
+                if (connect != null) {
+                    if (hit != null) connect.accept(hit);
+                    return;
+                }
+                select.accept(hit);
+                if (hit == null) return;
+                Rectangle bounds = positions().get(hit);
+                Point mouse = toModel(event.getPoint());
+                press = new Point(mouse.x - bounds.x, mouse.y - bounds.y);
+                dragging = hit;
+            }
+
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                if (dragging == null) return;
+                Point mouse = toModel(event.getPoint());
+                dragAt = new Point(Math.max(0, mouse.x - press.x), Math.max(0, mouse.y - press.y));
+                repaint();
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                if (dragging != null && dragAt != null) {
+                    BmfCanvasDocument.move(dragging, dragAt);
+                    changed.run();
+                }
+                dragging = null;
+                dragAt = null;
+                revalidate();
+                repaint();
+            }
+        };
+        addMouseListener(mouse);
+        addMouseMotionListener(mouse);
+    }
+
+    void setConnectionTool(Consumer<Element> handler, Element start) {
+        connect = handler;
+        connectionStart = start;
+        setCursor(Cursor.getPredefinedCursor(handler == null ? Cursor.DEFAULT_CURSOR : Cursor.CROSSHAIR_CURSOR));
+        repaint();
+    }
+
+    void select(Element node, boolean reveal) {
+        active = node;
+        if (node != null && reveal) {
+            Rectangle box = positions().get(node);
+            if (box != null) {
+                scrollRectToVisible(new Rectangle(pixel(box.x - 10, true), pixel(box.y - 10, true),
+                        pixel(box.width + 20, false), pixel(box.height + 20, false)));
+            }
+        }
+        repaint();
+    }
+
+    void setZoom(int percentage) {
+        scale = percentage / 100.0;
+        revalidate();
+        repaint();
+    }
+
+    Point nextNodePosition() {
+        int right = 0;
+        for (Rectangle position : positions().values()) right = Math.max(right, position.x + position.width);
+        return new Point(right == 0 ? 12 : right + 36, 40);
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        int width = 680;
+        int height = 280;
+        for (Rectangle position : positions().values()) {
+            width = Math.max(width, position.x + position.width);
+            height = Math.max(height, position.y + position.height);
+        }
+        return new Dimension(pixel(width + MARGIN, true), pixel(height + MARGIN, true));
+    }
+
+    @Override
+    public String getToolTipText(MouseEvent event) {
+        Point point = toModel(event.getPoint());
+        Element node = hit(point);
+        if (node != null) return tooltip.apply(node);
+        Map<Element, Rectangle> boxes = positions();
+        Map<String, Rectangle> byId = new LinkedHashMap<>();
+        boxes.forEach((element, box) -> byId.put(attr(element, "id"), box));
+        for (Element link : model.relations()) {
+            Rectangle a = byId.get(attr(link, "source"));
+            Rectangle b = byId.get(attr(link, "target"));
+            if (a == null || b == null) continue;
+            Point start = edge(a, b);
+            Point end = edge(b, a);
+            if (Line2D.ptSegDist(start.x, start.y, end.x, end.y, point.x, point.y) < 6 / scale) {
+                for (BmfCanvasRelations.Tool tool : BmfCanvasRelations.Tool.values()) {
+                    if (tool.tag.equalsIgnoreCase(link.getName())) return tool.label + " · "
+                            + attr(link, "sourceConstraint") + " → " + attr(link, "targetConstraint");
+                }
+            }
+        }
+        return null;
+    }
+
+    @Override
+    protected void paintComponent(Graphics context) {
+        Graphics2D canvas = (Graphics2D) context.create();
+        try {
+            canvas.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            canvas.setColor(JBColor.background());
+            canvas.fillRect(0, 0, getWidth(), getHeight());
+            canvas.translate(MARGIN, MARGIN);
+            canvas.scale(scale, scale);
+            canvas.setColor(new JBColor(new Color(219, 226, 234), new Color(64, 70, 78)));
+            Rectangle visible = canvas.getClipBounds();
+            if (visible != null) {
+                for (int x = Math.max(0, visible.x / 20 * 20); x <= visible.x + visible.width; x += 20) {
+                    for (int y = Math.max(0, visible.y / 20 * 20); y <= visible.y + visible.height; y += 20) {
+                        canvas.fillOval(x, y, 2, 2);
+                    }
+                }
+            }
+            Map<Element, Rectangle> boxes = positions();
+            Map<String, Element> nodes = new LinkedHashMap<>();
+            boxes.keySet().forEach(node -> nodes.put(attr(node, "id"), node));
+            // 先画 BMF 关系，再画节点，连线端点落在节点边缘。
+            // Draw persisted BMF relations first so their endpoints meet, but never cover, node cards.
+            for (Element relation : model.relations()) {
+                Element from = nodes.get(attr(relation, "source"));
+                Element to = nodes.get(attr(relation, "target"));
+                if (from != null && to != null) {
+                    if (from == to) drawSelfAssociation(canvas, boxes.get(from), from == active);
+                    else drawRelation(canvas, relation, boxes.get(from), boxes.get(to), from == active || to == active);
+                }
+            }
+            boxes.forEach((node, box) -> drawNode(canvas, node, box));
+        } finally {
+            canvas.dispose();
+        }
+    }
+
+    private void drawSelfAssociation(Graphics2D canvas, Rectangle box, boolean highlighted) {
+        // 同一节点的两端用回环表示，已有的自关联在图上仍可辨认。
+        // Draw a loop for both ends of the same node so existing self-associations stay visible.
+        double x = box.getMaxX() - 6;
+        double y = box.getCenterY() - 15;
+        canvas.setColor(highlighted ? ENTITY : REFERENCE);
+        canvas.setStroke(new BasicStroke(highlighted ? 2.2f : 1.3f));
+        canvas.draw(new Arc2D.Double(x, y, 32, 30, -105, 210, Arc2D.OPEN));
+    }
+
+    private void drawRelation(Graphics2D canvas, Element relation, Rectangle source, Rectangle target, boolean highlighted) {
+        Point start = edge(source, target);
+        Point end = edge(target, source);
+        String tag = relation.getName().toLowerCase(java.util.Locale.ROOT);
+        boolean interfaceLink = tag.contains("itf") || tag.equals("dependconnection") || tag.equals("noteconnection");
+        canvas.setColor(highlighted ? ENTITY : new JBColor(new Color(143, 155, 178), new Color(123, 140, 159)));
+        canvas.setStroke(interfaceLink
+                ? new BasicStroke(highlighted ? 2.2f : 1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1, new float[]{5, 4}, 0)
+                : new BasicStroke(highlighted ? 2.2f : 1.3f));
+        canvas.drawLine(start.x, start.y, end.x, end.y);
+        double angle = Math.atan2(end.y - start.y, end.x - start.x);
+        for (double delta : new double[]{-0.47, 0.47}) {
+            canvas.drawLine(end.x, end.y, (int) (end.x - 10 * Math.cos(angle + delta)),
+                    (int) (end.y - 10 * Math.sin(angle + delta)));
+        }
+        canvas.setFont(getFont().deriveFont(Font.PLAIN, 11f));
+        String sourceMultiplicity = attr(relation, "sourceConstraint");
+        if (!sourceMultiplicity.isBlank()) {
+            canvas.drawString(sourceMultiplicity, (2 * start.x + end.x) / 3, (2 * start.y + end.y) / 3 + 12);
+        }
+        String multiplicity = attr(relation, "targetConstraint");
+        if (!multiplicity.isBlank()) {
+            canvas.drawString(multiplicity, (start.x + 2 * end.x) / 3, (start.y + 2 * end.y) / 3 - 4);
+        }
+    }
+
+    private void drawNode(Graphics2D canvas, Element node, Rectangle box) {
+        Color accent = BmfCanvasDocument.isEntity(node) ? ENTITY : BmfCanvasDocument.isEnum(node) ? ENUM : REFERENCE;
+        canvas.setColor(new JBColor(new Color(253, 254, 255), new Color(47, 50, 56)));
+        canvas.fillRoundRect(box.x, box.y, box.width, box.height, 12, 12);
+        canvas.setColor(accent);
+        canvas.setStroke(new BasicStroke(node == active || node == connectionStart ? 2.8f : 1.1f));
+        canvas.drawRoundRect(box.x, box.y, box.width, box.height, 12, 12);
+        canvas.setFont(getFont().deriveFont(Font.BOLD, 11f));
+        String kind = BmfCanvasDocument.isEntity(node) ? "实体" : BmfCanvasDocument.isEnum(node) ? "枚举"
+                : BmfCanvasDocument.isReference(node) ? "外部引用"
+                : BmfCanvasDocument.isNote(node) ? "注释" : BmfCanvasDocument.isInterface(node) ? "业务接口" : node.getName();
+        drawText(canvas, kind, box.x + 10, box.y + 16, box.width - 20);
+        canvas.setFont(getFont().deriveFont(Font.BOLD, 13f));
+        canvas.setColor(JBColor.foreground());
+        drawText(canvas, BmfCanvasDocument.label(node), box.x + 10, box.y + 36, box.width - 20);
+        if (box.height >= 62) {
+            canvas.setFont(getFont().deriveFont(Font.PLAIN, 11f));
+            String detail = BmfCanvasDocument.isEntity(node) ? attr(node, "tableName")
+                    : BmfCanvasDocument.isEnum(node) ? model.items(node).size() + " 个枚举值" : attr(node, "name");
+            drawText(canvas, detail, box.x + 10, box.y + 55, box.width - 20);
+        }
+    }
+
+    private static void drawText(Graphics2D canvas, String text, int x, int y, int width) {
+        FontMetrics metrics = canvas.getFontMetrics();
+        if (metrics.stringWidth(text) > width) {
+            int end = text.length();
+            while (end > 0 && metrics.stringWidth(text.substring(0, end) + "…") > width) end--;
+            text = text.substring(0, end) + "…";
+        }
+        canvas.drawString(text, x, y);
+    }
+
+    private static Point edge(Rectangle from, Rectangle towards) {
+        double x = from.getCenterX();
+        double y = from.getCenterY();
+        double dx = towards.getCenterX() - x;
+        double dy = towards.getCenterY() - y;
+        double bound = Math.max(Math.abs(dx) / (from.width / 2.0), Math.abs(dy) / (from.height / 2.0));
+        return new Point((int) (x + (bound == 0 ? 0 : dx / bound)), (int) (y + (bound == 0 ? 0 : dy / bound)));
+    }
+
+    private Map<Element, Rectangle> positions() {
+        Map<Element, Rectangle> result = new LinkedHashMap<>();
+        int index = 0;
+        for (Element node : model.nodes()) {
+            Point point = node == dragging && dragAt != null ? dragAt : new Point(
+                    integer(node, "x", 20 + index % 4 * 178), integer(node, "y", 20 + index / 4 * 106));
+            int width = Math.max(80, integer(node, "width", 156));
+            int height = Math.max(50, Math.min(82, integer(node, "height", 78)));
+            result.put(node, new Rectangle(point.x, point.y, width, height));
+            index++;
+        }
+        return result;
+    }
+
+    private Element hit(Point point) {
+        List<Map.Entry<Element, Rectangle>> boxes = new ArrayList<>(positions().entrySet());
+        for (int index = boxes.size() - 1; index >= 0; index--) {
+            if (boxes.get(index).getValue().contains(point)) return boxes.get(index).getKey();
+        }
+        return null;
+    }
+
+    private Point toModel(Point point) {
+        return new Point((int) ((point.x - MARGIN) / scale), (int) ((point.y - MARGIN) / scale));
+    }
+
+    private int pixel(int value, boolean offset) {
+        return (int) (value * scale) + (offset ? MARGIN : 0);
+    }
+
+    @Override
+    public Font getFont() {
+        Font font = super.getFont();
+        return font != null ? font : UIManager.getFont("Label.font");
+    }
+}

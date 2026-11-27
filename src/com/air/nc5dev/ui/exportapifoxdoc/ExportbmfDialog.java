@@ -1,5 +1,7 @@
 package com.air.nc5dev.ui.exportapifoxdoc;
 
+import com.air.nc5dev.ui.TemporaryDatabaseDialog;
+import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.io.FileUtil;
 import com.air.nc5dev.enums.NcVersionEnum;
 import com.air.nc5dev.util.CollUtil;
@@ -110,20 +112,16 @@ public class ExportbmfDialog extends DialogWrapper {
     private void createCenterPanel0() throws Exception {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        contentPane.setBounds(0, 0, getWidth(), getHeight());
         {
-            int x = 1;
-            int y = 1;
-            int w = 60;
-            int h = 40;
 
             panel_main = new JBPanel();
-            panel_main.setLayout(null);
-            panel_main.setBounds(0, 0, 1200, 800);
+            // 将 Apifox 导出的数据源和筛选集中在结果表上方，主要空间留给查询结果。
+            // Group the Apifox export source and filters above the results table so results can use the main area.
+            DialogForm.install(panel_main);
             jtab.addTab("元数据列表", panel_main);
 
             comboBoxModelNCVersion = new DefaultComboBoxModel<>(NcVersionEnum.values());
-            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
+            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.readDataSources(getProject());
             comboBoxModelDb = new DefaultComboBoxModel<>(new Vector(
                     dataSourceVOS.stream()
                             .map(v -> v.getDataSourceName() + '/' + v.getUser())
@@ -131,50 +129,42 @@ public class ExportbmfDialog extends DialogWrapper {
             ));
 
             JBLabel label = new JBLabel("NC版本:");
-            label.setBounds(1, y, w, 60);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 0, 1);
             comboBoxNCVersion = new ComboBox(comboBoxModelNCVersion);
-            comboBoxNCVersion.setBounds(x + w, y, 150, h);
-            panel_main.add(comboBoxNCVersion);
+            DialogForm.addInput(panel_main, comboBoxNCVersion, 1, 0, 0);
 
             label = new JBLabel("数据源:");
-            label.setBounds(x += w + 155, y, w, h);
-            panel_main.add(label);
+            DialogForm.addControl(panel_main, label, 0, 1, 1);
             comboBoxDb = new ComboBox(comboBoxModelDb);
-            comboBoxDb.setBounds(x += w, y, 150, h);
-            panel_main.add(comboBoxDb);
+            comboBoxDb.setSelectedIndex(NCPropXmlUtil.getDefaultDataSourceIndex(getProject(), dataSourceVOS));
+            DialogForm.addInput(panel_main, comboBoxDb, 1, 1, 1);
+            DialogForm.addControl(panel_main,
+                    TemporaryDatabaseDialog.selectorButton(getProject(), comboBoxDb), 2, 1, 0);
 
             checkBoxOnlyNoMatch = new JBCheckBox("只显示版本不一致的");
-            checkBoxOnlyNoMatch.setBounds(x += 155, y, 140, h);
-            panel_main.add(checkBoxOnlyNoMatch);
+            DialogForm.addControl(panel_main, checkBoxOnlyNoMatch, 0, 2, 1);
 
             checkBoxOnlyHasFile = new JBCheckBox("只显示能找到文件的");
-            checkBoxOnlyHasFile.setBounds(x += 145, y, 140, h);
-            panel_main.add(checkBoxOnlyHasFile);
+            DialogForm.addControl(panel_main, checkBoxOnlyHasFile, 1, 2, 1);
 
             checkBoxOnlyBmf = new JBCheckBox("只显示BMF");
-            checkBoxOnlyBmf.setBounds(x += 145, y, 140, h);
-            panel_main.add(checkBoxOnlyBmf);
+            DialogForm.addControl(panel_main, checkBoxOnlyBmf, 2, 2, 0);
 
             textFieldSerach = new JBTextArea();
             textFieldSerach.setEditable(true);
             textFieldSerach.setLineWrap(true);
-            textFieldSerach.setBounds(x = 1, y += h + 5, w = getWidth() - 200, h = 150);
-            panel_main.add(textFieldSerach);
+            DialogForm.addInput(panel_main, textFieldSerach, 0, 3, 1);
 
             buttonSearch = new JButton("搜索");
-            buttonSearch.setBounds(x += w + 5, y, w = 100, h = 40);
-            panel_main.add(buttonSearch);
+            DialogForm.addControl(panel_main, buttonSearch, 1, 3, 0);
 
             labelInfo = new JBLabel();
-            labelInfo.setBounds(1, y = 45 + 150 + 40, getWidth() - 50, 30);
-            panel_main.add(labelInfo);
+            DialogForm.addControl(panel_main, labelInfo, 0, 4, 0);
             tableModel = new DefaultTableModel(null, tableNames);
             table = new BmfListTable(tableModel, this);
             panel_table = new JBScrollPane(table);
             panel_table.setAutoscrolls(true);
-            panel_table.setBounds(x = 1, y = 45 + 150 + 40 + 25, getWidth() - 50, 330);
-            panel_main.add(panel_table);
+            DialogForm.addContent(panel_main, panel_table, 5);
 
             initListeners();
         }
@@ -190,7 +180,7 @@ public class ExportbmfDialog extends DialogWrapper {
      */
     public void onSearch(ActionEvent e) {
         ConnectionUtil.initDataSourceClass(
-                NCPropXmlUtil.getDataSourceVOS(getProject()).get(comboBoxDb.getSelectedIndex())
+                selectedDataSource()
                 , project
                 , contentPane);
 
@@ -217,7 +207,7 @@ public class ExportbmfDialog extends DialogWrapper {
         ResultSet rs = null;
         try {
             String sql = textFieldSerach.getText().trim();
-            NCDataSourceVO ds = NCPropXmlUtil.getDataSourceVOS(getProject()).get(comboBoxDb.getSelectedIndex());
+            NCDataSourceVO ds = selectedDataSource();
             con = ConnectionUtil.getConn(ds);
             st = con.createStatement();
             rs = st.executeQuery(sql);
@@ -290,7 +280,7 @@ public class ExportbmfDialog extends DialogWrapper {
 
         Connection con = null;
         try {
-            NCDataSourceVO ds = NCPropXmlUtil.getDataSourceVOS(getProject()).get(comboBoxDb.getSelectedIndex());
+            NCDataSourceVO ds = selectedDataSource();
             con = ConnectionUtil.getConn(ds);
             for (SearchComponentVO v : vs) {
                 if (indicator.isCanceled()) {
@@ -345,6 +335,13 @@ public class ExportbmfDialog extends DialogWrapper {
         }
 
         return this.contentPane;
+    }
+
+    // 查询、预览和导出统一使用当前下拉选项，避免临时连接只在部分步骤生效。
+    // Resolve the same dropdown selection for query, preview, and export so a temporary connection applies throughout.
+    private NCDataSourceVO selectedDataSource() {
+        return TemporaryDatabaseDialog.selected(comboBoxDb,
+                index -> NCPropXmlUtil.getDataSource(getProject(), index));
     }
 
     public void initDefualtValues() {

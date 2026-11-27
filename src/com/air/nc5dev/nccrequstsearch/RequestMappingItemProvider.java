@@ -2,6 +2,7 @@ package com.air.nc5dev.nccrequstsearch;
 
 import com.air.nc5dev.util.CollUtil;
 import com.air.nc5dev.util.NCCActionRefreshUtil;
+import com.air.nc5dev.util.NcSearchQuery;
 import com.air.nc5dev.util.StringUtil;
 import com.air.nc5dev.util.V;
 import com.air.nc5dev.util.idea.LogUtil;
@@ -25,14 +26,16 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
 
 
 /**
@@ -203,39 +206,41 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
         }
 
         //匹配
-        final String str = warpKey(inputStr);
+        final ActionQuery query = new ActionQuery(inputStr);
 
-        final List<NCCActionInfoVO> matchs = new ArrayList<>(1000);
+        List<Map.Entry<NCCActionInfoVO, Integer>> ranked = new ArrayList<>(1000);
 
         Set<String> keys = all.keySet();
         for (String key : keys) {
             progressIndicator.setText("正在搜索中..." + key);
             if (progressIndicator.isCanceled()) {
-                return matchs;
+                return EMPTY_LIST;
             }
 
             Map<String, NCCActionInfoVO> vs = all.get(key);
-            Collection<NCCActionInfoVO> acs = vs.values().stream()
-                    .sorted((a, b) -> a.getName() != null ? a.getName().compareTo(b.getName())
-                            : StringUtil.get(a.getLabel()).compareTo(b.getLabel()))
-                    .collect(Collectors.toList());
-            for (NCCActionInfoVO vo : acs) {
+            for (NCCActionInfoVO vo : vs.values()) {
                 progressIndicator.setText("正在搜索中..." + vo.getName());
                 if (progressIndicator.isCanceled()) {
-                    return matchs;
+                    return EMPTY_LIST;
                 }
 
-                String matchStr = like(vo.getName(), vo, str);
-                if (matchStr != null) {
-                    matchs.add(vo);
-
-                    consumer.process(new FoundItemDescriptor(vo, vo.getScore()));
-                }
+                int score = matchScore(vo, query);
+                if (score >= 0) ranked.add(Map.entry(vo, score));
             }
         }
 
-        matchs.sort((c1, c2) -> c2.getScore() - c1.getScore());
-        return matchs;
+        // 先按分数排序再交给结果列表，弹框和 IDE 搜索都优先展示最精确的 Action。
+        // Rank matches before publishing them so both the dialog and IDE search show exact actions first.
+        ranked.sort(RANK_ORDER);
+        List<NCCActionInfoVO> matches = new ArrayList<>(ranked.size());
+        for (Map.Entry<NCCActionInfoVO, Integer> match : ranked) {
+            progressIndicator.checkCanceled();
+            NCCActionInfoVO action = match.getKey();
+            action.setScore(match.getValue());
+            matches.add(action);
+            if (!consumer.process(new FoundItemDescriptor<>(action, match.getValue()))) break;
+        }
+        return matches;
     }
 
     private boolean filterProjectUrls(Project project, boolean everwhere,
@@ -278,103 +283,47 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
         return search(chooseByNameBase.getProject(), inputStr, everywhere, cancelled, processor);
     }
 
-    /**
-     * 判断 搜索的字符串，在指定的 请求里的匹配权重分数
-     *
-     * @param name
-     * @param vo
-     * @param str
-     * @return
-     */
-    private String like(String name, NCCActionInfoVO vo, String str) {
-        if ((requestMappingModel != null && requestMappingModel.onlySearchPorjectUrl)
-                && StringUtil.startsWith(vo.getProject(), "NCHOME")) {
-            return null;
+    private static final Comparator<Map.Entry<NCCActionInfoVO, Integer>> RANK_ORDER =
+            Map.Entry.<NCCActionInfoVO, Integer>comparingByValue(Comparator.reverseOrder())
+                    .thenComparing(entry -> StringUtil.get(entry.getKey().getName()));
+
+    private int matchScore(NCCActionInfoVO vo, ActionQuery search) {
+        if ((requestMappingModel != null && requestMappingModel.onlySearchPorjectUrl
+                && StringUtil.startsWith(vo.getProject(), "NCHOME"))
+                || (search.source != null && search.source != vo.getFrom())) return -1;
+        String url = StringUtil.get(vo.getName());
+        String route = ActionQuery.route(url);
+        int score = Math.max(search.query.scoreTerms(search.anyTerm, url, route, vo.getClazz(), vo.getLabel()),
+                search.routeQuery.scoreTerms(search.anyTerm, route, vo.getClazz(), vo.getLabel()));
+        return score < 0 || (search.query.isEmpty() && search.source == null) ? -1 : score + vo.getFrom();
+    }
+
+    private static final class ActionQuery {
+        private static final Pattern SOURCE = Pattern.compile("(?i)来自\\s*[:：]\\s*(nchome|工程项目)");
+        final NcSearchQuery query;
+        final NcSearchQuery routeQuery;
+        final boolean anyTerm;
+        final Integer source;
+
+        ActionQuery(String text) {
+            String value = text.strip();
+            anyTerm = value.startsWith("^");
+            if (anyTerm) value = value.substring(1).strip();
+            var filter = SOURCE.matcher(value);
+            source = filter.find() ? ("nchome".equalsIgnoreCase(filter.group(1)) ? NCCActionInfoVO.FROM_HOME : NCCActionInfoVO.FROM_SRC) : null;
+            String keywords = filter.replaceAll("").strip();
+            query = new NcSearchQuery(keywords);
+            String route = route(keywords);
+            routeQuery = route.isBlank() && !keywords.isBlank() ? query : new NcSearchQuery(route);
         }
 
-        if (StringUtil.startsWith(str, "nccloud")) {
-            str = StringUtil.removeStart(str, "nccloud");
+        static String route(String url) {
+            String value = url.toLowerCase(Locale.ROOT);
+            int delimiter = value.indexOf("/nccloud/");
+            if (delimiter >= 0) value = value.substring(delimiter + "/nccloud/".length());
+            else if (value.startsWith("nccloud/")) value = value.substring("nccloud/".length());
+            return value.endsWith(".do") ? value.substring(0, value.length() - 3) : value;
         }
-        if (StringUtil.endsWith(str, ".do")) {
-            str = StringUtil.removeEnd(str, ".do");
-        }
-
-        int score = 0;
-        String urlName = vo.getName().toLowerCase().indexOf("/nccloud/") > -1 ?
-                vo.getName().toLowerCase().substring(vo.getName().toLowerCase().indexOf("/nccloud/") + 9)
-                : vo.getName().toLowerCase();
-        urlName = StringUtil.replaceAll(urlName, "/", ".");
-        String className = vo.getClazz().toLowerCase();
-        String label = vo.getLabel() == null ? "" : vo.getLabel().toLowerCase();
-        boolean anyMatch = str.charAt(0) == '^';
-        if (anyMatch) {
-            str = str.substring(1);
-        }
-
-        String match = null;
-        if (urlName.equals(str)) {
-            score = 20;
-            match = urlName;
-        } else if (className.equals(str)) {
-            score = 20;
-            match = className;
-        } else if (label.equals(str)) {
-            score = 20;
-            match = label;
-        } else {
-            String[] inputStrs = StringUtil.split(str, ".");
-
-            int i = like(urlName, inputStrs, anyMatch);
-            if (i > 0) {
-                match = urlName;
-                score += i;
-            }
-            if ((i = like(className, inputStrs, anyMatch)) > 0) {
-                match = className;
-                score += i;
-            }
-            if ((i = like(label, inputStrs, anyMatch)) > 0) {
-                match = label;
-                score += i;
-            } else {
-            }
-
-            if (str.contains("来自:NCHOME")) {
-                if (vo.getFrom() != NCCActionInfoVO.FROM_HOME) {
-                    match = null;
-                    score = 0;
-                } else {
-                    if (match == null) {
-                        match = str;
-                    }
-                    score += vo.getFrom();
-                }
-            }
-
-            if (str.contains("来自:工程项目")) {
-                if (vo.getFrom() != NCCActionInfoVO.FROM_SRC) {
-                    match = null;
-                    score = 0;
-                } else {
-                    if (match == null) {
-                        match = str;
-                    }
-                    score += vo.getFrom();
-                }
-            }
-        }
-
-        if (score > 0) {
-            score += vo.getFrom();
-        }
-
-        if (match != null) {
-            vo.setScore(score);
-        } else {
-            vo.setScore(0);
-        }
-
-        return match;
     }
 
     public int like(String match, String[] ss, boolean anyMatch) {
@@ -393,7 +342,6 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
         }
 
         //  List<String> mm = StringUtil.split(match, '.');
-        HashSet<String> set = CollUtil.newHashSet(ss);
         int matchsize = 0;
         for (String s : ss) {
             if (match.contains(s)) {
@@ -468,7 +416,7 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
     }
 
     public Collection<String> suggest(String inputStr, Project project, boolean everwhere, int size) {
-        HashSet<String> re = new HashSet(size << 1);
+        Set<String> re = new LinkedHashSet<>();
 
         if (StringUtil.isBlank(inputStr)) {
             return re;
@@ -497,42 +445,15 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
         }
 
         //匹配
-        final String str = warpKey(inputStr);
-
-        final List<NCCActionInfoVO> matchs = new ArrayList<>(size << 1);
-        Set<String> keys = all.keySet();
-        Map<String, NCCActionInfoVO> v;
-        int i = 0;
-        for (String k : keys) {
-            v = all.get(k);
-            Set<String> keys2 = v.keySet();
-            for (String k2 : keys2) {
-                String matchStr = like(k2, v.get(k2), str);
-                if (matchStr != null) {
-                    re.add(matchStr);
-
-                    if (re.size() >= size) {
-                        break;
-                    }
-                }
-            }
-
-            if (re.size() >= size) {
-                break;
-            }
-        }
-
+        ActionQuery query = new ActionQuery(inputStr);
+        // 自动补全沿用同样的匹配权重，先计算再截取候选项。
+        // Score autocomplete candidates before limiting them, using the same relevance rules as search.
+        all.values().stream().flatMap(actions -> actions.values().stream())
+                .map(action -> Map.entry(action, matchScore(action, query)))
+                .filter(match -> match.getValue() >= 0).sorted(RANK_ORDER)
+                .map(match -> match.getKey().getName()).distinct().limit(Math.max(0, size)).forEach(re::add);
         return re;
     }
-
-    private String warpKey(String inputStr) {
-        String txt = StringUtil.replaceChars(inputStr, "/", ".");
-        txt = StringUtil.replaceAll(txt, " ", ".");
-        txt = StringUtil.replaceChars(txt, "\\", ".");
-        txt = txt.toLowerCase();
-        return txt;
-    }
-
 
     public static class NullProgressIndicator implements ProgressIndicator {
 

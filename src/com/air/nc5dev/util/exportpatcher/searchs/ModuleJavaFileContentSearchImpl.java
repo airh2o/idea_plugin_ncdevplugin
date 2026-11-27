@@ -70,8 +70,10 @@ public abstract class ModuleJavaFileContentSearchImpl extends AbstractContentSea
 
             //读取自定义配置文件
             configVO = contentVO.module2ExportConfigVoMap.get(module.getModule());
-            if (configVO.isIgnoreModule()) {
-                return; //忽略模块!
+            // 跳过当前模块后继续处理其它模块，JAR 在全量文件收集和复制后统一生成。
+            // Skip only the current module and defer JAR creation until file collection and copying have finished.
+            if (configVO.isIgnoreModule() || compilerModuleExtension == null) {
+                continue;
             }
 
             sourceRoots = ModuleRootManager.getInstance(module.getModule()).getSourceRoots();
@@ -112,20 +114,6 @@ public abstract class ModuleJavaFileContentSearchImpl extends AbstractContentSea
                 //其他无视掉
             }
 
-
-            //检查是否需要把代码打包成 jar文件
-            if (configVO.toJar && !contentVO.indicator.isCanceled()) {
-                File manifest = null;
-                if (StringUtil.notEmpty(configVO.manifestFilePath)) {
-                    manifest = new File(configVO.manifestFilePath);
-                    if (!manifest.isFile()) {
-                        manifest = null;
-                    }
-                }
-                contentVO.indicator.setText("代码打包成jar:" + module.getConfigName());
-                compressJar(new File(contentVO.outPath + File.separatorChar + module.getConfigName()),
-                        configVO.toJarThenDelClass, manifest, contentVO);
-            }
 
             //模块循环结束
         }

@@ -240,10 +240,8 @@ public class ComponentAggVO implements Serializable, Cloneable {
                 continue;
             }
 
-            if (StringUtil.isNotBlank(bizItfMapDTO.getClassAttrPath())) {
-                bizItfMapDTO.setAttrpathid(StringUtil.uuid().toLowerCase());
-            }
-
+            // 扩展路径的 ID 由实际子字段提供，保留数据库已有 ID，交给 BMF 转换器核对。
+            // Preserve stored path IDs for the BMF converter to verify against actual child fields.
             distent.add(key);
             entityId2ItfEntityIdMap.putIfAbsent(bizItfMapDTO.getClassID(), new HashSet<>());
             Set<String> set = entityId2ItfEntityIdMap.get(bizItfMapDTO.getClassID());
@@ -264,13 +262,16 @@ public class ComponentAggVO implements Serializable, Cloneable {
                     .get(getCompomentIDByClassId.apply(referenceDTO.getRefId(), docOrConn));
             if (c != null) {
                 referenceDTO.setModuleName(c.getOwnModule());
-                String name = c.getFilePath().substring(c.getFilePath().lastIndexOf('\\'));
-                String pp = c.getFilePath().substring(0, c.getFilePath().lastIndexOf(name));
-                if (pp.lastIndexOf('\\') == pp.length() - 1) {
-                    pp = pp.substring(0, pp.length() - 1);
+                // 按统一分隔符提取引用所需的目录和文件名，兼容 Windows、Unix 及缺失路径。
+                // Normalize separators before extracting the reference directory and file name, supporting Windows, Unix, and absent paths.
+                String filePath = c.getFilePath();
+                if (filePath != null && !filePath.trim().isEmpty()) {
+                    String normalized = filePath.replace('\\', '/');
+                    String[] parts = normalized.split("/");
+                    int start = Math.max(0, parts.length - 2);
+                    referenceDTO.setMdFilePath("\\" + String.join("\\",
+                            java.util.Arrays.copyOfRange(parts, start, parts.length)));
                 }
-                pp = pp.substring(pp.lastIndexOf('\\'));
-                referenceDTO.setMdFilePath(pp + name);
                 referenceDTO.setDisplayName("引用：" + c.getDisplayName());
             }
             referenceDTO.setName("reference" + referenceList.size());

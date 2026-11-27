@@ -5,9 +5,9 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.core.util.ZipUtil;
 import com.air.nc5dev.enums.NcVersionEnum;
 import com.air.nc5dev.util.CollUtil;
-import com.air.nc5dev.util.ConvertUtil;
 import com.air.nc5dev.util.ExceptionUtil;
 import com.air.nc5dev.util.ExportNCPatcherUtil;
+import com.air.nc5dev.util.exportpatcher.PatchPreviewEntry;
 import com.air.nc5dev.util.IdeaProjectGenerateUtil;
 import com.air.nc5dev.util.IoUtil;
 import com.air.nc5dev.util.NCPropXmlUtil;
@@ -18,7 +18,6 @@ import com.air.nc5dev.util.V;
 import com.air.nc5dev.vo.FileContentVO;
 import com.air.nc5dev.util.exportpatcher.output.HotwebNccloudFrontCopyOutPutFileImpl;
 import com.air.nc5dev.util.idea.LogUtil;
-import com.air.nc5dev.util.idea.ProjectUtil;
 import com.air.nc5dev.util.jdbc.ConnectionUtil;
 import com.air.nc5dev.vo.ExportConfigVO;
 import com.air.nc5dev.vo.ExportContentVO;
@@ -39,14 +38,13 @@ import com.intellij.openapi.vcs.FilePath;
 import com.intellij.openapi.vcs.changes.Change;
 import com.intellij.openapi.vcs.changes.ChangeListManager;
 import com.intellij.openapi.vfs.VirtualFile;
-import com.intellij.openapi.vfs.VirtualFileManager;
+import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.ui.components.JBCheckBox;
-import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBPanel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.table.JBTable;
+import com.intellij.util.ui.JBUI;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.Getter;
@@ -56,7 +54,8 @@ import org.apache.commons.compress.utils.Sets;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import javax.swing.BoxLayout;
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -64,15 +63,16 @@ import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
+import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JSeparator;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
-import javax.swing.border.LineBorder;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableColumn;
+import java.awt.BorderLayout;
 import java.awt.Checkbox;
 import java.awt.Color;
 import java.awt.Component;
@@ -82,12 +82,15 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
 
 /***
@@ -114,6 +117,7 @@ public class PatcherDialog extends DialogWrapper {
     JBCheckBox filtersql;
     JBCheckBox rebuild;
     JComboBox dataSourceIndex;
+    private int defaultDataSourceIndex;
     JComboBox ncVersion;
     JBCheckBox reNpmBuild;
     JBCheckBox format4Ygj;
@@ -168,6 +172,10 @@ public class PatcherDialog extends DialogWrapper {
 
     @Override
     public boolean showAndGet() {
+        return showAndGet(false);
+    }
+
+    public boolean showAndGet(boolean selectedFilesOnly) {
         //设置点默认值
         try {
             initDefualtValues();
@@ -175,8 +183,62 @@ public class PatcherDialog extends DialogWrapper {
             iae.printStackTrace();
             LogUtil.error(iae.toString(), iae);
         }
+        if (selectedFilesOnly) {
+            checkBox_OnlySelectFiles.setSelected(true);
+            updateSelectFileTable2();
+        }
 
         return super.showAndGet();
+    }
+
+    @NotNull
+    @Override
+    protected Action[] createActions() {
+        Action preview = new AbstractAction("预览补丁") {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                previewPatch();
+            }
+        };
+        return new Action[]{preview, getOKAction(), getCancelAction()};
+    }
+
+    private void previewPatch() {
+        ExportContentVO options = getFromUI();
+        if (options == null) {
+            Messages.showErrorDialog(event.getProject(), "请输入补丁导出位置", "预览补丁");
+            return;
+        }
+        ProgressManager.getInstance().run(new Task.Backgroundable(event.getProject(), "正在分析补丁内容", true) {
+            private final Map<String, PatchPreviewEntry> files = new LinkedHashMap<>();
+
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
+                options.indicator = indicator;
+                ExportNCPatcherUtil.previewEntries(options, entry -> files.putIfAbsent(entry.path + "\u0000" + entry.source, entry));
+            }
+
+            @Override
+            public void onSuccess() {
+                if (!isDisposed()) {
+                    List<PatchPreviewEntry> entries = new ArrayList<>(files.values());
+                    PatchPreviewDialog preview = new PatchPreviewDialog(event.getProject(), entries, options.exportSql,
+                            options.exportResources && options.reNpmBuild, selection -> {
+                        boolean frontendSelected = entries.stream().anyMatch(entry -> entry.isFrontendResource()
+                                && entry.source.equals(selection.get(entry.path)));
+                        return startExport(options, selection, frontendSelected);
+                    });
+                    preview.show();
+                    if (preview.isOK()) close(CANCEL_EXIT_CODE);
+                }
+            }
+
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
+                LogUtil.error("生成补丁预览失败", error);
+                Messages.showErrorDialog(event.getProject(), error.toString(), "生成补丁预览失败");
+            }
+        });
     }
 
     @Nullable
@@ -189,555 +251,226 @@ public class PatcherDialog extends DialogWrapper {
         return this.contentPane;
     }
 
+    // 按基本信息、前端 SQL、补丁结构和云管家分组，隔离各类导出选项的布局。
+    // Lay out basic, frontend and SQL, patch structure, and cloud packaging options in separate groups.
     private void contentPaneInit() {
-        JBTabbedPane jtab = new JBTabbedPane();
-        contentPane = jtab;
-        //  contentPane = new JBScrollPane(jtab);
-        //   contentPane.setAutoscrolls(true);
-        JBLabel label_2;
-        JBPanel panel2;
-        JBPanel panel5;
-        JLabel label_6;
-        {
-            int x = 21;
-            int y = 16;
-            int height = 30;
-            int width = 600;
+        JBTabbedPane tabs = new JBTabbedPane();
+        contentPane = tabs;
+        tabs.addTab("基本信息", scrollForm(createBasicForm().atTop()));
+        tabs.addTab("前端和SQL脚本", scrollForm(createFrontendAndSqlForm().atTop()));
+        tabs.addTab("补丁结构", scrollForm(createStructureForm()));
+        tabs.addTab("云管家补丁信息", scrollForm(createCloudPatchForm().atTop()));
+    }
 
-            JBPanel jbxxp = new JBPanel();
-            jbxxp.setLayout(null);
-            JBScrollPane jbxx = new JBScrollPane(jbxxp);
-            jbxx.setAutoscrolls(true);
-            jtab.addTab("基本信息", jbxx);
+    private DialogForm createBasicForm() {
+        DialogForm form = new DialogForm();
+        textField_saveName = new JBTextField(24);
+        textField_hotwebsProject = new JBTextField(32);
+        textField_savePath = new JBTextField(32);
+        form.addField("补丁名称", textField_saveName);
+        form.addField("前端工程路径", textField_hotwebsProject, directoryButton(textField_hotwebsProject, "hotwebs"));
+        form.addField("导出位置", textField_savePath, directoryButton(textField_savePath, "patchers"));
 
-            JLabel label = new JBLabel("补丁名称:");
-            label.setBounds(x, y, 82, height);
-            jbxxp.add(label);
-            textField_saveName = new JBTextField();
-            textField_saveName.setBounds(117, 14, 462, height);
-            jbxxp.add(textField_saveName);
-            textField_saveName.setColumns(10);
+        ncVersion = new JComboBox<NcVersionEnum>(NcVersionEnum.values());
+        ncVersion.setSelectedItem(ProjectNCConfigUtil.getNCVersion());
+        form.addField("导出使用的 NC 版本", ncVersion);
 
-            JLabel label_1 = new JBLabel("前端工程路径:");
-            label_1.setBounds(x, y = y + height + 5, 82, height);
-            jbxxp.add(label_1);
-            textField_hotwebsProject = new JBTextField();
-            textField_hotwebsProject.setColumns(10);
-            textField_hotwebsProject.setBounds(117, y, 500, height);
-            jbxxp.add(textField_hotwebsProject);
-            JButton button_selectSavePath = new JButton("选择路径");
-            button_selectSavePath.setBounds(620, y, 113, height);
-            button_selectSavePath.addActionListener(new ActionListener() {
-                public void actionPerformed(ActionEvent e) {
-                    File d = new File(event.getProject().getBasePath() + File.separatorChar + "hotwebs");
-                    JFileChooser fileChooser = new JFileChooser(d.exists() ? d.getPath() : d.getParent());
-                    fileChooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-                    int flag = fileChooser.showOpenDialog(null);
-                    if (flag == JFileChooser.APPROVE_OPTION) {
-                        textField_hotwebsProject.setText(fileChooser.getSelectedFile().getAbsolutePath());
-                    }
-                }
-            });
-            jbxxp.add(button_selectSavePath);
-
-            label_1 = new JBLabel("导出位置:");
-            label_1.setBounds(x, y = y + height + 5, 82, height);
-            jbxxp.add(label_1);
-            textField_savePath = new JBTextField();
-            textField_savePath.setColumns(10);
-            textField_savePath.setBounds(117, y = y, 500, height);
-            jbxxp.add(textField_savePath);
-            button_selectSavePath = new JButton("选择路径");
-            button_selectSavePath.setBounds(620, y, 113, height);
-            button_selectSavePath.addActionListener(new ActionListener() {
-                public void actionPerformed(ActionEvent e) {
-                    // String userDir = System.getProperty("user.home");
-                    File d = new File(event.getProject().getBasePath() + File.separatorChar + "patchers");
-                    JFileChooser fileChooser = new JFileChooser(d.exists() ? d.getPath() : d.getParent());
-                    fileChooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
-                    int flag = fileChooser.showOpenDialog(null);
-                    if (flag == JFileChooser.APPROVE_OPTION) {
-                        textField_savePath.setText(fileChooser.getSelectedFile().getAbsolutePath());
-                    }
-                }
-            });
-            jbxxp.add(button_selectSavePath);
-
-            label_2 = new JBLabel("是否导出SQL:");
-            exportSql = new JBCheckBox();
-            exportSql.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("exportSql", "true")));
-            panel2 = new JBPanel();
-            //panel2.setBorder(LineBorder.createGrayLineBorder());
-            panel2.setLayout(new BoxLayout(panel2, BoxLayout.X_AXIS));
-            panel2.setBounds(x, y = y + height + 5, 140, height);
-            panel2.add(label_2);
-            panel2.add(exportSql);
-            jbxxp.add(panel2);
-
-            JLabel label_5 = new JBLabel("强制指定导出使用的NC版本:");
-            ncVersion = new JComboBox<NcVersionEnum>(NcVersionEnum.values());
-            ncVersion.setSelectedItem(ProjectNCConfigUtil.getNCVersion());
-            JBPanel panel4 = new JBPanel();
-            //  panel4.setBorder(LineBorder.createGrayLineBorder());
-            panel4.setLayout(new BoxLayout(panel4, BoxLayout.X_AXIS));
-            panel4.setBounds(panel2.getX() + panel2.getWidth() + 2, y, 260, height);
-            panel4.add(label_5);
-            panel4.add(ncVersion);
-            jbxxp.add(panel4);
-
-            label_6 = new JBLabel("是否导出前端资源(resources):");
-            exportResources = new JBCheckBox();
-            exportResources.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("exportResources",
-                    "true")));
-            panel5 = new JBPanel();
-            //  panel5.setBorder(LineBorder.createGrayLineBorder());
-            panel5.setLayout(new BoxLayout(panel5, BoxLayout.X_AXIS));
-            panel5.setBounds(x, y = panel4.getY() + panel4.getHeight() + 2, 200, height);
-            panel5.add(label_6);
-            panel5.add(exportResources);
-            jbxxp.add(panel5);
-
-            label_6 = new JBLabel("是否导出client:");
-            exportHotwebsClass = new JBCheckBox();
-            exportHotwebsClass.setSelected(true);
-            panel4 = new JBPanel();
-            //  panel5.setBorder(LineBorder.createGrayLineBorder());
-            panel4.setLayout(new BoxLayout(panel4, BoxLayout.X_AXIS));
-            panel4.setBounds(panel5.getX() + panel5.getWidth() + 15, y, 120, height);
-            panel4.add(label_6);
-            panel4.add(exportHotwebsClass);
-            jbxxp.add(panel4);
-
-            label_6 = new JBLabel("是否导出public和private:");
-            exportModules = new JBCheckBox();
-            exportModules.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("exportModules",
-                    "true")));
-            panel5 = new JBPanel();
-            //  panel5.setBorder(LineBorder.createGrayLineBorder());
-            panel5.setLayout(new BoxLayout(panel5, BoxLayout.X_AXIS));
-            panel5.setBounds(panel4.getX() + panel4.getWidth() + 15, y, 180, height);
-            panel5.add(label_6);
-            panel5.add(exportModules);
-            jbxxp.add(panel5);
-
-            JLabel label_10 = new JBLabel("混淆覆写导出的源码文件内容(java文件和js源码:__SOURCE__CODE__):");
-            reWriteSourceFile = new JBCheckBox();
-            reWriteSourceFile.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue(
-                    "reWriteSourceFile", "false")));
-            JBPanel panel7 = new JBPanel();
-            //  panel7.setBorder(LineBorder.createGrayLineBorder());
-            panel7.setLayout(new BoxLayout(panel7, BoxLayout.X_AXIS));
-            panel7.setBounds(x, y = y + height + 5, width, height);
-            panel7.add(label_10);
-            panel7.add(reWriteSourceFile);
-            jbxxp.add(panel7);
-
-            label_10 = new JBLabel("是否保留本次导出配置:");
-            saveConfig = new JBCheckBox();
-            panel7 = new JBPanel();
-            //  panel7.setBorder(LineBorder.createGrayLineBorder());
-            panel7.setLayout(new BoxLayout(panel7, BoxLayout.X_AXIS));
-            panel7.setBounds(x, y = y + height + 10, 170, height);
-            panel7.add(label_10);
-            panel7.add(saveConfig);
-            jbxxp.add(panel7);
-
-            label_10 = new JBLabel("是否强制不压缩类文件成为jar文件:");
-            no2Jar = new JBCheckBox();
-            panel4 = new JBPanel();
-            //  panel7.setBorder(LineBorder.createGrayLineBorder());
-            panel4.setLayout(new BoxLayout(panel4, BoxLayout.X_AXIS));
-            panel4.setBounds(panel7.getX() + panel7.getWidth() + 15, y, 220, height);
-            panel4.add(label_10);
-            panel4.add(no2Jar);
-            jbxxp.add(panel4);
-
-            label_10 = new JBLabel("是否导出模块下的META-INF文件夹:");
-            exportModuleMeteinfo = new JBCheckBox();
-            panel7 = new JBPanel();
-            //  panel7.setBorder(LineBorder.createGrayLineBorder());
-            panel7.setLayout(new BoxLayout(panel7, BoxLayout.X_AXIS));
-            panel7.setBounds(panel4.getX() + panel4.getWidth() + 15, y, 230, height);
-            panel7.add(label_10);
-            panel7.add(exportModuleMeteinfo);
-            jbxxp.add(panel7);
-
-            label_10 = new JBLabel("是否导出模块下的METADATA文件夹:");
-            exportModuleMetadata = new JBCheckBox();
-            panel4 = new JBPanel();
-            //  panel7.setBorder(LineBorder.createGrayLineBorder());
-            panel4.setLayout(new BoxLayout(panel4, BoxLayout.X_AXIS));
-            panel4.setBounds(x, y = y + height + 10, 250, height);
-            panel4.add(label_10);
-            panel4.add(exportModuleMetadata);
-            jbxxp.add(panel4);
-
-            label_10 = new JBLabel("是否导出模块下的resources文件夹:");
-            exportModuleResources = new JBCheckBox();
-            panel7 = new JBPanel();
-            //  panel7.setBorder(LineBorder.createGrayLineBorder());
-            panel7.setLayout(new BoxLayout(panel7, BoxLayout.X_AXIS));
-            panel7.setBounds(panel4.getX() + panel4.getWidth() + 15, y, 240, height);
-            panel7.add(label_10);
-            panel7.add(exportModuleResources);
-            jbxxp.add(panel7);
-
-            label_10 = new JBLabel("是否导出模块下的lib文件夹:");
-            exportModuleLib = new JBCheckBox();
-            panel4 = new JBPanel();
-            //  panel7.setBorder(LineBorder.createGrayLineBorder());
-            panel4.setLayout(new BoxLayout(panel4, BoxLayout.X_AXIS));
-            panel4.setBounds(panel7.getX() + panel7.getWidth() + 15, y, 220, height);
-            panel4.add(label_10);
-            panel4.add(exportModuleLib);
-            jbxxp.add(panel4);
+        exportSql = exportOption("导出 SQL", "exportSql", true);
+        exportResources = exportOption("导出前端资源（resources）", "exportResources", true);
+        exportHotwebsClass = new JBCheckBox("导出 client", true);
+        exportModules = exportOption("导出 public 和 private", "exportModules", true);
+        reWriteSourceFile = exportOption("覆写导出的 Java 和 JS 源码", "reWriteSourceFile", false);
+        reWriteSourceFile.setToolTipText("将导出的 Java 和 JS 源码内容替换为 __SOURCE__CODE__");
+        saveConfig = new JBCheckBox("保留本次导出配置");
+        no2Jar = new JBCheckBox("不将类文件打包成 JAR");
+        exportModuleMeteinfo = new JBCheckBox("导出模块的 META-INF 目录");
+        exportModuleMetadata = new JBCheckBox("导出模块的 METADATA 目录");
+        exportModuleResources = new JBCheckBox("导出模块的 resources 目录");
+        exportModuleLib = new JBCheckBox("导出模块的 lib 目录");
+        for (JBCheckBox option : new JBCheckBox[]{exportSql, exportResources, exportHotwebsClass,
+                exportModules, reWriteSourceFile, saveConfig, no2Jar, exportModuleMeteinfo,
+                exportModuleMetadata, exportModuleResources, exportModuleLib}) {
+            form.addRow(option);
         }
+        return form;
+    }
 
-        {
-            int x = 21;
-            int y = 16;
-            int height = 30;
-            int width = 760;
-            JBPanel qdp = new JBPanel();
-            qdp.setLayout(null);
-            JBScrollPane qd = new JBScrollPane(qdp);
-            qd.setAutoscrolls(true);
-            jtab.addTab("前端和SQL脚本", qd);
-
-            JLabel label_3 = new JBLabel("汇总SQL文件时 过滤重复SQL:");
-            qdp.add(label_3);
-            filtersql = new JBCheckBox();
-            filtersql.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("filtersql", "true")));
-            JBPanel panel1 = new JBPanel();
-            //  panel1.setBorder(LineBorder.createGrayLineBorder());
-            panel1.setLayout(new BoxLayout(panel1, BoxLayout.X_AXIS));
-            panel1.setBounds(x, y, 220, height);
-            panel1.add(label_3);
-            panel1.add(filtersql);
-            qdp.add(panel1);
-
-            label_2 = new JBLabel("是否只保留全量sql单个文件:");
-            onleyFullSql = new JBCheckBox();
-            onleyFullSql.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("onleyFullSql", "true"
-            )));
-            panel2 = new JBPanel();
-            //panel2.setBorder(LineBorder.createGrayLineBorder());
-            panel2.setLayout(new BoxLayout(panel2, BoxLayout.X_AXIS));
-            panel2.setBounds(panel1.getX() + panel1.getWidth() + 2, y, 200, height);
-            panel2.add(label_2);
-            panel2.add(onleyFullSql);
-            qdp.add(panel2);
-
-            label_2 = new JBLabel("强制IDEA连接数据库导出SQL:");
-            rebuild = new JBCheckBox();
-            rebuild.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("rebuildsql", "false")));
-            panel1 = new JBPanel();
-            //panel2.setBorder(LineBorder.createGrayLineBorder());
-            panel1.setLayout(new BoxLayout(panel1, BoxLayout.X_AXIS));
-            panel1.setBounds(panel2.getX() + panel2.getWidth() + 2, y, 220, height);
-            panel1.add(label_2);
-            panel1.add(rebuild);
-            qdp.add(panel1);
-
-            JLabel label_4 = new JBLabel("强制IDEA连接数据库导出SQL使用NC配置的数据源第几个(0开始):");
-            try {
-                List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(event.getProject());
-                dataSourceIndex = new JComboBox(new Vector(
-                        dataSourceVOS.stream()
-                                .map(v -> v.getDataSourceName() + '/' + v.getUser())
-                                .collect(Collectors.toList())
-                ));
-                try {
-                    dataSourceIndex.setSelectedIndex(ConvertUtil.toInt(ProjectNCConfigUtil.getConfigValue(
-                            "data_source_index"), 0));
-                } catch (Throwable e) {
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-                LogUtil.error(e.getMessage(), e);
+    private JButton directoryButton(JTextField field, String defaultDirectory) {
+        JButton button = new JButton("选择目录");
+        button.addActionListener(e -> {
+            File directory = new File(event.getProject().getBasePath(), defaultDirectory);
+            JFileChooser chooser = new JFileChooser(directory.isDirectory() ? directory : directory.getParentFile());
+            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            if (chooser.showOpenDialog(contentPane) == JFileChooser.APPROVE_OPTION) {
+                field.setText(chooser.getSelectedFile().getAbsolutePath());
             }
-            qdp.add(dataSourceIndex);
-            JButton button_TestDb = new JButton("测试连接");
-            button_TestDb.addActionListener(new ActionListener() {
-                public void actionPerformed(ActionEvent e) {
-                    Integer i = dataSourceIndex.getSelectedIndex();
-                    NCDataSourceVO ds = NCPropXmlUtil.get(i);
-                    if (ds == null) {
-                        Messages.showErrorDialog(event.getProject(), "数据源索引不存在: " + i + " ,数据源数量: "
-                                        + (NCPropXmlUtil.getDataSourceVOS(event.getProject()) == null ? 0 :
-                                        NCPropXmlUtil.getDataSourceVOS(event.getProject()).size())
-                                , "错误:");
-                        return;
-                    }
-                    Connection conn = null;
-                    try {
-                        conn = ConnectionUtil.getConn(ds);
-                        Messages.showInfoMessage(event.getProject(), JSON.toJSONString(ds, true), "恭喜!测试成功:");
-                    } catch (Throwable ex) {
-                        ex.printStackTrace();
-                        Messages.showErrorDialog(event.getProject(), "连接失败: " + JSON.toJSONString(ds, true)
-                                + " !错误原因:\n" + ExceptionUtil.toStringLines(ex, 5), "错误");
-                    } finally {
-                        IoUtil.close(conn);
-                    }
-                }
-            });
-            JBPanel panel3 = new JBPanel();
-            //  panel3.setBorder(LineBorder.createGrayLineBorder());
-            panel3.setLayout(new BoxLayout(panel3, BoxLayout.X_AXIS));
-            panel3.setBounds(x, y = y + height + 5, 760, height);
-            panel3.add(label_4);
-            panel3.add(dataSourceIndex);
-            panel3.add(button_TestDb);
-            qdp.add(panel3);
+        });
+        return button;
+    }
 
-            label_6 = new JBLabel("自动删除hotwebs的dist后执行:");
-            reNpmBuild = new JBCheckBox();
-            reNpmBuild.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("reNpmBuild", "true")));
-            textField_npmRun = new JTextField("npm run build");
-            panel5 = new JBPanel();
-            //  panel5.setBorder(LineBorder.createGrayLineBorder());
-            panel5.setLayout(new BoxLayout(panel5, BoxLayout.X_AXIS));
-            panel5.setBounds(x, y = y + height + 5, width, height);
-            panel5.add(label_6);
-            panel5.add(reNpmBuild);
-            panel5.add(textField_npmRun);
-            qdp.add(panel5);
-        }
+    private DialogForm createFrontendAndSqlForm() {
+        DialogForm form = new DialogForm();
+        filtersql = exportOption("汇总时过滤重复 SQL", "filtersql", true);
+        onleyFullSql = exportOption("只保留全量 SQL 文件", "onleyFullSql", true);
+        rebuild = exportOption("通过 IDEA 连接数据库导出 SQL", "rebuildsql", false);
+        form.addRow(filtersql);
+        form.addRow(onleyFullSql);
+        form.addRow(rebuild);
 
-        {
-            int x = 21;
-            int y = 16;
-            int height = 30;
-            int width = 600;
-            JBPanel jgp = new JBPanel();
-            jgp.setLayout(null);
-            JBScrollPane jg = new JBScrollPane(jgp);
-            jg.setAutoscrolls(true);
-            jtab.addTab("补丁结构", jg);
-
-            JLabel label_7 = new JBLabel("导出云管家格式:");
-            format4Ygj = new JBCheckBox();
-            format4Ygj.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("format4Ygj", "true")));
-            JBPanel panel6 = new JBPanel();
-            //  panel6.setBorder(LineBorder.createGrayLineBorder());
-            panel6.setLayout(new BoxLayout(panel6, BoxLayout.X_AXIS));
-            panel6.setBounds(x, y, 120, height);
-            panel6.add(label_7);
-            panel6.add(format4Ygj);
-            jgp.add(panel6);
-
-            JLabel label_13 = new JBLabel("生成zip压缩文件:");
-            zip = new JBCheckBox();
-            zip.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("zip", "true")));
-            JBPanel panel13 = new JBPanel();
-            //  panel6.setBorder(LineBorder.createGrayLineBorder());
-            panel13.setLayout(new BoxLayout(panel13, BoxLayout.X_AXIS));
-            panel13.setBounds(panel6.getX() + panel6.getWidth() + 2, y, 130, height);
-            panel13.add(label_13);
-            panel13.add(zip);
-            jgp.add(panel13);
-
-            JLabel label_12 = new JBLabel("是否只保留zip文件(删除补丁文件夹):");
-            deleteDir = new JBCheckBox();
-            deleteDir.setSelected("true".equalsIgnoreCase(ProjectNCConfigUtil.getConfigValue("deleteDir", "true")));
-            deleteDir.addActionListener(ev -> {
-                if (deleteDir.isSelected()) {
-                    zip.setSelected(true);
-                }
-            });
-            JBPanel panel12 = new JBPanel();
-            //  panel6.setBorder(LineBorder.createGrayLineBorder());
-            panel12.setLayout(new BoxLayout(panel12, BoxLayout.X_AXIS));
-            panel12.setBounds(panel13.getX() + panel13.getWidth() + 2, y, 240, height);
-            panel12.add(label_12);
-            panel12.add(deleteDir);
-            jgp.add(panel12);
-
-            JLabel label_8 = new JBLabel("只导出选中的模块或文件:");
-            checkBox_OnlyTreeSelects = new JBCheckBox();
-            this.checkBox_OnlyTreeSelects.setSelected(ExportContentVO.EVENT_POPUP_CLICK.equals(event.getPlace()));
-            this.checkBox_OnlyTreeSelects.addItemListener((e) -> updateSelectFileTable());
-            JBPanel panel10 = new JBPanel();
-            panel10.setLayout(new BoxLayout(panel10, BoxLayout.X_AXIS));
-            panel10.setBounds(panel12.getX() + panel12.getWidth() + 2, y, 180, height);
-            panel10.add(label_8);
-            panel10.add(checkBox_OnlyTreeSelects);
-            jgp.add(panel10);
-
-            label_8 = new JBLabel("只导出右键选择的文件:");
-            checkBox_OnlySelectFiles = new JBCheckBox();
-            checkBox_OnlySelectFiles.setSelected(ExportContentVO.EVENT_POPUP_CLICK.equals(event.getPlace()));
-            checkBox_OnlySelectFiles.addItemListener((e) -> updateSelectFileTable2());
-            panel12 = new JBPanel();
-            panel12.setLayout(new BoxLayout(panel12, BoxLayout.X_AXIS));
-            panel12.setBounds(panel10.getX() + panel10.getWidth() + 2, y, 180, height);
-            panel12.add(label_8);
-            panel12.add(checkBox_OnlySelectFiles);
-            jgp.add(panel12);
-
-            JLabel label_9 = new JBLabel("当前选中的要导出的内容:");
-            label_9.setBounds(x, y = y + height + 5, 280, height);
-            jgp.add(label_9);
-            Vector heads = new Vector();
-            heads.add("选择");
-            heads.add("路径");
-            heads.add("备注");
-            defaultTableModel = new DefaultTableModel(heads, 0);
-            updateSelectFileTable();
-            selectTable = new JBTable(defaultTableModel);
-            selectTable.setBorder(LineBorder.createBlackLineBorder());
-            selectTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-            selectTable.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this, selectTable));
-            //  JScrollPane jScrollPane = new JBScrollPane(selectTable);
-            // jScrollPane.setAutoscrolls(true);
-            JBScrollPane selectTableScrollPane = new JBScrollPane(selectTable);
-            selectTableScrollPane.setBounds(x, y = y + height + 5, 770, 200);
-            // 对每一列设置单元格渲染器
-            MyTableRenderer cellRenderer = new MyTableRenderer();
-            cellRenderer.getSelectColorIndex().put(0, new Color(170, 200, 140));
-            cellRenderer.getUnSelectColorIndex().put(0, new Color(150, 50, 50));
-            cellRenderer.getColumn2ToolTipTextMap().put(0, "只导出这个表格中的文件，且必须这行勾选了的");
-            for (int i = 0; i < selectTable.getColumnCount(); i++) {
-                selectTable.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
+        JComboBox<String> dataSources = new JComboBox<>();
+        dataSourceIndex = dataSources;
+        try {
+            List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.readDataSources(event.getProject());
+            for (NCDataSourceVO source : dataSourceVOS) {
+                dataSources.addItem(source.getDataSourceName() + '/' + source.getUser());
             }
-            selectTable.getColumnModel().getColumn(0).setCellEditor(new MyTableCellEditor(this, new JBCheckBox()));
-            jgp.add(selectTableScrollPane);
+            dataSources.setSelectedIndex(NCPropXmlUtil.getDefaultDataSourceIndex(event.getProject(), dataSourceVOS));
+        } catch (Exception e) {
+            LogUtil.error(e.getMessage(), e);
+        }
+        defaultDataSourceIndex = dataSources.getSelectedIndex();
+        JButton test = TemporaryDatabaseDialog.testButton(event.getProject(),
+                () -> TemporaryDatabaseDialog.selected(dataSourceIndex, index -> NCPropXmlUtil.getDataSource(event.getProject(), index)));
+        form.addField("导出 SQL 使用的数据源", dataSources, test,
+                TemporaryDatabaseDialog.selectorButton(event.getProject(), dataSources));
 
-            label_9 = new JBLabel("要导出的模块:");
-            label_9.setBounds(x, y = y + selectTableScrollPane.getHeight() + 5, 280, height);
-            jgp.add(label_9);
+        reNpmBuild = exportOption("删除 hotwebs 的 dist 后执行前端构建", "reNpmBuild", true);
+        textField_npmRun = new JBTextField("npm run build", 24);
+        form.addRow(reNpmBuild);
+        form.addField("前端构建命令", textField_npmRun);
+        return form;
+    }
 
-            button_reloadModules = new JButton("重新加载模块列表(如果空 点击这个");
-            button_reloadModules.setToolTipText("如果下面模块列表表格是空的 就点击这个或者重启idea，否则导出补丁会空白");
-            button_reloadModules.setBounds(label_9.getX() + label_9.getWidth() + 15, label_9.getY(), 300, height);
-            button_reloadModules.addActionListener(this::onButton_reloadModules);
-            jgp.add(button_reloadModules);
-
-            button_loadGitNotCommitFiles = new JButton("Git未提交");
-            button_loadGitNotCommitFiles.setToolTipText("点击后会把版本未提交的文件加载到上面要导出的文件列表表格里面");
-            button_loadGitNotCommitFiles.setBounds(button_reloadModules.getX() + button_reloadModules.getWidth() + 15, label_9.getY(), 90, height);
-            button_loadGitNotCommitFiles.addActionListener(this::onButton_loadGitNotCommitFiles);
-            jgp.add(button_loadGitNotCommitFiles);
-
-            heads = new Vector();
-            heads.add("导出");
-            heads.add("模块名");
-            heads.add("指定导出的模块名");
-            heads.add("生成jar文件");
-            heads.add("路径");
-            selectModuleTableTableModel = new DefaultTableModel(heads, 0);
-            selectModuleTable = new JBTable(selectModuleTableTableModel);
-            selectModuleTable.setBorder(LineBorder.createBlackLineBorder());
-            selectModuleTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-            selectModuleTable.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this, selectModuleTable));
-            selectTableScrollPane = new JBScrollPane(selectModuleTable);
-            selectTableScrollPane.setBounds(x, y = y + label_9.getHeight() + 5, 770, 200);
-            // 对每一列设置单元格渲染器
-            cellRenderer = new MyTableRenderer();
-            cellRenderer.getSelectColorIndex().put(0, new Color(170, 200, 140));
-            cellRenderer.getUnSelectColorIndex().put(0, new Color(150, 50, 50));
-            cellRenderer.getColumn2ToolTipTextMap().put(0, "勾选:导出模块|不勾选:不导出这个模块啦");
-
-            cellRenderer.getJCheckBoxIndexs().add(3);
-            cellRenderer.getSelectColorIndex().put(3, new Color(170, 200, 140));
-            cellRenderer.getUnSelectColorIndex().put(3, new Color(150, 50, 50));
-            cellRenderer.getColumn2ToolTipTextMap().put(3, "勾选:class文件打包成jar|不勾选:不打包啦");
-            for (int i = 0; i < selectModuleTable.getColumnCount(); i++) {
-                selectModuleTable.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
+    private DialogForm createStructureForm() {
+        DialogForm form = new DialogForm();
+        format4Ygj = exportOption("导出云管家格式", "format4Ygj", true);
+        zip = exportOption("生成 ZIP 压缩包", "zip", true);
+        deleteDir = exportOption("只保留 ZIP（删除补丁目录）", "deleteDir", true);
+        deleteDir.addActionListener(e -> {
+            if (deleteDir.isSelected()) {
+                zip.setSelected(true);
             }
-            selectModuleTable.getColumnModel().getColumn(0).setCellEditor(new MyTableCellEditor(this,
-                    new JBCheckBox()));
-            selectModuleTable.getColumnModel().getColumn(3).setCellEditor(new MyTableCellEditor(this,
-                    new JBCheckBox()));
-            jgp.add(selectTableScrollPane);
+        });
+        form.addRow(format4Ygj);
+        form.addRow(zip);
+        form.addRow(deleteDir);
+
+        boolean fromProjectTree = ExportContentVO.EVENT_POPUP_CLICK.equals(event.getPlace());
+        checkBox_OnlyTreeSelects = new JBCheckBox("只导出选中的模块或文件", fromProjectTree);
+        checkBox_OnlyTreeSelects.addItemListener(e -> updateSelectFileTable());
+        checkBox_OnlySelectFiles = new JBCheckBox("只导出右键选择的文件", fromProjectTree);
+        checkBox_OnlySelectFiles.addItemListener(e -> updateSelectFileTable2());
+        form.addRow(checkBox_OnlyTreeSelects);
+        form.addRow(checkBox_OnlySelectFiles);
+
+        button_loadGitNotCommitFiles = new JButton("加载 Git 未提交文件");
+        button_loadGitNotCommitFiles.addActionListener(this::onButton_loadGitNotCommitFiles);
+        Vector heads = new Vector();
+        heads.add("选择");
+        heads.add("路径");
+        heads.add("备注");
+        defaultTableModel = new DefaultTableModel(heads, 0);
+        selectTable = new JBTable(defaultTableModel);
+        selectTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+        selectTable.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this, selectTable));
+        // 对每一列设置单元格渲染器
+        MyTableRenderer cellRenderer = new MyTableRenderer();
+        cellRenderer.getSelectColorIndex().put(0, new Color(170, 200, 140));
+        cellRenderer.getUnSelectColorIndex().put(0, new Color(150, 50, 50));
+        cellRenderer.getColumn2ToolTipTextMap().put(0, "只导出这个表格中的文件，且必须这行勾选了的");
+        for (int i = 0; i < selectTable.getColumnCount(); i++) {
+            selectTable.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
         }
+        selectTable.getColumnModel().getColumn(0).setCellEditor(new MyTableCellEditor(this, new JBCheckBox()));
 
-        {
-            int x = 21;
-            int y = 16;
-            int height = 30;
-            int width = 600;
+        form.addRow(tableHeader("待导出文件", selectTable, button_loadGitNotCommitFiles));
+        form.addRow(scrollTable(selectTable), 1);
+        updateSelectFileTable();
 
-            JBPanel tab = new JBPanel();
-            tab.setLayout(null);
-            JBScrollPane jbxx = new JBScrollPane(tab);
-            jbxx.setAutoscrolls(true);
-            jtab.addTab("云管家补丁信息", jbxx);
+        button_reloadModules = new JButton("重新加载模块");
+        button_reloadModules.addActionListener(this::onButton_reloadModules);
+        heads = new Vector();
+        heads.add("导出");
+        heads.add("模块名");
+        heads.add("指定导出的模块名");
+        heads.add("生成jar文件");
+        heads.add("路径");
+        selectModuleTableTableModel = new DefaultTableModel(heads, 0);
+        selectModuleTable = new JBTable(selectModuleTableTableModel);
+        selectModuleTable.getEmptyText().setText("当前项目没有可导出的模块");
+        selectModuleTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+        selectModuleTable.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this, selectModuleTable));
+        // 对每一列设置单元格渲染器
+        cellRenderer = new MyTableRenderer();
+        cellRenderer.getSelectColorIndex().put(0, new Color(170, 200, 140));
+        cellRenderer.getUnSelectColorIndex().put(0, new Color(150, 50, 50));
+        cellRenderer.getColumn2ToolTipTextMap().put(0, "勾选:导出模块|不勾选:不导出这个模块啦");
 
-            JLabel label = new JBLabel("补丁版本:");
-            label.setBounds(x, y, 82, height);
-            tab.add(label);
-            textField_ygj_version = new JBTextField();
-            textField_ygj_version.setBounds(label.getX() + label.getWidth() + 2, 14, 462, height);
-            tab.add(textField_ygj_version);
-            textField_ygj_version.setColumns(10);
-
-            label = new JBLabel("补丁编号:");
-            label.setBounds(x, y = y + height + 5, 82, height);
-            tab.add(label);
-            textField_ygj_no = new JBTextField();
-            textField_ygj_no.setColumns(10);
-            textField_ygj_no.setBounds(label.getX() + label.getWidth() + 2, y, 500, height);
-            tab.add(textField_ygj_no);
-
-            label = new JBLabel("补丁ID:");
-            label.setBounds(x, y = y + height + 5, 82, height);
-            tab.add(label);
-            textField_ygj_id = new JBTextField();
-            textField_ygj_id.setColumns(10);
-            textField_ygj_id.setBounds(label.getX() + label.getWidth() + 2, y, 500, height);
-            tab.add(textField_ygj_id);
-
-            label = new JBLabel("补丁适用版本:");
-            label.setBounds(x, y = y + height + 5, 82, height);
-            tab.add(label);
-            textField_ygj_applyVersion = new JBTextField();
-            textField_ygj_applyVersion.setColumns(10);
-            textField_ygj_applyVersion.setBounds(label.getX() + label.getWidth() + 2, y, 500, height);
-            tab.add(textField_ygj_applyVersion);
-
-            label = new JBLabel("部门:");
-            label.setBounds(x, y = y + height + 5, 82, height);
-            tab.add(label);
-            textField_ygj_department = new JBTextField();
-            textField_ygj_department.setColumns(10);
-            textField_ygj_department.setBounds(label.getX() + label.getWidth() + 2, y, 500, height);
-            tab.add(textField_ygj_department);
-
-            label = new JBLabel("提供人:");
-            label.setBounds(x, y = y + height + 5, 82, height);
-            tab.add(label);
-            textField_ygj_provider = new JBTextField();
-            textField_ygj_provider.setColumns(10);
-            textField_ygj_provider.setBounds(label.getX() + label.getWidth() + 2, y, 500, height);
-            tab.add(textField_ygj_provider);
-
-            label = new JBLabel("是否需要部署:");
-            label.setBounds(x, y = y + height + 5, 80, height);
-            tab.add(label);
-            checkBox_ygj_deploy = new JBCheckBox();
-            checkBox_ygj_deploy.setBounds(label.getX() + label.getWidth() + 2, y, 50, height);
-            tab.add(checkBox_ygj_deploy);
-
-            label = new JBLabel("是否需要重新生成客户端Applet Jar包:");
-            label.setBounds(x, y = y + height + 5, 220, height);
-            tab.add(label);
-            checkBox_ygj_appleyjar = new JBCheckBox();
-            checkBox_ygj_appleyjar.setBounds(label.getX() + label.getWidth() + 2, y, 50, height);
-            tab.add(checkBox_ygj_appleyjar);
+        cellRenderer.getJCheckBoxIndexs().add(3);
+        cellRenderer.getSelectColorIndex().put(3, new Color(170, 200, 140));
+        cellRenderer.getUnSelectColorIndex().put(3, new Color(150, 50, 50));
+        cellRenderer.getColumn2ToolTipTextMap().put(3, "勾选:class文件打包成jar|不勾选:不打包啦");
+        for (int i = 0; i < selectModuleTable.getColumnCount(); i++) {
+            selectModuleTable.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
         }
+        selectModuleTable.getColumnModel().getColumn(0).setCellEditor(new MyTableCellEditor(this,
+                new JBCheckBox()));
+        selectModuleTable.getColumnModel().getColumn(3).setCellEditor(new MyTableCellEditor(this,
+                new JBCheckBox()));
 
-        // jp.setPreferredSize(new Dimension(width + 40, y + 10));
+        form.addRow(tableHeader("待导出模块", selectModuleTable, button_reloadModules));
+        form.addRow(scrollTable(selectModuleTable), 1);
+        return form;
+    }
+
+    private DialogForm createCloudPatchForm() {
+        DialogForm form = new DialogForm();
+        textField_ygj_version = new JBTextField(24);
+        textField_ygj_no = new JBTextField(24);
+        textField_ygj_id = new JBTextField(24);
+        textField_ygj_applyVersion = new JBTextField(24);
+        textField_ygj_department = new JBTextField(24);
+        textField_ygj_provider = new JBTextField(24);
+        checkBox_ygj_deploy = new JBCheckBox("需要部署");
+        checkBox_ygj_appleyjar = new JBCheckBox("重新生成客户端 Applet JAR");
+        form.addField("补丁版本", textField_ygj_version);
+        form.addField("补丁编号", textField_ygj_no);
+        form.addField("补丁 ID", textField_ygj_id);
+        form.addField("补丁适用版本", textField_ygj_applyVersion);
+        form.addField("部门", textField_ygj_department);
+        form.addField("提供人", textField_ygj_provider);
+        form.addRow(checkBox_ygj_deploy);
+        form.addRow(checkBox_ygj_appleyjar);
+        return form;
+    }
+
+    private static JBCheckBox exportOption(String label, String key, boolean defaultValue) {
+        return new JBCheckBox(label, "true".equalsIgnoreCase(
+                ProjectNCConfigUtil.getConfigValue(key, Boolean.toString(defaultValue))));
+    }
+
+    private static JPanel tableHeader(String title, JBTable table, JButton button) {
+        JPanel header = new JPanel(new BorderLayout(JBUI.scale(8), 0));
+        JLabel label = new JLabel(title);
+        label.setLabelFor(table);
+        header.add(label, BorderLayout.CENTER);
+        header.add(button, BorderLayout.LINE_END);
+        return header;
+    }
+
+    private static JBScrollPane scrollTable(JBTable table) {
+        table.setPreferredScrollableViewportSize(JBUI.size(640, 120));
+        return new JBScrollPane(table);
+    }
+
+    private static JBScrollPane scrollForm(JComponent form) {
+        JBScrollPane scroll = new JBScrollPane(form);
+        scroll.getVerticalScrollBar().setUnitIncrement(JBUI.scale(16));
+        return scroll;
     }
 
     private void onButton_reloadModules(ActionEvent actionEvent) {
-        ExportContentVO c = ExportNCPatcherUtil.readConfig(event.getProject());
-        if (c == null) {
-            LogUtil.infoAndHide("没有读取到导出配置文件:" + event.getProject().getBasePath());
-            return;
-        }
-        loadModulesSet2UI(c);
+        loadModulesSet2UI(ExportNCPatcherUtil.readConfig(event.getProject()));
     }
 
     private void onButton_loadGitNotCommitFiles(ActionEvent actionEvent) {
@@ -778,7 +511,7 @@ public class PatcherDialog extends DialogWrapper {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy年MM月dd日HH点mm分ss秒");
         this.textField_saveName.setText("patcher-" + event.getProject().getName() + "_" + LocalDateTime.now().format(formatter));
 
-        this.textField_savePath.setText(ProjectUtil.getDefaultProject().getBasePath()
+        this.textField_savePath.setText(event.getProject().getBasePath()
                 + File.separatorChar + "patchers"
                 + File.separatorChar + textField_saveName.getText()
         );
@@ -789,14 +522,10 @@ public class PatcherDialog extends DialogWrapper {
         }
 
         ExportContentVO c = ExportNCPatcherUtil.readConfig(event.getProject());
-        if (c == null) {
-            LogUtil.infoAndHide("没有读取到导出配置文件:" + event.getProject().getBasePath());
-            return;
-        }
-
         loadModulesSet2UI(c);
-
-        set2UI(c);
+        if (c != null) {
+            set2UI(c);
+        }
 
         textField_ygj_version.setText("1");
         textField_ygj_id.setText(UUID.randomUUID().toString());
@@ -807,55 +536,41 @@ public class PatcherDialog extends DialogWrapper {
         checkBox_ygj_deploy.setSelected(true);
     }
 
+    // 逐个加载模块的导出设置，单个模块出错时其余模块仍显示。
+    // Load export options module by module so one faulty module does not hide the others.
     private void loadModulesSet2UI(ExportContentVO c) {
-        Module[] modules = IdeaProjectGenerateUtil.getProjectModules(event.getProject());
-        while (selectModuleTableTableModel.getRowCount() > 0) {
-            selectModuleTableTableModel.removeRow(0);
-        }
+        Project project = event.getProject();
+        selectModuleTableTableModel.setRowCount(0);
+        selectModuleTable.getEmptyText().setText("当前项目没有可导出的模块，请在项目结构中检查模块配置");
+        Module[] modules = IdeaProjectGenerateUtil.getProjectModules(project);
+        Map<String, String> names = c == null || c.getModuleName2ExportModuleNameMap() == null
+                ? Collections.emptyMap() : c.getModuleName2ExportModuleNameMap();
 
-        Vector<Vector> rows = new Vector();
+        List<Vector<Object>> rows = new ArrayList<>();
         for (Module module : modules) {
-            c.getModuleDirPath2ModuleMap().put(module.getName(), module);
-            Vector v = new Vector();
-            String path = IdeaProjectGenerateUtil.getModuleBaseDir(module);
-            ExportConfigVO exportConfigVO = ExportNCPatcherUtil.loadExportConfig(path, module);
-            if (exportConfigVO != null) {
-                v.add(!exportConfigVO.ignoreModule);
-            } else {
-                v.add(true);
+            try {
+                String path = IdeaProjectGenerateUtil.getModuleBaseDir(module);
+                ExportConfigVO config = ExportNCPatcherUtil.loadExportConfig(path, module);
+                String name = module.getName();
+                Vector<Object> row = new Vector<>(5);
+                row.add(!config.ignoreModule);
+                row.add(name);
+                row.add(Objects.toString(names.get(name), name));
+                row.add(config.toJar);
+                row.add(path);
+                rows.add(row);
+            } catch (Exception e) {
+                LogUtil.error("无法加载补丁导出模块 " + module.getName(), e);
+                selectModuleTable.getEmptyText().setText("模块加载失败，请查看插件日志后重新加载");
             }
-
-            v.add(module.getName());
-
-            if (!c.getModuleName2ExportModuleNameMap().containsKey(module.getName())) {
-                c.getModuleName2ExportModuleNameMap().put(module.getName(), module.getName());
-            }
-            v.add(c.getModuleName2ExportModuleNameMap().get(module.getName()));
-
-            if (exportConfigVO != null) {
-                v.add(exportConfigVO.toJar);
-            } else {
-                v.add(false);
-            }
-
-            v.add(path);
-            rows.add(v);
         }
 
-        rows.sort((a, b) -> {
-                    if (V.isTrue(a.get(0))) {
-                        return -1;
-                    } else if (V.isTrue(b.get(0))) {
-                        return 1;
-                    }
-                    return a.get(2).toString().compareTo(b.get(2).toString());
-                }
-        );
-
-        for (Vector v : rows) {
-            selectModuleTableTableModel.addRow(v);
+        rows.sort(Comparator.<Vector<Object>, Boolean>comparing(row -> (Boolean) row.get(0))
+                .reversed()
+                .thenComparing(row -> row.get(2).toString()));
+        for (Vector<Object> row : rows) {
+            selectModuleTableTableModel.addRow(row);
         }
-
         fitTableColumns(selectModuleTable);
     }
 
@@ -894,9 +609,10 @@ public class PatcherDialog extends DialogWrapper {
         zip.setSelected(c.zip);
         saveConfig.setSelected(c.saveConfig);
         no2Jar.setSelected(c.no2Jar);
-        try {
+        if (StringUtil.isBlank(NCPropXmlUtil.getDefaultDataSourceName(event.getProject()))
+                && c.data_source_index >= 0 && c.data_source_index < dataSourceIndex.getItemCount()) {
             dataSourceIndex.setSelectedIndex(c.data_source_index);
-        } catch (Throwable e) {
+            defaultDataSourceIndex = c.data_source_index;
         }
         exportModuleResources.setSelected(c.exportModuleResources);
         exportModuleLib.setSelected(c.exportModuleLib);
@@ -938,6 +654,11 @@ public class PatcherDialog extends DialogWrapper {
     }
 
     public ExportContentVO getFromUI() {
+        for (JBTable table : new JBTable[]{selectTable, selectModuleTable}) {
+            if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
+                return null;
+            }
+        }
         /* if ((null == this.textField_saveName.getText()) || ("".equals(this.textField_saveName.getText()))) {
             LogUtil.error("请输入补丁包名字!");
             return;
@@ -974,7 +695,9 @@ public class PatcherDialog extends DialogWrapper {
         contentVO.exportModuleLib = getExportModuleLib().isSelected();
         contentVO.exportModuleMetadata = getExportModuleMetadata().isSelected();
         contentVO.exportModuleMeteinfo = getExportModuleMeteinfo().isSelected();
-        contentVO.data_source_index = dataSourceIndex.getSelectedIndex();
+        contentVO.temporaryDataSource = TemporaryDatabaseDialog.temporarySelection(dataSourceIndex);
+        contentVO.data_source_index = contentVO.temporaryDataSource == null
+                ? dataSourceIndex.getSelectedIndex() : defaultDataSourceIndex;
         contentVO.ncVersion = (NcVersionEnum) ncVersion.getSelectedItem();
         contentVO.setNpmRunCommand(textField_npmRun.getText());
 
@@ -994,24 +717,23 @@ public class PatcherDialog extends DialogWrapper {
                     contentVO.getSelectFiles().add(path);
                 }
             }
-            contentVO.initSelectModules();
         }
 
         //要导出的模块
         contentVO.initSelectModules();
         Vector<Vector> rows = selectModuleTableTableModel.getDataVector();
         HashSet<String> skipModuleNames = Sets.newHashSet();
+        Map<String, Module> modulesByName = new HashMap<>();
+        for (Module module : contentVO.getSelectExportModules()) {
+            modulesByName.put(module.getName(), module);
+        }
         for (Vector row : rows) {
             if (!"true".equals(row.get(0))
                     && !Boolean.TRUE.equals(row.get(0))) {
                 skipModuleNames.add((String) row.get(1));
             }
 
-            ExportConfigVO exportConfigVO =
-                    contentVO.getModule2ExportConfigVoMap().get(contentVO.getSelectExportModules().stream()
-                            .filter(m -> m.getName().equals(row.get(1)))
-                            .findAny()
-                            .orElse(null));
+            ExportConfigVO exportConfigVO = contentVO.getModule2ExportConfigVoMap().get(modulesByName.get(row.get(1)));
             if (exportConfigVO != null) {
                 exportConfigVO.setToJar("true".equals(row.get(3)) || Boolean.TRUE.equals(row.get(3)));
             }
@@ -1178,8 +900,7 @@ public class PatcherDialog extends DialogWrapper {
                         myTable.getValueAt(row, col), false, false, row, col).getPreferredSize().getWidth();
                 width = Math.max(width, preferedWidth);
             }
-            header.setResizingColumn(column); // 此行很重要
-            column.setWidth(width + myTable.getIntercellSpacing().width + 5);
+            column.setPreferredWidth(width + myTable.getIntercellSpacing().width + JBUI.scale(12));
         }
     }
 
@@ -1189,92 +910,111 @@ public class PatcherDialog extends DialogWrapper {
         return vs;
     }
 
-    public static boolean addForceAddSelectFile(Project project, PatcherSelectFileVO f) {
-        List<PatcherSelectFileVO> vs = getForceAddSelectFiles(project);
-        try {
-            if (vs.contains(f)) {
-                return false;
+    public static boolean addForceAddSelectFile(Project project, PatcherSelectFileVO file) {
+        return addForceAddSelectFiles(project, Collections.singletonList(file)) == 1;
+    }
+
+    public static boolean containsForceAddSelectFile(Project project, PatcherSelectFileVO file) {
+        return getForceAddSelectPaths(project).contains(patchSelectionKey(file.getPath()));
+    }
+
+    public static boolean removeForceAddSelectFile(Project project, VirtualFile file) {
+        return removeForceAddSelectPaths(project, Collections.singletonList(file.getPath())) > 0;
+    }
+
+    public static boolean removeForceAddSelectFile(Project project, PatcherSelectFileVO file) {
+        return removeForceAddSelectPaths(project, Collections.singletonList(file.getPath())) > 0;
+    }
+
+    public static synchronized int addForceAddSelectFiles(Project project, List<PatcherSelectFileVO> additions) {
+        List<PatcherSelectFileVO> entries = readSelectFiles(project);
+        // 备注和优先级不参与去重。 File identity is based on its normalized path.
+        Set<String> existing = entries.stream().map(row -> patchSelectionKey(row.getPath())).collect(Collectors.toSet());
+        int added = 0;
+        for (PatcherSelectFileVO entry : additions) {
+            if (StringUtil.isNotBlank(entry.getPath()) && existing.add(patchSelectionKey(entry.getPath()))) {
+                entries.add(entry);
+                added++;
             }
-
-            return vs.add(f);
-        } finally {
-            flushForceAddSelectFiles(project, vs);
         }
+        if (added > 0) flushForceAddSelectFiles(project, entries);
+        return added;
     }
 
-    public static boolean containsForceAddSelectFile(Project project, PatcherSelectFileVO f) {
-        return getForceAddSelectFiles(project).contains(f);
+    public static synchronized int removeForceAddSelectPaths(Project project, List<String> paths) {
+        Set<String> keys = paths.stream().map(PatcherDialog::patchSelectionKey).collect(Collectors.toSet());
+        List<PatcherSelectFileVO> entries = readSelectFiles(project);
+        int size = entries.size();
+        if (entries.removeIf(row -> keys.contains(patchSelectionKey(row.getPath())))) {
+            flushForceAddSelectFiles(project, entries);
+        }
+        return size - entries.size();
     }
 
-    public static boolean removeForceAddSelectFile(Project project, VirtualFile f) {
-        List<PatcherSelectFileVO> vs = getForceAddSelectFiles(project);
+    public static Set<String> getForceAddSelectPaths(Project project) {
+        return readSelectFiles(project).stream().map(row -> patchSelectionKey(row.getPath())).collect(Collectors.toSet());
+    }
+
+    public static String patchSelectionKey(String path) {
+        String normalized = com.intellij.openapi.util.io.FileUtil.toCanonicalPath(path);
+        return com.intellij.openapi.util.SystemInfo.isFileSystemCaseSensitive ? normalized : normalized.toLowerCase(Locale.ROOT);
+    }
+
+    public static synchronized void setSelectFiles(Project project, List<PatcherSelectFileVO> files) {
+        flushForceAddSelectFiles(project, files);
+    }
+
+    private static void flushForceAddSelectFiles(Project project, List<PatcherSelectFileVO> files) {
+        Path file = Path.of(project.getBasePath(), ".idea", "ForceAddSelectFiles.json");
         try {
-            return vs.remove(f);
-        } finally {
-            flushForceAddSelectFiles(project, vs);
+            Files.createDirectories(file.getParent());
+            Path staging = Files.createTempFile(file.getParent(), "ForceAddSelectFiles", ".tmp");
+            try {
+                // 先完整写入再替换清单。 Write the complete list before replacing the saved file.
+                Files.writeString(staging, JSON.toJSONString(files));
+                try {
+                    Files.move(staging, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException unsupported) {
+                    Files.move(staging, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(staging);
+            }
+        } catch (IOException error) {
+            throw new UncheckedIOException("无法保存指定补丁文件列表", error);
         }
     }
 
-    public static boolean removeForceAddSelectFile(Project project, PatcherSelectFileVO f) {
-        List<PatcherSelectFileVO> vs = getForceAddSelectFiles(project);
-        try {
-            return vs.remove(f);
-        } finally {
-            flushForceAddSelectFiles(project, vs);
+    // 按路径整理持久化清单，兼容旧记录的空优先级和重复路径。
+    // Normalize the saved list by path and tolerate missing priorities or duplicate paths from older entries.
+    private static List<PatcherSelectFileVO> readSelectFiles(Project project) {
+        if (project == null || project.getBasePath() == null) return new ArrayList<>();
+        File file = new File(new File(project.getBasePath(), ".idea"), "ForceAddSelectFiles.json");
+        if (!file.isFile()) return new ArrayList<>();
+        List<PatcherSelectFileVO> saved = JSON.parseArray(FileUtil.readUtf8String(file), PatcherSelectFileVO.class);
+        Map<String, PatcherSelectFileVO> entries = new LinkedHashMap<>();
+        if (saved != null) {
+            for (PatcherSelectFileVO entry : saved) {
+                if (entry == null || StringUtil.isBlank(entry.getPath())) continue;
+                if (entry.getSort() == null) entry.setSort(0);
+                entries.putIfAbsent(patchSelectionKey(entry.getPath()), entry);
+            }
         }
-    }
-
-    public static void setSelectFiles(Project project, List<PatcherSelectFileVO> vs) {
-        flushForceAddSelectFiles(project, vs);
-    }
-
-    private static void flushForceAddSelectFiles(Project project, List<PatcherSelectFileVO> vs) {
-        FileUtil.writeUtf8String(JSON.toJSONString(vs)
-                , new File(new File(project.getBasePath(), ".idea")
-                        , "ForceAddSelectFiles.json"));
+        List<PatcherSelectFileVO> rows = new ArrayList<>(entries.values());
+        rows.sort(Comparator.comparingInt(PatcherSelectFileVO::getSort).reversed());
+        return rows;
     }
 
     public static List<PatcherSelectFileVO> loadForceAddSelectFiles(Project project) {
-        List<PatcherSelectFileVO> pts = null;
-        try {
-            String json = FileUtil.readUtf8String(new File(new File(project.getBasePath(), ".idea"),
-                    "ForceAddSelectFiles.json"));
-            pts = JSON.parseArray(json, PatcherSelectFileVO.class);
-
-            if (pts != null) {
-                for (PatcherSelectFileVO pt : pts) {
-                    if (pt.getSort() != null) {
-                        pt.setSort(0);
-                    }
-                }
-                pts = pts.stream().sorted((a, b) -> b.getSort().compareTo(a.getSort())).collect(Collectors.toList());
-            }
-        } catch (Throwable e) {
+        List<PatcherSelectFileVO> entries = readSelectFiles(project);
+        for (PatcherSelectFileVO entry : entries) {
+            entry.setFile(LocalFileSystem.getInstance().findFileByPath(entry.getPath()));
         }
-
-        List<PatcherSelectFileVO> vs = new CopyOnWriteArrayList<>();
-        VirtualFileManager vm = VirtualFileManager.getInstance();
-        if (CollUtil.isNotEmpty(pts)) {
-            for (PatcherSelectFileVO pt : pts) {
-                VirtualFile f = vm.findFileByNioPath(Path.of(pt.getPath()));
-                if (f == null) {
-                    continue;
-                }
-                pt.setFile(f);
-                vs.add(pt);
-            }
-        }
-
-        return vs;
+        return entries;
     }
 
-    public static void clearForceAddSelectFile(Project project) {
-        List<PatcherSelectFileVO> vs = getForceAddSelectFiles(project);
-        try {
-            vs.clear();
-        } finally {
-            flushForceAddSelectFiles(project, vs);
-        }
+    public static synchronized void clearForceAddSelectFile(Project project) {
+        flushForceAddSelectFiles(project, Collections.emptyList());
     }
 
     private void updateSelectFileTable() {
@@ -1378,15 +1118,27 @@ public class PatcherDialog extends DialogWrapper {
      * @return void
      */
     public void onOK() {
+        ExportContentVO options = getFromUI();
+        if (options != null && startExport(options, null, false)) dispose();
+    }
+
+    private boolean startExport(ExportContentVO contentVO, Map<String, String> selection, boolean frontendSelected) {
         if (isRuning) {
             LogUtil.error("上一次导出任务还未处理完，请稍后再试!");
-            return;
+            return false;
         }
 
         try {
-            ExportContentVO contentVO = getFromUI();
-            if (contentVO == null) {
-                return;
+            if (selection != null) {
+                validateSelectedOutput(contentVO);
+                // 预览的扫描结果和进度对象只属于预览，保存配置前释放。
+                // Clear preview-only scan results and progress before saving export settings.
+                contentVO.indicator = null;
+                contentVO.getOutFiles().clear();
+            }
+
+            if (contentVO.rebuildsql && contentVO.exportSql && contentVO.temporaryDataSource != null) {
+                ConnectionUtil.initDataSourceClass(contentVO.temporaryDataSource, event.getProject(), contentPane);
             }
 
             if (contentVO.saveConfig) {
@@ -1396,7 +1148,6 @@ public class PatcherDialog extends DialogWrapper {
             Task.Backgroundable backgroundable = new Task.Backgroundable(event.getProject(), "导出中...请等待...") {
                 @Override
                 public void run(@NotNull ProgressIndicator indicator) {
-                    isRuning = true;
                     indicator.setText("正在玩命导出NC补丁包中...");
                     indicator.setText2("导出成功后会自动打开文件夹： " + contentVO.outPath);
                     indicator.setIndeterminate(true);
@@ -1404,45 +1155,36 @@ public class PatcherDialog extends DialogWrapper {
                     contentVO.indicator = indicator;
                     File opendir = null;
                     try {
-                        if (contentVO.exportResources && contentVO.reNpmBuild && !contentVO.indicator.isCanceled()) {
+                        // 仅勾选导出时，选中了前端文件才执行已有的重建选项。
+                        // For checked exports, rebuild only if the selection contains frontend files.
+                        if (contentVO.exportResources && contentVO.reNpmBuild &&
+                                (selection == null || frontendSelected) && !contentVO.indicator.isCanceled()) {
                             //你懂得！
                             reBuildNpmPatcther(contentVO, indicator);
                         }
 
                         if (!contentVO.indicator.isCanceled()) {
-                            ExportNCPatcherUtil.export(contentVO);
+                            if (selection == null) ExportNCPatcherUtil.export(contentVO);
+                            else ExportNCPatcherUtil.exportSelected(contentVO, selection);
                         }
 
-                        long e = System.currentTimeMillis();
-                        LogUtil.infoAndHide("导出成功,耗时:" + ((e - s) / 1000.0d) + " (秒s)!硬盘路径： " + contentVO.getOutPath());
+                        indicator.checkCanceled();
 
                         File dirToOpen = new File(contentVO.getOutPath());
 
                         LogUtil.infoAndHide("导出补丁原始目录： " + dirToOpen.getPath());
 
-                        try {
-                            if (contentVO.zip && !contentVO.indicator.isCanceled()) {
-                                opendir = zipPathcers(contentVO, dirToOpen);
-                            }
-                        } catch (Exception ex) {
-                            ex.printStackTrace();
-                        }
-
-                        if (contentVO.isFormat4Ygj() && !contentVO.indicator.isCanceled()) {
+                        if (contentVO.zip) {
+                            opendir = zipPathcers(contentVO, dirToOpen);
+                            indicator.checkCanceled();
                             if (contentVO.isDeleteDir()) {
-                                try {
-                                    FileUtil.del(dirToOpen);
-                                } catch (Throwable ex) {
-                                }
+                                FileUtil.del(contentVO.isFormat4Ygj() ? dirToOpen : dirToOpen.getParentFile());
                             }
                         } else {
-                            if (contentVO.isDeleteDir() && !contentVO.indicator.isCanceled()) {
-                                try {
-                                    FileUtil.del(dirToOpen.getParentFile());
-                                } catch (Throwable ex) {
-                                }
-                            }
+                            opendir = contentVO.isFormat4Ygj() ? dirToOpen : dirToOpen.getParentFile();
                         }
+                        LogUtil.infoAndHide("补丁导出完成，用时 " + ((System.currentTimeMillis() - s) / 1000.0d)
+                                + " 秒。位置 " + opendir.getPath());
 
                         if (opendir != null) {
                             try {
@@ -1460,27 +1202,56 @@ public class PatcherDialog extends DialogWrapper {
                             }
                         }
 
-                        if (contentVO.indicator.isCanceled()) {
-                            LogUtil.infoAndHide("手工取消导出补丁成功.");
-                        }
-                    } catch (Throwable iae) {
-                        LogUtil.error("自动打开路径失败: " + ExceptionUtil.getExcptionDetall(iae)
-                                + " ,路径: " + (opendir == null ? null : opendir.getPath()));
-                    } finally {
-                        isRuning = false;
+                    } catch (com.intellij.openapi.progress.ProcessCanceledException canceled) {
+                        LogUtil.infoAndHide("已取消补丁导出");
+                        throw canceled;
+                    } catch (Exception error) {
+                        LogUtil.error("补丁导出失败", error);
+                        if (selection != null) throw new IllegalStateException(error.getMessage(), error);
                     }
+                }
+
+                @Override
+                public void onThrowable(@NotNull Throwable error) {
+                    Messages.showErrorDialog(event.getProject(), Objects.toString(error.getMessage(), error.toString()), "补丁导出失败");
+                }
+
+                @Override
+                public void onFinished() {
                     isRuning = false;
                 }
             };
             backgroundable.setCancelText("停止导出");
             backgroundable.setCancelTooltipText("立即停止导出");
+            isRuning = true;
             ProgressManager.getInstance().run(backgroundable);
-
-            dispose();
+            return true;
+        } catch (IOException error) {
+            Messages.showWarningDialog(event.getProject(), error.getMessage(), "按预览勾选导出补丁");
         } catch (Throwable ex) {
             ex.printStackTrace();
             LogUtil.error(ex.toString(), ex);
             isRuning = false;
+        }
+        return false;
+    }
+
+    private static void validateSelectedOutput(ExportContentVO options) throws IOException {
+        // 勾选导出拒绝复用已有内容的目录，旧文件否则也会被纳入 ZIP。
+        // Reject an output directory with old contents, which would otherwise also enter the ZIP.
+        Path output = Path.of(options.outPath).toAbsolutePath().normalize().getParent();
+        if (Files.exists(output)) {
+            if (!Files.isDirectory(output)) throw new IOException("导出位置不是目录：" + output);
+            try (java.util.stream.Stream<Path> children = Files.list(output)) {
+                if (children.findAny().isPresent()) throw new IOException("请选择空的导出目录：" + output);
+            }
+        }
+        Path result = options.format4Ygj ? output.resolveSibling(output.getFileName() + "-云管家补丁") : output;
+        if (!result.equals(output) && Files.exists(result)) {
+            throw new IOException("云管家补丁目录已存在：" + result);
+        }
+        if (options.zip && Files.exists(result.resolveSibling(result.getFileName() + ".zip"))) {
+            throw new IOException("同名补丁压缩包已存在：" + result.getFileName() + ".zip");
         }
     }
 
@@ -1491,7 +1262,6 @@ public class PatcherDialog extends DialogWrapper {
                     .setFile(contentVO.hotwebsResourcePath)
                     .setFileTo(contentVO.hotwebsResourcePath + File.separatorChar + "dist")
                     .setName(FileContentVO.NAME_HOTWEBS_NCCLOUD_RESOURCE);
-            contentVO.addOutFiles(file);
             new HotwebNccloudFrontCopyOutPutFileImpl().build(
                     contentVO
                     , file

@@ -8,6 +8,7 @@ import lombok.Data;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
+import javax.swing.Action;
 
 /***
  *     弹框UI        <br>
@@ -31,12 +32,20 @@ public class SearchNCRequestMappingDialog extends DialogWrapper {
         this.project = project;
         createCenterPanel();
         init();
-        setTitle("NCC&BIP URL&ACTION 搜一下");
+        setTitle("NC URL / Action 搜索");
+        setCancelButtonText("关闭");
     }
 
     @Override
-    protected void doOKAction() {
-        super.doOKAction();
+    protected Action[] createActions() {
+        // 查询在窗口内完成，底部提供明确的关闭入口。
+        // Keep searching inside the dialog and give the footer a single Close action.
+        return new Action[]{getCancelAction()};
+    }
+
+    @Override
+    public JComponent getPreferredFocusedComponent() {
+        return contentPane == null ? null : contentPane.getNCCActionURLSearchView().getTextField_key();
     }
 
     @Override
@@ -61,15 +70,6 @@ public class SearchNCRequestMappingDialog extends DialogWrapper {
     @Override
     protected String getDimensionServiceKey() {
         return this.getClass().getName();
-    }
-
-    private void onCancel() {
-        dispose();
-    }
-
-    @Override
-    public void doCancelAction() {
-        super.doCancelAction();
     }
 
     public JComponent getContentPane() {

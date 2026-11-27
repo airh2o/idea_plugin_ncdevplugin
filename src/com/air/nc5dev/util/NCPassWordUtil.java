@@ -76,12 +76,19 @@ public class NCPassWordUtil {
         return pass;
     }
 
+    // 使用所属工程的 NC 版本和 HOME 解析密码，临时密码可优先覆盖本次连接。
+    // Decode using the owning project's NC version and HOME, giving a session password priority for that connection.
     public static String decode(String dsname, @Nullable Project project, String str, @Nullable String isEncode) {
         if (project == null) {
             project = ProjectUtil.getDefaultProject();
         }
+        String nchome = ProjectNCConfigUtil.getNCHomePath(project);
+        // 用户本次录入的密码优先，键为 NC HOME 和数据源名。 A session password takes precedence for its home and data source.
+        String temporary = TEMP_PASS.get(nchome + ":" + dsname);
+        if (temporary != null) return temporary;
+        if (str == null || str.isEmpty()) return str;
         String password = null;
-        boolean nccOrBIP = NcVersionEnum.isNCCOrBIP(ProjectNCConfigUtil.getNCVersion());
+        boolean nccOrBIP = NcVersionEnum.isNCCOrBIP(ProjectNCConfigUtil.getNCVersion(project));
 
         if (!nccOrBIP) {
             try {
@@ -106,7 +113,6 @@ public class NCPassWordUtil {
             }
         } catch (Throwable e) {
         }
-        String nchome = ProjectNCConfigUtil.getNCHomePath(project);
         if (StrUtil.isBlank(password)) {
             //BIP 其他加密算法？
             if (str.substring(0, 1).equals("#")) {
@@ -127,11 +133,6 @@ public class NCPassWordUtil {
                 } catch (Throwable e) {
                 }
             }
-        }
-
-        //读取下 临时配置
-        if (StrUtil.isBlank(password)) {
-            password = TEMP_PASS.get(nchome + ":" + dsname);
         }
 
         if (StrUtil.isBlank(password)) {

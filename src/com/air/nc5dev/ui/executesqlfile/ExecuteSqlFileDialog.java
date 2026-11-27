@@ -1,10 +1,11 @@
 package com.air.nc5dev.ui.executesqlfile;
 
+import com.air.nc5dev.ui.TemporaryDatabaseDialog;
+import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.io.FileUtil;
 import com.air.nc5dev.ui.SearchTableFieldDialog;
 import com.air.nc5dev.util.CollUtil;
-import com.air.nc5dev.util.ConvertUtil;
 import com.air.nc5dev.util.ExceptionUtil;
 import com.air.nc5dev.util.IoUtil;
 import com.air.nc5dev.util.NCPropXmlUtil;
@@ -132,32 +133,26 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
         JBPanel panel5;
         JLabel label_6;
         {
-            int x = 21;
-            int y = 16;
-            int height = 30;
-            int width = 600;
 
             JBPanel jbxxp = new JBPanel();
-            jbxxp.setLayout(null);
+            // 让文件选择、连接和结果区随窗体布局，长路径可在扩展后的控件内查看。
+            // Resize file selection, connection controls, and results with the dialog so longer paths fit.
+            DialogForm.install(jbxxp);
             JBScrollPane jbxx = new JBScrollPane(jbxxp);
             jbxx.setAutoscrolls(true);
             jtab.addTab("配置", jbxx);
 
             JLabel label = new JBLabel("进度:");
-            label.setBounds(x, y, 60, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 0, 1);
             threadProgressBar = new JProgressBar();
-            threadProgressBar.setBounds(x + 85, y, 800, height);
             // threadProgressBar.setForeground(Color.BLACK);
             threadProgressBar.setStringPainted(true);
-            jbxxp.add(threadProgressBar);
+            DialogForm.addInput(jbxxp, threadProgressBar, 1, 0, 0);
 
             label = new JBLabel("要执行的SQL文件:");
-            label.setBounds(x, y = threadProgressBar.getY() + threadProgressBar.getHeight() + 2, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 1, 1);
             textField_sqlFile = new JBTextField();
-            textField_sqlFile.setBounds(label.getX() + label.getWidth() + 2, y, 800, height);
-            jbxxp.add(textField_sqlFile);
+            DialogForm.addInput(jbxxp, textField_sqlFile, 1, 1, 1);
             JButton button_selectSqlFile = new JButton("选择文件");
             button_selectSqlFile.addActionListener(new ActionListener() {
                 public void actionPerformed(ActionEvent e) {
@@ -178,14 +173,11 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
                     textField_sqlFile.setText(Arrays.stream(fs).map(f -> f.getPath()).collect(Collectors.joining("?")));
                 }
             });
-            button_selectSqlFile.setBounds(textField_sqlFile.getX() + textField_sqlFile.getWidth() + 2, y, 85, height);
-            jbxxp.add(button_selectSqlFile);
+            DialogForm.addControl(jbxxp, button_selectSqlFile, 2, 1, 0);
 
             label = new JBLabel("执行成功SQL语句记录文件:");
-            label.setBounds(x, y = textField_sqlFile.getY() + textField_sqlFile.getHeight() + 2, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 2, 1);
             textField_sucessFile = new JBTextField();
-            textField_sucessFile.setBounds(label.getX() + label.getWidth() + 2, y, 800, height);
             textField_sucessFile.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
@@ -194,13 +186,11 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
                     }
                 }
             });
-            jbxxp.add(textField_sucessFile);
+            DialogForm.addInput(jbxxp, textField_sucessFile, 1, 2, 0);
 
             label = new JBLabel("执行失败SQL语句记录文件:");
-            label.setBounds(x, y += height + 5, 180, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 3, 1);
             textField_errorFile = new JBTextField();
-            textField_errorFile.setBounds(label.getX() + label.getWidth() + 2, y, 800, height);
             textField_errorFile.addMouseListener(new MouseAdapter() {
                 @Override
                 public void mouseClicked(MouseEvent e) {
@@ -209,74 +199,38 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
                     }
                 }
             });
-            jbxxp.add(textField_errorFile);
+            DialogForm.addInput(jbxxp, textField_errorFile, 1, 3, 0);
 
             label = new JBLabel("数据源:");
-            label.setBounds(x, y += height + 5, 60, height);
-            jbxxp.add(label);
-            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
+            DialogForm.addControl(jbxxp, label, 0, 4, 1);
+            final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.readDataSources(getProject());
             comboBox_dataSourceIndex = new JComboBox(new Vector(
                     dataSourceVOS.stream()
                             .map(v -> v.getDataSourceName() + '/' + v.getUser())
                             .collect(Collectors.toList())
             ));
-            if (comboBox_dataSourceIndex.getModel().getSize() > 0) {
-                try {
-                    comboBox_dataSourceIndex.setSelectedIndex(ConvertUtil.toInt(ProjectNCConfigUtil.getConfigValue(
-                            "data_source_index"), 0));
-                } catch (Throwable e) {
-                }
-            }
-            comboBox_dataSourceIndex.setBounds(label.getX() + label.getWidth() + 2, y, 250, height);
-            jbxxp.add(comboBox_dataSourceIndex);
-            JButton button_TestDb = new JButton("测试连接");
-            button_TestDb.addActionListener(new ActionListener() {
-                public void actionPerformed(ActionEvent e) {
-                    Integer i = comboBox_dataSourceIndex.getSelectedIndex();
-                    NCDataSourceVO ds = NCPropXmlUtil.get(i);
-                    if (ds == null) {
-                        Messages.showErrorDialog(project, "数据源索引不存在: " + i + " ,数据源数量: "
-                                        + (NCPropXmlUtil.getDataSourceVOS(getProject()) == null ? 0 :
-                                        NCPropXmlUtil.getDataSourceVOS(getProject()).size())
-                                , "错误:");
-                        return;
-                    }
-                    Connection conn = null;
-                    try {
-                        conn = ConnectionUtil.getConn(ds);
-                        Messages.showInfoMessage(project, JSON.toJSONString(ds, true), "恭喜!测试成功:");
-                    } catch (Throwable ex) {
-                        ex.printStackTrace();
-                        Messages.showErrorDialog(project, "连接失败: " + JSON.toJSONString(ds, true)
-                                + " !错误原因:\n" + ExceptionUtil.toStringLines(ex, 5), "错误");
-                    } finally {
-                        IoUtil.close(conn);
-                    }
-                }
-            });
-            button_TestDb.setBounds(comboBox_dataSourceIndex.getX() + comboBox_dataSourceIndex.getWidth() + 2, y, 85,
-                    height);
-            jbxxp.add(button_TestDb);
+            comboBox_dataSourceIndex.setSelectedIndex(NCPropXmlUtil.getDefaultDataSourceIndex(getProject(), dataSourceVOS));
+            DialogForm.addInput(jbxxp, comboBox_dataSourceIndex, 1, 4, 1);
+            JButton button_TestDb = TemporaryDatabaseDialog.testButton(project,
+                    () -> TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex, index -> NCPropXmlUtil.getDataSource(getProject(), index)));
+            DialogForm.addControl(jbxxp, button_TestDb, 2, 4, 1);
+            DialogForm.addControl(jbxxp,
+                    TemporaryDatabaseDialog.selectorButton(project, comboBox_dataSourceIndex), 3, 4, 0);
 
             label = new JBLabel("是否忽略错误行:");
-            label.setBounds(button_TestDb.getX() + button_TestDb.getWidth() + 2, y, 120, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 5, 1);
             checkBox_skipErrorLine = new JBCheckBox();
             checkBox_skipErrorLine.setSelected(true);
-            checkBox_skipErrorLine.setBounds(label.getX() + label.getWidth() + 2, y, 30, height);
-            jbxxp.add(checkBox_skipErrorLine);
+            DialogForm.addControl(jbxxp, checkBox_skipErrorLine, 1, 5, 0);
 
             label = new JBLabel("是否自动提交:");
-            label.setBounds(checkBox_skipErrorLine.getX() + checkBox_skipErrorLine.getWidth() + 2, y, 100, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 6, 1);
             checkBox_autoCommit = new JBCheckBox();
             checkBox_autoCommit.setSelected(false);
-            checkBox_autoCommit.setBounds(label.getX() + label.getWidth() + 2, y, 30, height);
-            jbxxp.add(checkBox_autoCommit);
+            DialogForm.addControl(jbxxp, checkBox_autoCommit, 1, 6, 0);
 
             label = new JBLabel("查询结果:");
-            label.setBounds(x, y = y + height + 5, 80, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 7, 1);
             tableModel_result = new DefaultTableModel(new Object[]{"序号", "是否成功", "影响行数", "SQL"}, 0);
             table_result = new JBTable(tableModel_result);
             JBScrollPane jbScrollPane = new JBScrollPane(table_result);
@@ -284,15 +238,13 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
             table_result.setBorder(LineBorder.createBlackLineBorder());
             table_result.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
             table_result.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this));
-            jbScrollPane.setBounds(x, y = y + height + 5, 770, 200);
-            jbxxp.add(jbScrollPane);
+            DialogForm.addContent(jbxxp, jbScrollPane, 8);
 
             button_execute = new JButton("执行");
             button_execute.addActionListener(e -> {
                 onExecute();
             });
-            button_execute.setBounds(label.getX() + label.getWidth() + 2, label.getY(), 150, 30);
-            jbxxp.add(button_execute);
+            DialogForm.addControl(jbxxp, button_execute, 1, 7, 1);
 
             button_commit = new JButton("结束事务(关闭连接)");
             button_commit.addActionListener(e -> {
@@ -323,21 +275,17 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
                 button_commit.setEnabled(false);
             });
             button_commit.setEnabled(false);
-            button_commit.setBounds(button_execute.getX() + button_execute.getWidth() + 2, label.getY(),
-                    button_execute.getWidth(), button_execute.getHeight());
-            jbxxp.add(button_commit);
+            DialogForm.addControl(jbxxp, button_commit, 2, 7, 0);
 
             label = new JBLabel("日志:");
-            label.setBounds(x, jbScrollPane.getY() + jbScrollPane.getHeight() + 2, 60, height);
-            jbxxp.add(label);
+            DialogForm.addControl(jbxxp, label, 0, 9, 0);
             textArea_msg = new JBTextArea();
             jbScrollPane = new JBScrollPane(textArea_msg);
             jbScrollPane.setAutoscrolls(true);
-            jbScrollPane.setBounds(label.getX(), label.getY() + label.getHeight() + 2, 800, 120);
             textArea_msg.setEnabled(true);
             textArea_msg.setEditable(true);
             textArea_msg.setLineWrap(true);
-            jbxxp.add(jbScrollPane);
+            DialogForm.addContent(jbxxp, jbScrollPane, 10);
         }
 
         //设置点默认值
@@ -368,7 +316,6 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
             for (int row = 0; row < rowCount; row++) {
                 int preferedWidth = (int) myTable.getCellRenderer(row, col).getTableCellRendererComponent(myTable,
                         myTable.getValueAt(row, col), false, false, row, col).getPreferredSize().getWidth();
-                width = Math.max(width, preferedWidth);
             }
             header.setResizingColumn(column); // 此行很重要
             column.setWidth(width + myTable.getIntercellSpacing().width + 5);
@@ -427,7 +374,13 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
             return;
         }
 
-        final NCDataSourceVO dataSourceVO = NCPropXmlUtil.get(comboBox_dataSourceIndex.getSelectedIndex());
+        // 执行时读取当前选中的连接，使临时连接和默认源走同一个 SQL 执行入口。
+        // Resolve the connection at execution time so both temporary and default sources use the same SQL execution path.
+        final NCDataSourceVO dataSourceVO = TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex, index -> NCPropXmlUtil.getDataSource(getProject(), index));
+        if (dataSourceVO == null) {
+            Messages.showErrorDialog(getProject(), "请选择 NC 数据源或录入临时连接", "执行 SQL");
+            return;
+        }
         ConnectionUtil.initDataSourceClass(
                 dataSourceVO
                 , project

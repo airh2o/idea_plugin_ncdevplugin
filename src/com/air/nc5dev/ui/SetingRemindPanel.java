@@ -4,6 +4,7 @@ import javax.swing.DefaultComboBoxModel;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 
@@ -27,54 +28,46 @@ public class SetingRemindPanel extends JPanel {
 		initComponents();
 	}
 	private void initComponents() {
-		setLayout(null);
+		// 按设置顺序布置提醒选项，标题和正文分别滚动以容纳长文本。
+		// Lay out reminders in configuration order and give the title and body independent scrolling for long text.
+		DialogForm.install(this);
 
 		this.textArea_title = new JTextArea();
 		this.textArea_title.setText("起来走走吧!");
-		this.textArea_title.setBounds(10, 81, 463, 130);
-		add(this.textArea_title);
+		DialogForm.addContent(this, new JScrollPane(this.textArea_title), 4);
 
 		this.comboBox_type = new JComboBox();
 		this.comboBox_type.setModel(new DefaultComboBoxModel(new String[] {"每隔多少时间", "指定某个时间"}));
 		this.comboBox_type.setSelectedIndex(0);
-		this.comboBox_type.setBounds(74, 10, 122, 23);
-		add(this.comboBox_type);
+		DialogForm.addInput(this, this.comboBox_type, 1, 0, 0);
 
 		this.lblNewLabel = new JLabel("提醒类型:");
-		this.lblNewLabel.setBounds(10, 14, 54, 15);
-		add(this.lblNewLabel);
+		DialogForm.addControl(this, this.lblNewLabel, 0, 0, 1);
 
 		this.lblNewLabel_1 = new JLabel("循环时间单位:");
-		this.lblNewLabel_1.setBounds(217, 14, 78, 15);
-		add(this.lblNewLabel_1);
+		DialogForm.addControl(this, this.lblNewLabel_1, 0, 1, 1);
 
 		this.comboBox_timeUnit = new JComboBox();
-		this.comboBox_timeUnit.setModel(new DefaultComboBoxModel(new String[] {"秒", "分钟", "小时", "天", "周", "月", "季度", "年"}));
+		this.comboBox_timeUnit.setModel(new DefaultComboBoxModel(new String[] {"秒", "分钟", "小时", "天", "周", "月（30 天）", "季度（90 天）", "年（365 天）"}));
 		this.comboBox_timeUnit.setSelectedIndex(1);
-		this.comboBox_timeUnit.setBounds(305, 10, 54, 23);
-		add(this.comboBox_timeUnit);
+		DialogForm.addInput(this, this.comboBox_timeUnit, 1, 1, 0);
 
 		this.lblNewLabel_2 = new JLabel("循环时间长度:");
-		this.lblNewLabel_2.setBounds(375, 14, 78, 15);
-		add(this.lblNewLabel_2);
+		DialogForm.addControl(this, this.lblNewLabel_2, 0, 2, 1);
 
 		this.textField_time = new JTextField();
 		this.textField_time.setText("30");
-		this.textField_time.setBounds(463, 11, 160, 21);
-		add(this.textField_time);
+		DialogForm.addInput(this, this.textField_time, 1, 2, 0);
 		this.textField_time.setColumns(10);
 
 		this.lblNewLabel_3 = new JLabel("提醒标题:");
-		this.lblNewLabel_3.setBounds(10, 56, 54, 15);
-		add(this.lblNewLabel_3);
+		DialogForm.addControl(this, this.lblNewLabel_3, 0, 3, 0);
 
 		this.textArea_msg = new JTextArea();
 		this.textArea_msg.setText("你坐了 ${minutes} 分钟了！起来走走吧！");
-		this.textArea_msg.setBounds(10, 246, 463, 130);
-		add(this.textArea_msg);
+		DialogForm.addContent(this, new JScrollPane(this.textArea_msg), 6);
 
 		this.lblNewLabel_4 = new JLabel("提醒内容:");
-		this.lblNewLabel_4.setBounds(10, 221, 54, 15);
-		add(this.lblNewLabel_4);
+		DialogForm.addControl(this, this.lblNewLabel_4, 0, 5, 0);
 	}
 }

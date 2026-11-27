@@ -4,11 +4,10 @@ import cn.hutool.core.util.StrUtil;
 import com.air.nc5dev.util.RemindUtil;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.ui.ValidationInfo;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.JComponent;
-import javax.swing.JPanel;
-import javax.swing.JTextField;
 import java.util.concurrent.TimeUnit;
 
 /***
@@ -23,26 +22,51 @@ import java.util.concurrent.TimeUnit;
  */
 public class SetingRemindDialog
         extends DialogWrapper {
-    //全局标识， 是否有导出任务未处理完
-    private static boolean isRuning = false;
-    private JPanel contentPane;
-    private AnActionEvent event;
-    private JTextField textField_saveName;
-    private JTextField textField_savePath;
-    private SetingRemindPanel setingRemindPanel = new SetingRemindPanel();
+    private static final TimeUnit[] UNITS = {TimeUnit.SECONDS, TimeUnit.MINUTES, TimeUnit.HOURS, TimeUnit.DAYS,
+            TimeUnit.DAYS, TimeUnit.DAYS, TimeUnit.DAYS, TimeUnit.DAYS};
+    private static final long[] MULTIPLIERS = {1, 1, 1, 1, 7, 30, 90, 365};
+    private final SetingRemindPanel setingRemindPanel = new SetingRemindPanel();
 
 
     public SetingRemindDialog(AnActionEvent event) {
         super(event.getProject());
-        this.event = event;
         init();
         setTitle("设置定时提醒");
+        setOKButtonText("设置提醒");
+        setCancelButtonText("取消");
     }
 
     @Nullable
     @Override
     protected JComponent createCenterPanel() {
         return setingRemindPanel;
+    }
+
+    @Override
+    public JComponent getPreferredFocusedComponent() {
+        return setingRemindPanel.textField_time;
+    }
+
+    @Override
+    protected ValidationInfo doValidate() {
+        try {
+            long time = duration();
+            if (time <= 0 || unit().toMillis(time) > Long.MAX_VALUE - System.currentTimeMillis()) {
+                return new ValidationInfo("请输入有效的正整数时长", setingRemindPanel.textField_time);
+            }
+        } catch (IllegalArgumentException | ArithmeticException error) {
+            return new ValidationInfo("请输入有效的正整数时长", setingRemindPanel.textField_time);
+        }
+        return null;
+    }
+
+    private TimeUnit unit() { return UNITS[setingRemindPanel.comboBox_timeUnit.getSelectedIndex()]; }
+
+    // 按界面已提供的单位计算时长，防止周、月、季度和年越界。
+    // Convert every listed duration unit so the week, month, quarter, and year options cannot fail by index.
+    private long duration() {
+        return Math.multiplyExact(Long.parseLong(setingRemindPanel.textField_time.getText().trim()),
+                MULTIPLIERS[setingRemindPanel.comboBox_timeUnit.getSelectedIndex()]);
     }
 
     /***
@@ -55,14 +79,8 @@ public class SetingRemindDialog
      * @return void
      */
     public void onOK() {
-        TimeUnit[] tuns = new TimeUnit[]{
-                TimeUnit.SECONDS
-                , TimeUnit.MINUTES
-                , TimeUnit.HOURS
-                , TimeUnit.DAYS
-        };
-        TimeUnit timeUnit = tuns[setingRemindPanel.comboBox_timeUnit.getSelectedIndex()];
-        long time = Long.parseLong(setingRemindPanel.textField_time.getText());
+        TimeUnit timeUnit = unit();
+        long time = duration();
 
         String title = setingRemindPanel.textArea_title.getText();
         String msg = StrUtil.replace(setingRemindPanel.textArea_msg.getText()
@@ -89,7 +107,4 @@ public class SetingRemindDialog
         return this.getClass().getName();
     }
 
-    private void onCancel() {
-        dispose();
-    }
 }
