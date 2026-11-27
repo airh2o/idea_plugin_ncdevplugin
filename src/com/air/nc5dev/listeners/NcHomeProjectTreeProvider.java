@@ -3,6 +3,7 @@ package com.air.nc5dev.listeners;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
 import com.intellij.ide.projectView.PresentationData;
 import com.intellij.ide.projectView.ProjectView;
+import com.intellij.ide.projectView.ProjectViewNode;
 import com.intellij.ide.projectView.TreeStructureProvider;
 import com.intellij.ide.projectView.ViewSettings;
 import com.intellij.ide.projectView.impl.nodes.ProjectViewProjectNode;
@@ -18,8 +19,13 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiDirectory;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
+import com.intellij.ui.tree.TreeVisitor;
+import com.intellij.util.ui.tree.TreeUtil;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.concurrency.Promise;
 
+import javax.swing.JTree;
+import javax.swing.tree.TreePath;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -60,6 +66,23 @@ public final class NcHomeProjectTreeProvider implements TreeStructureProvider, D
     public static void refresh(Project project) {
         ApplicationManager.getApplication().invokeLater(() -> {
             if (!project.isDisposed()) ProjectView.getInstance(project).refresh();
+        });
+    }
+
+    public static Promise<TreePath> revealPath(JTree tree, VirtualFile target) {
+        return TreeUtil.promiseMakeVisible(tree, path -> {
+            Object item = TreeUtil.getUserObject(path.getLastPathComponent());
+            // IDEA 的工程根节点用项目索引判断归属。外部 HOME 挂载在该节点下，需要直接走可见树。
+            // The indexed project root excludes external HOME files, so follow the attached tree branches directly.
+            if (path.getPathCount() == 1 || item instanceof ProjectViewProjectNode) return TreeVisitor.Action.CONTINUE;
+            if (!(item instanceof ProjectViewNode)) return TreeVisitor.Action.SKIP_CHILDREN;
+            ProjectViewNode<?> node = (ProjectViewNode<?>) item;
+            VirtualFile file = node.getVirtualFile();
+            if (target.equals(file) || node.canRepresent(target)) return TreeVisitor.Action.INTERRUPT;
+            if ((file != null && VfsUtilCore.isAncestor(file, target, true)) || node.contains(target)) {
+                return TreeVisitor.Action.CONTINUE;
+            }
+            return TreeVisitor.Action.SKIP_CHILDREN;
         });
     }
 

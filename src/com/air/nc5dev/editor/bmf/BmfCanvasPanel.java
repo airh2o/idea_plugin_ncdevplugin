@@ -55,8 +55,10 @@ import javax.swing.RowFilter;
 import javax.swing.RowSorter;
 import javax.swing.SortOrder;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.plaf.basic.BasicListUI;
+import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableRowSorter;
@@ -108,7 +110,14 @@ final class BmfCanvasPanel extends JPanel {
     private final JButton compareDatabase = button("对比数据库更新…", this::compareDatabase);
     private final JPanel properties = new JPanel(new BorderLayout());
     private final JPanel rowActions = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(5), 0));
-    private final JTabbedPane detailTabs = new JTabbedPane();
+    private final JTabbedPane detailTabs = new JTabbedPane() {
+        @Override public void updateUI() {
+            // IDEA 启动阶段可能没有 TabbedPaneUI，局部补上布局以显示属性页。
+            // Install a local layout when IDEA has not provided TabbedPaneUI during startup.
+            if (UIManager.get("TabbedPaneUI") == null) setUI(new BasicTabbedPaneUI());
+            else super.updateUI();
+        }
+    };
     private final BmfCanvasDetails detailViews;
     private final JComponent referencesTab;
     private final JComponent objectsTab;
@@ -136,6 +145,7 @@ final class BmfCanvasPanel extends JPanel {
     };
     private Element selection;
     private BmfReferenceLookup.Result referenceMatches;
+    private int referenceJumpRequest;
     private int referenceRequest;
     private Set<String> referenceIds = Set.of();
     private boolean syncingOutline;
@@ -175,15 +185,14 @@ final class BmfCanvasPanel extends JPanel {
         tools.add(readTable);
         tools.add(compareDatabase);
         tools.add(button("重新加载元数据信息", this::confirmReloadMetadata));
-        JComboBox<Integer> zoom = new JComboBox<>(new Integer[]{50, 65, 80, 100, 125, 150, 200});
-        zoom.setSelectedItem(100);
-        zoom.setRenderer(new DefaultListCellRenderer() {
-            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                                     boolean selected, boolean focused) {
-                return super.getListCellRendererComponent(list, value + "%", index, selected, focused);
-            }
-        });
-        zoom.addActionListener(event -> graph.setZoom((Integer) zoom.getSelectedItem()));
+        // 缩放使用轻量菜单，避免创建依赖 ScrollBarUI 的 Swing 下拉列表。
+        // Use a lightweight zoom menu to avoid creating a Swing combo popup that needs ScrollBarUI.
+        JButton zoom = new JButton("100% ▾");
+        zoom.addActionListener(event -> choiceMenu(List.of(50, 65, 80, 100, 125, 150, 200),
+                percent -> percent + "%", percent -> {
+                    graph.setZoom(percent);
+                    zoom.setText(percent + "% ▾");
+                }).show(zoom, 0, zoom.getHeight()));
         tools.add(new JBLabel("缩放"));
         tools.add(zoom);
         tools.add(new JBLabel("Ctrl+S 保存"));
@@ -587,9 +596,13 @@ final class BmfCanvasPanel extends JPanel {
         boolean diagramReference = BmfCanvasDocument.isReference(source);
         String id = attr(source, diagramReference ? "refId" : "dataType");
         if (id.isBlank()) return;
+        int request = ++referenceJumpRequest;
+        BooleanSupplier current = () -> activeEditor.getAsBoolean() && request == referenceJumpRequest;
+        Consumer<String> report = message -> { if (current.getAsBoolean()) status.setText(message); };
         for (Element node : document.nodes()) {
             if (id.equals(attr(node, "id")) && !BmfCanvasDocument.isReference(node)) {
                 select(node, true);
+                report.accept("已定位当前 BMF 中的对象 · " + attr(node, "displayName"));
                 return;
             }
         }
@@ -597,12 +610,17 @@ final class BmfCanvasPanel extends JPanel {
                 .filter(BmfCanvasDocument::isReference).filter(node -> id.equals(attr(node, "refId")))
                 .findFirst().orElse(null);
         List<BmfReferenceLookup.Match> matches = referenceMatches == null ? List.of() : referenceMatches.matches(id);
-        if (BmfReferenceNavigation.jump(project, id, reference, matches, status::setText)) return;
+        if (BmfReferenceNavigation.jump(project, id, reference, matches, current, report)) return;
+        report.accept("正在查找引用对象的文件和数据库记录…");
         new Task.Backgroundable(project, "定位 BMF 引用对象", true) {
             private BmfReferenceLookup.Result result;
+            private boolean navigated;
             @Override public void run(@NotNull ProgressIndicator indicator) {
                 try {
-                    result = BmfReferenceLookup.load(project, file, Set.of(id), indicator);
+                    // 文件来源一到就定位，避免等待数据库连接超时。
+                    // Reveal a file as soon as file sources are ready, without waiting for the database.
+                    result = BmfReferenceLookup.load(project, file, Set.of(id), indicator,
+                            files -> SwingUtilities.invokeLater(() -> navigate(files)));
                 } catch (ProcessCanceledException canceled) {
                     throw canceled;
                 } catch (Exception error) {
@@ -610,12 +628,20 @@ final class BmfCanvasPanel extends JPanel {
                 }
             }
             @Override public void onSuccess() {
-                if (activeEditor.getAsBoolean() && !BmfReferenceNavigation.jump(project, id, reference,
-                        result.matches(id), status::setText)) status.setText("没有找到该引用对象的文件或数据库记录");
+                navigate(result);
+                if (!navigated) report.accept("没有找到该引用对象的文件或数据库记录 · " + id);
             }
             @Override public void onThrowable(@NotNull Throwable error) {
                 LogUtil.tryInfo("无法定位 BMF 引用 " + id + "：" + error.getMessage());
-                if (activeEditor.getAsBoolean()) status.setText("无法定位引用对象 · " + error.getMessage());
+                if (!navigated) report.accept("无法定位引用对象 · " + error.getMessage());
+            }
+            @Override public void onCancel() {
+                if (!navigated) report.accept("已取消查找引用对象");
+            }
+            private void navigate(BmfReferenceLookup.Result sources) {
+                if (!navigated && current.getAsBoolean()) {
+                    navigated = BmfReferenceNavigation.jump(project, id, reference, sources.matches(id), current, report);
+                }
             }
         }.queue();
     }

@@ -46,9 +46,8 @@ final class BmfPropertyInspector {
 
     void show(DialogForm form, Element object) {
         if (BmfCanvasDocument.isReference(object)) {
-            // 官方 Reference 只提供三个定位属性。 Vendor reference descriptors expose only these three location fields.
-            read(form, "模块", attr(object, "moduleName"));
-            read(form, "MD 文件路径", attr(object, "mdFilePath"));
+            edit(form, object, "模块", "moduleName");
+            edit(form, object, "MD 文件路径", "mdFilePath");
             read(form, "引用图元 ID", attr(object, "refId"));
             return;
         }
@@ -61,9 +60,9 @@ final class BmfPropertyInspector {
             edit(form, object, "名称", "name");
             edit(form, object, "显示名", "displayName");
             values(form, object, "可见性", "visibility", VISIBILITY);
-            edit(form, object, "类名", "fullClassName");
             edit(form, object, "多语资源", "resid");
             if (isEntity(object) || "valueobject".equalsIgnoreCase(object.getName())) entity(form, object);
+            else edit(form, object, "类名", "fullClassName");
             if (BmfCanvasDocument.isEnum(object)) enumeration(form, object);
             if (BmfCanvasDocument.isInterface(object)) edit(form, object, "业务接口实现类", "bizItfImpClassName");
         }
@@ -132,18 +131,30 @@ final class BmfPropertyInspector {
         form.addRow(new JBLabel("访问器参数"));
         Element accessor = entity.element("accessor");
         Element parameters = accessor == null ? null : accessor.element("properties");
+        boolean hasWrapper = false;
         if (parameters != null) for (Element parameter : parameters.elements("property")) {
             String title = attr(parameter, "displayName");
             String key = attr(parameter, "name");
-            String value = attr(parameter, "value");
-            if (value.isBlank() && "wrapclsname".equals(key)) value = defaultWrapper(attr(entity, "fullClassName"));
-            read(form, title.isBlank() ? key : title, value);
+            hasWrapper |= "wrapclsname".equals(key);
+            edit(form, parameter, title.isBlank() ? key : title, "value");
         }
-        if ("AggVO".equals(current) && (parameters == null
-                || parameters.elements("property").stream().noneMatch(parameter -> "wrapclsname".equals(attr(parameter, "name"))))) {
-            read(form, "包装类名", defaultWrapper(attr(entity, "fullClassName")));
+        if ("AggVO".equals(current) && !hasWrapper) {
+            // 旧 BMF 可能未序列化包装类参数，第一次编辑时再补写标准节点。
+            // Legacy BMFs may omit the wrapper parameter. Create its standard node on the first edit.
+            text(form, "包装类名", defaultWrapper(attr(entity, "fullClassName")), value -> {
+                Element targetAccessor = entity.element("accessor");
+                if (targetAccessor == null) targetAccessor = createAccessor(entity, "AggVO", attr(entity, "accessorClassName"));
+                Element properties = targetAccessor.element("properties");
+                if (properties == null) properties = targetAccessor.addElement("properties");
+                Element wrapper = properties.elements("property").stream()
+                        .filter(parameter -> "wrapclsname".equals(attr(parameter, "name"))).findFirst().orElse(null);
+                if (wrapper == null) {
+                    addWrapper(entity, properties).addAttribute("value", value);
+                    changed.accept(false);
+                } else if (document.editNodeProperty(wrapper, "value", value)) changed.accept(false);
+            });
         }
-        read(form, "类名称", attr(entity, "fullClassName"));
+        edit(form, entity, "类名称", "fullClassName");
     }
 
     private void enumeration(DialogForm form, Element enumeration) {
@@ -229,19 +240,25 @@ final class BmfPropertyInspector {
         node.addAttribute("accessorClassName", code);
         Element existing = node.element("accessor");
         if (existing != null) existing.detach();
+        Element accessor = createAccessor(node, choice, code);
+        Element properties = accessor.addElement("properties");
+        if ("AggVO".equals(choice)) {
+            addWrapper(node, properties).addAttribute("value", defaultWrapper(attr(node, "fullClassName")));
+        }
+    }
+
+    private static Element createAccessor(Element node, String choice, String code) {
         Element accessor = node.addElement("accessor");
         accessor.addAttribute("name", "POJO".equals(choice) ? "pojo" : choice);
         accessor.addAttribute("displayName", choice);
         accessor.addAttribute("classFullname", code);
-        Element properties = accessor.addElement("properties");
-        if ("AggVO".equals(choice)) {
-            Element wrapper = properties.addElement("property");
-            wrapper.addAttribute("classid", attr(node, "id"));
-            wrapper.addAttribute("name", "wrapclsname");
-            wrapper.addAttribute("displayName", "包装类名");
-            wrapper.addAttribute("sequence", "0");
-            wrapper.addAttribute("value", defaultWrapper(attr(node, "fullClassName")));
-        }
+        return accessor;
+    }
+
+    private static Element addWrapper(Element node, Element properties) {
+        return properties.addElement("property").addAttribute("classid", attr(node, "id"))
+                .addAttribute("name", "wrapclsname").addAttribute("displayName", "包装类名")
+                .addAttribute("sequence", "0");
     }
 
     static void setPrimaryField(BmfCanvasDocument document, Element node, Element field) {
@@ -298,10 +315,16 @@ final class BmfPropertyInspector {
     }
 
     private void edit(DialogForm form, Element item, String caption, String key) {
-        JBTextField input = field(attr(item, key), writable);
+        text(form, caption, attr(item, key), value -> {
+            if (document.editNodeProperty(item, key, value)) changed.accept(false);
+        });
+    }
+
+    private void text(DialogForm form, String caption, String value, Consumer<String> update) {
+        JBTextField input = field(value, writable);
         if (writable) input.getDocument().addDocumentListener(new DocumentAdapter() {
             @Override protected void textChanged(@NotNull DocumentEvent event) {
-                if (document.editNodeProperty(item, key, input.getText().trim())) changed.accept(false);
+                update.accept(input.getText().trim());
             }
         });
         form.addStackedField(caption, input);

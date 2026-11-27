@@ -1,21 +1,29 @@
 package com.air.nc5dev.editor.bmf;
 
+import com.air.nc5dev.listeners.NcHomeProjectTreeProvider;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
+import com.air.nc5dev.util.idea.ProjectUtil;
 import com.air.nc5dev.util.meta.BmfReferenceLookup;
-import com.intellij.ide.actions.ShowFilePathAction;
 import com.intellij.ide.projectView.ProjectView;
+import com.intellij.ide.projectView.impl.AbstractProjectViewPane;
 import com.intellij.ide.projectView.impl.ProjectViewPane;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.openapi.wm.ToolWindow;
+import com.intellij.openapi.wm.ToolWindowId;
+import com.intellij.openapi.wm.ToolWindowManager;
+import com.intellij.util.ui.tree.TreeUtil;
 import org.dom4j.Element;
 
+import javax.swing.JTree;
 import java.awt.datatransfer.StringSelection;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
@@ -25,18 +33,20 @@ final class BmfReferenceNavigation {
     private BmfReferenceNavigation() {}
 
     static boolean jump(Project project, String id, Element reference, List<BmfReferenceLookup.Match> sources,
-                        Consumer<String> status) {
+                        BooleanSupplier current, Consumer<String> status) {
         Path path = sourceFile(sources, "NC HOME");
         if (path == null && reference != null) path = declaredHomeFile(project, reference);
         if (path == null) path = sourceFile(sources, "工程");
         if (path != null) {
-            reveal(project, path);
-            status.accept("定位引用文件 · " + path.getFileName());
+            status.accept("正在定位引用文件 · " + path.getFileName());
+            reveal(project, path, current, status);
             return true;
         }
         if (sources.stream().anyMatch(source -> "数据库".equals(source.source))) {
             CopyPasteManager.getInstance().setContents(new StringSelection(selectSql(id)));
-            status.accept("已复制元数据 SELECT 到系统剪贴板");
+            String message = "已复制元数据 SELECT 到系统剪贴板";
+            status.accept(message);
+            ProjectUtil.infoNotification(message, project);
             return true;
         }
         return false;
@@ -75,18 +85,40 @@ final class BmfReferenceNavigation {
         return null;
     }
 
-    private static void reveal(Project project, Path path) {
+    private static void reveal(Project project, Path path, BooleanSupplier current, Consumer<String> status) {
         String name = path.toAbsolutePath().toString().replace('\\', '/');
-        VirtualFile file = LocalFileSystem.getInstance().refreshAndFindFileByPath(name);
-        if (file == null) {
-            ShowFilePathAction.openFile(path.toFile());
+        VirtualFile file = LocalFileSystem.getInstance().findFileByPath(name);
+        if (file == null) file = LocalFileSystem.getInstance().refreshAndFindFileByPath(name);
+        ToolWindow window = ToolWindowManager.getInstance(project).getToolWindow(ToolWindowId.PROJECT_VIEW);
+        Runnable unavailable = () -> status.accept("无法在 Project 面板定位 · " + path);
+        if (file == null || window == null || !window.isAvailable()) {
+            unavailable.run();
             return;
         }
+        VirtualFile target = file;
         ProjectView view = ProjectView.getInstance(project);
-        Runnable reveal = () -> view.selectCB(file, file, true)
-                .doWhenRejected(() -> ShowFilePathAction.openFile(path.toFile()));
-        if (ProjectViewPane.ID.equals(view.getCurrentViewId())) reveal.run();
-        else view.changeViewCB(ProjectViewPane.ID, null).doWhenDone(reveal)
-                .doWhenRejected(() -> ShowFilePathAction.openFile(path.toFile()));
+        Runnable select = () -> {
+            if (project.isDisposed() || !current.getAsBoolean()) return;
+            AbstractProjectViewPane pane = view.getProjectViewPaneById(ProjectViewPane.ID);
+            JTree tree = pane == null ? null : pane.getTree();
+            if (tree == null) {
+                unavailable.run();
+                return;
+            }
+            // 等待异步树展开到真实节点，再选中并滚动到该节点。
+            // Wait for the asynchronous tree to expose the actual node, then select and scroll to it.
+            NcHomeProjectTreeProvider.revealPath(tree, target).onSuccess(found -> {
+                if (project.isDisposed() || !current.getAsBoolean()) return;
+                if (found == null) unavailable.run();
+                else TreeUtil.selectPath(tree, found, true)
+                        .doWhenDone(() -> status.accept("已在 Project 面板定位 · " + path.getFileName()))
+                        .doWhenRejected(unavailable);
+            }).onError(error -> unavailable.run());
+        };
+        window.activate(() -> {
+            if (project.isDisposed() || !current.getAsBoolean()) return;
+            if (ProjectViewPane.ID.equals(view.getCurrentViewId())) select.run();
+            else view.changeViewCB(ProjectViewPane.ID, null).doWhenDone(select).doWhenRejected(unavailable);
+        });
     }
 }
