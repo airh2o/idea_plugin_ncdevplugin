@@ -34,8 +34,10 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
-/** 展示同一份可执行计划，复制或取消都不会触发写入。
- * Present one exact write plan. Copy and cancel never execute it. */
+/**
+ * 展示同一份可执行计划，复制或取消都不会触发写入。
+ * Present one exact write plan. Copy and cancel never execute it.
+ */
 final class BmfDatabaseOperationDialog extends DialogWrapper {
     private static final String MDP_PATH = "nc.bmf.official.mdp.eclipse";
     private final NCDataSourceVO source;
@@ -68,9 +70,11 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
             new Task.Backgroundable(project, "只读预览 · " + operation.label, true) {
                 private BmfOfficialOperations.Prepared prepared;
 
-                @Override public void run(@NotNull ProgressIndicator indicator) {
+                @Override
+                public void run(@NotNull ProgressIndicator indicator) {
                     try (var connection = ConnectionUtil.getConn(source)) {
-                        prepared = new BmfOfficialOperations().prepare(connection, eclipse, file.getName(), saved, operation, indicator);
+                        prepared = new BmfOfficialOperations().prepare(connection, eclipse, file.getName(), saved,
+                                operation, indicator);
                     } catch (ProcessCanceledException canceled) {
                         throw canceled;
                     } catch (Exception | LinkageError error) {
@@ -78,13 +82,15 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
                     }
                 }
 
-                @Override public void onSuccess() {
+                @Override
+                public void onSuccess() {
                     if (active.getAsBoolean() && new BmfDatabaseOperationDialog(project, operation, source, prepared).showAndGet()) {
                         execute(project, file, saved, source, prepared, operation, active, refreshed);
                     }
                 }
 
-                @Override public void onThrowable(@NotNull Throwable error) {
+                @Override
+                public void onThrowable(@NotNull Throwable error) {
                     report(project, operation.label + "预览失败", error);
                 }
             }.queue();
@@ -109,12 +115,15 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
                                 BmfOfficialOperations.Prepared prepared, BmfOfficialOperations.Operation operation,
                                 BooleanSupplier active, Runnable refreshed) {
         new Task.Backgroundable(project, operation.label, true) {
-            @Override public void run(@NotNull ProgressIndicator indicator) {
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
                 try {
                     if (!file.isValid() || !Arrays.equals(saved, file.contentsToByteArray())) {
                         throw new IllegalStateException("本地 BMF 已在确认期间变化，请重新预览");
                     }
-                    try (var connection = ConnectionUtil.getConn(source)) { prepared.execute(connection, indicator); }
+                    try (var connection = ConnectionUtil.getConn(source)) {
+                        prepared.execute(connection, indicator);
+                    }
                 } catch (ProcessCanceledException canceled) {
                     throw canceled;
                 } catch (Exception error) {
@@ -122,12 +131,16 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
                 }
             }
 
-            @Override public void onSuccess() {
+            @Override
+            public void onSuccess() {
                 LogUtil.tryInfo(operation.label + "完成 · " + prepared.name + " · " + prepared.plan.size() + " 条语句");
                 if (active.getAsBoolean()) refreshed.run();
             }
 
-            @Override public void onThrowable(@NotNull Throwable error) { report(project, operation.label + "失败", error); }
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
+                report(project, operation.label + "失败", error);
+            }
         }.queue();
     }
 
@@ -142,9 +155,11 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
         Messages.showErrorDialog(project, detail(error), title);
     }
 
-    @Override protected Action[] createActions() {
+    @Override
+    protected Action[] createActions() {
         return new Action[]{getOKAction(), new AbstractAction("复制完整 SQL 脚本") {
-            @Override public void actionPerformed(ActionEvent event) {
+            @Override
+            public void actionPerformed(ActionEvent event) {
                 CopyPasteManager.getInstance().setContents(new StringSelection(prepared.script));
                 close(CANCEL_EXIT_CODE);
                 LogUtil.tryInfo("已复制元数据 SQL · " + prepared.plan.size() + " 条语句");
@@ -152,9 +167,13 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
         }, getCancelAction()};
     }
 
-    @Override public JComponent getPreferredFocusedComponent() { return getButton(getCancelAction()); }
+    @Override
+    public JComponent getPreferredFocusedComponent() {
+        return getButton(getCancelAction());
+    }
 
-    @Override protected JComponent createCenterPanel() {
+    @Override
+    protected JComponent createCenterPanel() {
         JPanel view = new JPanel(new BorderLayout(0, JBUI.scale(8)));
         String databaseVersions = prepared.snapshot.stream().map(row -> Objects.toString(row.get(0), "未知"))
                 .distinct().collect(Collectors.joining("、"));

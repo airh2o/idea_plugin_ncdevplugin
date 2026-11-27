@@ -145,7 +145,7 @@ public class FileConfigurationLocation extends ConfigurationLocation {
 
     private InputStream readFileFromJar(final String jarPath, final String filePath) throws IOException {
         try (ZipFile jarFile = new ZipFile(jarPath)) {
-            for (final Enumeration<? extends ZipEntry> e = jarFile.entries(); e.hasMoreElements();) {
+            for (final Enumeration<? extends ZipEntry> e = jarFile.entries(); e.hasMoreElements(); ) {
                 final ZipEntry entry = e.nextElement();
 
                 if (!entry.isDirectory() && entry.getName().equals(filePath)) {

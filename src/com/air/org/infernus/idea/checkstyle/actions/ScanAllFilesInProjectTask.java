@@ -15,6 +15,7 @@ public class ScanAllFilesInProjectTask extends ScanAllFilesTask {
         super(project, selectedOverride);
         this.project = project;
     }
+
     @Override
     protected VirtualFile[] files() {
         return ProjectRootManager.getInstance(project).getContentRoots();

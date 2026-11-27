@@ -184,13 +184,15 @@ public class ScannableFile {
     }
 
     private File prepareBaseTmpDirFor(final PsiFile tempPsiFile) {
-        final File baseTmpDir = new File(new TempDirProvider().forPersistedPsiFile(tempPsiFile), tempFileDirectoryName());
+        final File baseTmpDir = new File(new TempDirProvider().forPersistedPsiFile(tempPsiFile),
+                tempFileDirectoryName());
         baseTmpDir.deleteOnExit();
         return baseTmpDir;
     }
 
     private String tempFileDirectoryName() {
-        return String.format("%s%03d", TEMPFILE_DIR_PREFIX, TEMP_FILE_SOURCE.getAndUpdate(incrementUntil(MAX_TEMP_FILE_SUFFIX)));
+        return String.format("%s%03d", TEMPFILE_DIR_PREFIX,
+                TEMP_FILE_SOURCE.getAndUpdate(incrementUntil(MAX_TEMP_FILE_SUFFIX)));
     }
 
     @NotNull

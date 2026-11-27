@@ -49,8 +49,8 @@ public final class PluginConfigurationBuilder {
 
         final SortedSet<ConfigurationLocation> defaultLocations = new TreeSet<>();
         defaultLocations.add(configurationLocationFactory(project).create(BundledConfig.NC_CHECKS, project));
-       // defaultLocations.add(configurationLocationFactory(project).create(BundledConfig.SUN_CHECKS, project));
-      //  defaultLocations.add(configurationLocationFactory(project).create(BundledConfig.GOOGLE_CHECKS, project));
+        // defaultLocations.add(configurationLocationFactory(project).create(BundledConfig.SUN_CHECKS, project));
+        //  defaultLocations.add(configurationLocationFactory(project).create(BundledConfig.GOOGLE_CHECKS, project));
 
         final boolean copyLibs = OS.isWindows();
 

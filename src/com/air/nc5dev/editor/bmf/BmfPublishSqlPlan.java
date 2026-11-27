@@ -21,10 +21,13 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** 记录官方发布的真实写操作，预览时 JDBC 只执行查询。
- * Record the actual vendor DML. Preview JDBC calls execute reads only. */
+/**
+ * 记录官方发布的真实写操作，预览时 JDBC 只执行查询。
+ * Record the actual vendor DML. Preview JDBC calls execute reads only.
+ */
 final class BmfPublishSqlPlan {
-    private static final Pattern DML = Pattern.compile("(?is)^\\s*(delete\\s+from|insert\\s+into|update)\\s+(md_\\w+)\\b.*");
+    private static final Pattern DML = Pattern.compile("(?is)^\\s*(delete\\s+from|insert\\s+into|update)\\s+(md_\\w+)" +
+            "\\b.*");
     private static final Pattern DELETE = Pattern.compile("(?is)^\\s*delete\\s+from\\s+md_\\w+\\s+where\\s+(.+)$");
     private static final Pattern READ = Pattern.compile("(?is)^\\s*select\\b.*");
     private static final Pattern TABLE = Pattern.compile("(?i)'(?:[^']|'')*'|(\\b(?:from|join)\\s+)(md_\\w+)\\b");
@@ -37,25 +40,41 @@ final class BmfPublishSqlPlan {
     private SQLException unsafe;
     private boolean committed;
 
-    BmfPublishSqlPlan(ProgressIndicator progress) { this.progress = progress; }
+    BmfPublishSqlPlan(ProgressIndicator progress) {
+        this.progress = progress;
+    }
 
     Connection previewConnection(Connection readOnly) {
         return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class},
                 (proxy, method, args) -> {
                     switch (method.getName()) {
-                        case "createStatement": return statement(readOnly.createStatement(), null);
+                        case "createStatement":
+                            return statement(readOnly.createStatement(), null);
                         case "prepareStatement":
                             String sql = (String) args[0];
-                            if (READ.matcher(sql).matches()) return statement(readOnly.prepareStatement(simulatedRead(sql)), sql);
+                            if (READ.matcher(sql).matches())
+                                return statement(readOnly.prepareStatement(simulatedRead(sql)), sql);
                             requireDml(sql);
                             return statement(null, sql);
-                        case "getAutoCommit": return false;
-                        case "commit": committed = true; return null;
-                        case "rollback": writes.clear(); committed = false; return null;
-                        case "close": case "setAutoCommit": return null;
-                        case "getMetaData": case "isClosed": return invoke(readOnly, method, args);
-                        case "toString": return "Read-only MDP preview";
-                        default: throw unsupported("连接方法 " + method.getName());
+                        case "getAutoCommit":
+                            return false;
+                        case "commit":
+                            committed = true;
+                            return null;
+                        case "rollback":
+                            writes.clear();
+                            committed = false;
+                            return null;
+                        case "close":
+                        case "setAutoCommit":
+                            return null;
+                        case "getMetaData":
+                        case "isClosed":
+                            return invoke(readOnly, method, args);
+                        case "toString":
+                            return "Read-only MDP preview";
+                        default:
+                            throw unsupported("连接方法 " + method.getName());
                     }
                 });
     }
@@ -91,11 +110,19 @@ final class BmfPublishSqlPlan {
                     }
                     record(asWrite(preparedSql, args, parameters));
                     return false;
-                case "getUpdateCount": return 1;
-                case "clearBatch": batch.clear(); return null;
-                case "clearParameters": parameters.clear(); return readDelegate == null ? null : invoke(readDelegate, method, args);
-                case "close": if (readDelegate != null) readDelegate.close(); return null;
-                case "toString": return "MDP preview statement";
+                case "getUpdateCount":
+                    return 1;
+                case "clearBatch":
+                    batch.clear();
+                    return null;
+                case "clearParameters":
+                    parameters.clear();
+                    return readDelegate == null ? null : invoke(readDelegate, method, args);
+                case "close":
+                    if (readDelegate != null) readDelegate.close();
+                    return null;
+                case "toString":
+                    return "MDP preview statement";
                 default:
                     if (name.startsWith("set")) {
                         if (readDelegate != null) return invoke(readDelegate, method, args);
@@ -154,7 +181,8 @@ final class BmfPublishSqlPlan {
             }
             // 官方在删除当前组件后检查重名；预览只在查询中排除将被删除的记录。
             // The vendor checks duplicates after deleting the old component. Exclude those rows in preview reads only.
-            StringBuilder view = new StringBuilder(tables.group(1)).append("(select * from ").append(name).append(" where ");
+            StringBuilder view = new StringBuilder(tables.group(1)).append("(select * from ").append(name).append(" " +
+                    "where ");
             for (int index = 0; index < deleted.size(); index++) {
                 if (index > 0) view.append(" and ");
                 view.append("case when (").append(deleted.get(index)).append(") then 0 else 1 end=1");
@@ -179,7 +207,9 @@ final class BmfPublishSqlPlan {
         return script.append("\nCOMMIT;\n").toString();
     }
 
-    int size() { return writes.size(); }
+    int size() {
+        return writes.size();
+    }
 
     void execute(Connection target, ProgressIndicator indicator) throws Exception {
         script();
@@ -221,15 +251,24 @@ final class BmfPublishSqlPlan {
         final Method method;
         final Object[] args;
 
-        Binding(Method method, Object[] args) { this.method = method; this.args = args; }
-        Object value() { return "setNull".equals(method.getName()) ? null : args[1]; }
+        Binding(Method method, Object[] args) {
+            this.method = method;
+            this.args = args;
+        }
+
+        Object value() {
+            return "setNull".equals(method.getName()) ? null : args[1];
+        }
     }
 
     private static final class Write {
         final String sql;
         final Map<Integer, Binding> bindings;
 
-        Write(String sql, Map<Integer, Binding> bindings) { this.sql = sql; this.bindings = bindings; }
+        Write(String sql, Map<Integer, Binding> bindings) {
+            this.sql = sql;
+            this.bindings = bindings;
+        }
 
         String render() throws SQLException {
             Matcher tokens = SQL_TOKEN.matcher(sql);

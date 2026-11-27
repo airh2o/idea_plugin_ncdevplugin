@@ -11,6 +11,7 @@ import com.intellij.openapi.project.Project;
 import com.intellij.psi.PsiFile;
 import com.puppycrawl.tools.checkstyle.Checker;
 import com.puppycrawl.tools.checkstyle.api.CheckstyleException;
+
 import java.io.File;
 import java.util.Collections;
 import java.util.HashMap;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+
 import com.air.org.infernus.idea.checkstyle.checker.Problem;
 import com.air.org.infernus.idea.checkstyle.checker.ScannableFile;
 import com.air.org.infernus.idea.checkstyle.checks.CheckFactory;
@@ -35,11 +37,12 @@ public class OpScan implements CheckstyleCommand<Map<PsiFile, List<Problem>>> {
     private final int tabWidth;
     private final Optional<String> baseDir;
 
-    public OpScan(@NotNull CheckstyleInternalObject checkerWithConfig, @NotNull List<ScannableFile> scannableFiles, boolean suppressErrors, int tabWidth, Optional<String> baseDir) {
+    public OpScan(@NotNull CheckstyleInternalObject checkerWithConfig, @NotNull List<ScannableFile> scannableFiles,
+                  boolean suppressErrors, int tabWidth, Optional<String> baseDir) {
         if (!(checkerWithConfig instanceof CheckerWithConfig)) {
             throw new CheckstyleVersionMixException(CheckerWithConfig.class, checkerWithConfig);
         } else {
-            this.checkerWithConfig = (CheckerWithConfig)checkerWithConfig;
+            this.checkerWithConfig = (CheckerWithConfig) checkerWithConfig;
             this.scannableFiles = scannableFiles;
             this.suppressErrors = suppressErrors;
             this.tabWidth = tabWidth;
@@ -50,15 +53,17 @@ public class OpScan implements CheckstyleCommand<Map<PsiFile, List<Problem>>> {
     @NotNull
     public Map<PsiFile, List<Problem>> execute(@NotNull Project project) throws CheckstyleException {
         ProjectUtil.setProject(project);
-        return this.scannableFiles.isEmpty() ? Collections.emptyMap() : this.processAndAudit(this.filesOf(this.scannableFiles), this.createListener(this.mapFilesToElements(this.scannableFiles), project)).getProblems();
+        return this.scannableFiles.isEmpty() ? Collections.emptyMap() :
+                this.processAndAudit(this.filesOf(this.scannableFiles),
+                        this.createListener(this.mapFilesToElements(this.scannableFiles), project)).getProblems();
     }
 
     private Map<String, PsiFile> mapFilesToElements(List<ScannableFile> filesToScan) {
         Map<String, PsiFile> filePathsToElements = new HashMap();
         Iterator var3 = filesToScan.iterator();
 
-        while(var3.hasNext()) {
-            ScannableFile scannableFile = (ScannableFile)var3.next();
+        while (var3.hasNext()) {
+            ScannableFile scannableFile = (ScannableFile) var3.next();
             filePathsToElements.put(scannableFile.getAbsolutePath(), scannableFile.getPsiFile());
         }
 
@@ -66,7 +71,7 @@ public class OpScan implements CheckstyleCommand<Map<PsiFile, List<Problem>>> {
     }
 
     private List<File> filesOf(List<ScannableFile> filesToScan) {
-        return (List)filesToScan.stream().map(ScannableFile::getFile).collect(Collectors.toList());
+        return (List) filesToScan.stream().map(ScannableFile::getFile).collect(Collectors.toList());
     }
 
     private CheckStyleAuditListener processAndAudit(List<File> files, CheckStyleAuditListener auditListener) throws CheckstyleException {
@@ -85,6 +90,7 @@ public class OpScan implements CheckstyleCommand<Map<PsiFile, List<Problem>>> {
     }
 
     private CheckStyleAuditListener createListener(Map<String, PsiFile> filesToScan, Project project) {
-        return new CheckStyleAuditListener(filesToScan, this.suppressErrors, this.tabWidth, this.baseDir, CheckFactory.getChecks(project, this.checkerWithConfig));
+        return new CheckStyleAuditListener(filesToScan, this.suppressErrors, this.tabWidth, this.baseDir,
+                CheckFactory.getChecks(project, this.checkerWithConfig));
     }
 }

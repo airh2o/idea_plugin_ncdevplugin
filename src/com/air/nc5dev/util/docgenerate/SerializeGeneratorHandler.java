@@ -130,7 +130,8 @@ public class SerializeGeneratorHandler implements CodeInsightActionHandler {
                 initializer = prefixExpression.getOperand();
             }
 
-            final Object literalValue = (initializer instanceof PsiLiteral) ? ((PsiLiteral) initializer).getValue() : null;
+            final Object literalValue = (initializer instanceof PsiLiteral) ? ((PsiLiteral) initializer).getValue() :
+                    null;
 
             return (literalValue instanceof Long && (((Long) literalValue) * sign) == serialVersionUIDValue);
         }

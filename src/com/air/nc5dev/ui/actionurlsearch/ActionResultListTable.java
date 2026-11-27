@@ -557,7 +557,8 @@ public class ActionResultListTable extends AutoFitJBTable {
                             if (path.startsWith("jar://")) {
                                 virtualFile = VirtualFileManager.getInstance().findFileByUrl(path);
                             } else {
-                                virtualFile = VirtualFileManager.getInstance().findFileByNioPath(new File(path).toPath());
+                                virtualFile =
+                                        VirtualFileManager.getInstance().findFileByNioPath(new File(path).toPath());
                             }
                             if (virtualFile != null) {
                                 result.add(virtualFile);
@@ -625,7 +626,8 @@ public class ActionResultListTable extends AutoFitJBTable {
                             if (path.startsWith("jar://")) {
                                 virtualFile = VirtualFileManager.getInstance().findFileByUrl(path);
                             } else {
-                                virtualFile = VirtualFileManager.getInstance().findFileByNioPath(new File(path).toPath());
+                                virtualFile =
+                                        VirtualFileManager.getInstance().findFileByNioPath(new File(path).toPath());
                             }
                             if (virtualFile != null) {
                                 result.add(virtualFile);

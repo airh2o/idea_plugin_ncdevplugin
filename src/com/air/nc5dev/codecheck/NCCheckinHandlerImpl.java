@@ -24,6 +24,4 @@ public class NCCheckinHandlerImpl extends CheckinHandler {
     }
 
 
-
-
 }

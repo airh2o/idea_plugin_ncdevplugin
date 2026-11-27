@@ -19,7 +19,7 @@ public enum NcVersionEnum {
     ;
 
 
-    public static boolean isNCCOrBIP(NcVersionEnum v){
+    public static boolean isNCCOrBIP(NcVersionEnum v) {
         return NCC == v || BIP == v;
     }
 }

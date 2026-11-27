@@ -14,7 +14,7 @@ public class MstscOpenLastAction extends AbstractIdeaAction {
 
         if (!rdp.isFile()) {
             LogUtil.infoAndHide("未打开过MSTSC管理里的连接!因为不存在:" + rdp.getPath());
-            return ;
+            return;
         }
 
         try {

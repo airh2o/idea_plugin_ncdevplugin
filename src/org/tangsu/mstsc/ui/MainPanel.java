@@ -88,7 +88,8 @@ public class MainPanel extends JBPanel {
     public MainPanel(MstscEntitServiceImpl mstscEntitService) {
         this.mstscEntitService = mstscEntitService;
         // 将连接列表、配置表单和按钮按区域布局，让 RDP 页面可随窗口伸缩。
-        // Lay out the connection list, settings, and actions in separate regions so the RDP page resizes with the window.
+        // Lay out the connection list, settings, and actions in separate regions so the RDP page resizes with the
+        // window.
         DialogForm.install(this);
 
 
@@ -107,7 +108,6 @@ public class MainPanel extends JBPanel {
 
         DialogForm.addInput(this, panel_btn, 0, 2, 0);
         DialogForm.install(panel_btn);
-
 
 
         btnNewButton_add = new JButton("新增");
@@ -160,9 +160,6 @@ public class MainPanel extends JBPanel {
     private void configPanel() {
 
 
-
-
-
         JPanel panel = new JPanel();
         pane_config = new JScrollPane(panel);
         pane_config.setAutoscrolls(true);
@@ -171,8 +168,6 @@ public class MainPanel extends JBPanel {
         DialogForm.addContent(this, pane_config, 1);
 
         DialogForm.install(panel);
-
-
 
 
         JLabel lblNewLabel_1 = new JLabel("编码:");
@@ -232,7 +227,6 @@ public class MainPanel extends JBPanel {
         DialogForm.addInput(panel, textField_user, 1, 4, 0);
 
 
-
         JLabel lblNewLabel_1_1_2 = new JLabel("密码:");
 
         DialogForm.addControl(panel, lblNewLabel_1_1_2, 0, 5, 1);
@@ -264,7 +258,6 @@ public class MainPanel extends JBPanel {
         textField_memo.setColumns(10);
 
         DialogForm.addInput(panel, textField_memo, 1, 7, 0);
-
 
 
         JLabel lblNewLabel_1_1_1_1_2 = new JLabel("分辨率:");
@@ -313,7 +306,6 @@ public class MainPanel extends JBPanel {
         checkBox_wapper = new JCheckBox("是否真实桌面");
 
         DialogForm.addControl(panel, checkBox_wapper, 1, 11, 0);
-
 
 
         JLabel lblNewLabel_1_1_4 = new JLabel("行ID:");

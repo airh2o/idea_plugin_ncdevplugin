@@ -17,11 +17,14 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** 根据 NCC Webpack 配置推算入口产物。 Predict entry artifacts using the NCC Webpack configuration. */
+/**
+ * 根据 NCC Webpack 配置推算入口产物。 Predict entry artifacts using the NCC Webpack configuration.
+ */
 public final class HotwebsBuildPreview {
     private static final String HASH = "[contenthash:8]";
 
-    private HotwebsBuildPreview() {}
+    private HotwebsBuildPreview() {
+    }
 
     public static Map<String, Path> outputs(Path root, String command, Runnable checkCanceled) throws IOException {
         Path configFile = root.resolve("config.json");
@@ -42,7 +45,8 @@ public final class HotwebsBuildPreview {
         }
         Map<String, Path> result = new LinkedHashMap<>();
         collect(root, source, entries, htmlExclusions, command, false, result, checkCanceled);
-        collect(root, source, strings(config.get("extendBuildEntryPath")), htmlExclusions, command, true, result, checkCanceled);
+        collect(root, source, strings(config.get("extendBuildEntryPath")), htmlExclusions, command, true, result,
+                checkCanceled);
         return result;
     }
 
@@ -88,9 +92,11 @@ public final class HotwebsBuildPreview {
     private static void addEntry(Path root, Path entry, String relative, String chunk, boolean extension,
                                  List<String> htmlExclusions, Map<String, Path> result) throws IOException {
         Path config = entry.getParent().resolve("config.json");
-        JSONObject page = !extension && Files.isRegularFile(config) ? JSON.parseObject(Files.readString(config)) : new JSONObject();
+        JSONObject page = !extension && Files.isRegularFile(config) ? JSON.parseObject(Files.readString(config)) :
+                new JSONObject();
         String lower = ("/" + chunk + "/").toLowerCase(Locale.ROOT);
-        boolean reference = List.of("/refer/", "/ref/", "/refers/", "/mobile_refer/").stream().anyMatch(lower::contains);
+        boolean reference =
+                List.of("/refer/", "/ref/", "/refers/", "/mobile_refer/").stream().anyMatch(lower::contains);
         Boolean configuredHash = page.getBoolean("hash");
         boolean hashed = !extension && !page.getBooleanValue("isLowCode")
                 && (configuredHash == null ? !reference : configuredHash);
@@ -100,7 +106,8 @@ public final class HotwebsBuildPreview {
         String output = page.getString("output");
         Path alias = output == null || output.isBlank() ? null : resolveInside(root, output);
         if (alias != null) result.putIfAbsent(unix(root.relativize(alias).toString()) + js, entry);
-        if (htmlExclusions.stream().noneMatch(("./" + relative)::contains)) result.putIfAbsent(chunk + "/index.html", entry);
+        if (htmlExclusions.stream().noneMatch(("./" + relative)::contains))
+            result.putIfAbsent(chunk + "/index.html", entry);
     }
 
     private static final java.util.regex.Pattern HASHED_ENTRY = java.util.regex.Pattern.compile(
@@ -113,7 +120,8 @@ public final class HotwebsBuildPreview {
     private static List<String> buildPathOverrides(String command) {
         List<String> result = new ArrayList<>();
         if (command == null) return result;
-        var matcher = java.util.regex.Pattern.compile("--env\\.buildPath=(?:\"([^\"]+)\"|'([^']+)'|([^\\s]+))").matcher(command);
+        var matcher =
+                java.util.regex.Pattern.compile("--env\\.buildPath=(?:\"([^\"]+)\"|'([^']+)'|([^\\s]+))").matcher(command);
         while (matcher.find()) {
             for (int group = 1; group <= 3; group++) if (matcher.group(group) != null) result.add(matcher.group(group));
         }

@@ -56,11 +56,13 @@ public class CheckStyleModuleConfigPanel extends JPanel {
                 GridBagConstraints.NORTHWEST, GridBagConstraints.HORIZONTAL, JBUI.insets(16, 8), 0, 0));
 
         useProjectConfigurationRadio.setText(CheckStyleBundle.message("config.module.project-configuration.text"));
-        useProjectConfigurationRadio.setToolTipText(CheckStyleBundle.message("config.module.project-configuration.tooltip"));
+        useProjectConfigurationRadio.setToolTipText(CheckStyleBundle.message("config.module.project-configuration" +
+                ".tooltip"));
         useProjectConfigurationRadio.addActionListener(new RadioListener());
 
         useModuleConfigurationRadio.setText(CheckStyleBundle.message("config.module.module-configuration.text"));
-        useModuleConfigurationRadio.setToolTipText(CheckStyleBundle.message("config.module.module-configuration.tooltip"));
+        useModuleConfigurationRadio.setToolTipText(CheckStyleBundle.message("config.module.module-configuration" +
+                ".tooltip"));
         useModuleConfigurationRadio.addActionListener(new RadioListener());
 
         excludeRadio.setText(CheckStyleBundle.message("config.module.exclude.text"));

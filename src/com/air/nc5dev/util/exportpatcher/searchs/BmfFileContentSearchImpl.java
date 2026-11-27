@@ -46,12 +46,12 @@ public class BmfFileContentSearchImpl extends AbstractContentSearchImpl {
                 continue;
             }
 
-         //   compilerModuleExtension = CompilerModuleExtension.getInstance(module.getModule());
+            //   compilerModuleExtension = CompilerModuleExtension.getInstance(module.getModule());
 
             //读取自定义配置文件
             configVO = contentVO.module2ExportConfigVoMap.get(module.getModule());
             if (configVO.isIgnoreModule()) {
-                return ; //忽略模块!
+                return; //忽略模块!
             }
 
             File bmfDir = new File(new File(module.getModule().getModuleFilePath()).getParentFile(), "METADATA");

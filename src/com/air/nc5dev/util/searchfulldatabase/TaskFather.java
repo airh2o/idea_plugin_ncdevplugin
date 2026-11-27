@@ -17,6 +17,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -105,15 +106,26 @@ public class TaskFather {
                 }
                 threadsTabs.add(threadTabs);
             }
+            // 待处理任务计数：每个线程任务结束减一，归零即整批搜索结束。
+            // Track pending tasks so completion is decided by workers, not by the submit loop.
+            pendingTasks.set(threadsTabs.size());
             threadsTabs.stream().forEach(threadTableNameList -> {
                 if (config.indicator.isCanceled()) {
+                    pendingTasks.decrementAndGet();
                     return;
                 }
                 TableDao dao = new TableDao(this, threadTableNameList);
                 dao.setFast(config.isFastQuery());
                 threadPool.execute(() -> {
-                    dao.queryTableAllColumn(input);
-                    checkState();
+                    try {
+                        dao.queryTableAllColumn(input);
+                    } finally {
+                        // 任务结束减一；不要在提交循环 finally 里 stopAll()，否则
+                        // isStop 会先于 TableDao 的循环判断置真，导致任务刚启动就 break。
+                        // Decrement on completion; never stopAll() in the submit loop's finally,
+                        // which would set isStop before workers even start and make them break out.
+                        taskFinished();
+                    }
                 });
             });
             threadPool.shutdown();
@@ -122,11 +134,43 @@ public class TaskFather {
             finalshError("发生错误终止搜索: " + ExceptionUtil.stacktraceToString(e, 25));
             e.printStackTrace();
         } finally {
+            // 只关闭本地读取表清单的资源；搜索完成由 taskFinished()/checkState() 负责，
+            // 不能在此 stopAll()，否则 isStop 提前置真使异步任务被 TableDao 跳过。
+            // Only close the local statement resources here; completion is handled by workers.
             IoUtil.close(rs);
             IoUtil.close(st);
-
-            stopAll();
         }
+    }
+
+    /**
+     * 单个工作线程结束：递减待处理计数，全部完成后统一收尾。
+     * A worker finished: decrement pending count and finalize once all are done.
+     */
+    private void taskFinished() {
+        int left = pendingTasks.decrementAndGet();
+        setMsg("当前正在搜索中线程数: " + (threadPool == null ? 0 : threadPool.getActiveCount()));
+        if (left <= 0) {
+            finishSearch("所有线程已完成, 搜索完成!");
+        }
+    }
+
+    /**
+     * 统一收尾：恢复按钮/进度条、清空任务引用、刷新结果表。只执行一次。
+     * Single finalization: restore UI, clear task reference and refresh results, executed once.
+     */
+    private void finishSearch(String msg) {
+        if (!finished.compareAndSet(false, true)) {
+            return;
+        }
+        finalsh(msg);
+        JProgressBar bar = config.getDialog().getThreadProgressBar();
+        bar.setValue(bar.getMaximum());
+        config.getDialog().getButton_Search().setEnabled(true);
+        config.getDialog().getButton_Search().setText("开始搜索");
+        config.getDialog().getTaskFatherAtomicReference().set(null);
+        // 结束时强制刷新一次，确保节流期间的最后几条结果也落到表格。
+        // Force one final refresh so the last throttled results reach the table.
+        flushTable();
     }
 
     /**
@@ -176,9 +220,9 @@ public class TaskFather {
             dao.setFast(config.isFastQuery());
             dao.setConfig(config);
             dao.queryTableAllColumn(input);
-            setMsg("搜索结束");
-            stopAll();
-            checkState();
+            // 同步模式直接统一收尾，不再依赖 stopAll()+checkState() 的组合。
+            // Sync mode finalizes directly instead of relying on stopAll()+checkState().
+            finishSearch("搜索结束");
         } catch (Throwable e) {
             finalshError("发生错误终止搜索: " + ExceptionUtil.stacktraceToString(e, 25));
             e.printStackTrace();
@@ -195,23 +239,16 @@ public class TaskFather {
         stopAll();
     }
 
+    /**
+     * 由 UI 的看门线程周期调用，仅负责检测用户取消。真正的完成收尾由 taskFinished()/finishSearch() 处理。
+     * Called periodically by the UI watchdog; only detects user cancellation.
+     * Actual completion is finalized by taskFinished()/finishSearch().
+     */
     public void checkState() {
-        if (threadPool != null && threadPool.getActiveCount() > 0) {
-            setMsg("当前正在搜索中线程数: " + threadPool.getActiveCount());
-            return;
+        if (config.indicator.isCanceled() && !isStop) {
+            setMsg("正在停止搜索...");
+            stopAll();
         }
-
-        if (!isStop) {
-            return;
-        }
-
-        finalsh("所有线程已完成, 搜索完成!");
-        config.getDialog().getThreadProgressBar().setValue(config.getDialog().getThreadProgressBar().getMaximum());
-        //  config.getDialog().getThreadProgressBar().setString("完成");
-        config.getDialog().getButton_Search().setEnabled(true);
-        config.getDialog().getButton_Search().setText("开始搜索");
-        config.getDialog().getTaskFatherAtomicReference().set(null);
-        updateTable();
     }
 
     /**
@@ -241,8 +278,12 @@ public class TaskFather {
      */
     public void stopAll() {
         isStop = true;
-        config.getDialog().getButton_Search().setText("开始搜素");
-        config.getDialog().getButton_Search().setEnabled(false);
+        if (threadPool != null && !threadPool.isShutdown()) {
+            threadPool.shutdownNow();
+        }
+        // 用户主动停止也要恢复 UI 并清空任务引用，否则按钮卡在“停止搜索”、无法再次开始。
+        // User stop must also restore UI and clear the task reference, otherwise the button stays stuck.
+        finishSearch("搜索已停止");
     }
 
     public boolean isStop() {
@@ -256,17 +297,13 @@ public class TaskFather {
      */
     public synchronized void addSearchResult(SearchResultVO re) {
         results.add(re);
-        int total = this.total.incrementAndGet();
-        JProgressBar threadProgressBar = config.getDialog().getThreadProgressBar();
-        String msg = String.format("进度: %s / %s,  表:%s 列:%s"
-                , total
-                , threadProgressBar.getMaximum()
-                , re.getTable()
-                , re.getField()
-        );
-        threadProgressBar.setValue(total);
+        int hit = this.total.incrementAndGet();
+        String msg = String.format("已命中 %s 条, 表:%s 列:%s", hit, re.getTable(), re.getField());
         setMsg(msg);
-        updateTable();
+        config.getDialog().updateStatus("命中 " + hit + " 条");
+        // 不再每条都全量重建结果表（N 条命中 = O(N²) 重建）。改为节流批量刷新。
+        // Avoid rebuilding the whole result table on every hit (O(N^2)); throttle instead.
+        flushThrottled();
     }
 
     /**
@@ -274,6 +311,41 @@ public class TaskFather {
      */
     public void updateTable() {
         config.getDialog().setSelectTableDatas(getResults());
+    }
+
+    /**
+     * 节流刷新：最多每 REFRESH_INTERVAL_MS 刷一次表，避免命中很多时反复全量重建表格。
+     * 结局时由 flushTable() 强制补刷一次，保证最后的结果也显示。
+     * Throttled table refresh: rebuild at most once per interval; finalization forces a last refresh.
+     */
+    private static final int REFRESH_INTERVAL_MS = 250;
+    private volatile long lastFlushTime = 0;
+    private final AtomicBoolean flushScheduled = new AtomicBoolean(false);
+
+    void flushThrottled() {
+        long now = System.currentTimeMillis();
+        if (now - lastFlushTime >= REFRESH_INTERVAL_MS) {
+            lastFlushTime = now;
+            updateTable();
+        } else if (flushScheduled.compareAndSet(false, true)) {
+            // 用 Swing Timer 延时补刷，不在 EDT 里 sleep（会卡界面）。
+            // Schedule the trailing refresh with a Swing Timer; never sleep on the EDT.
+            javax.swing.Timer timer = new javax.swing.Timer(REFRESH_INTERVAL_MS, e -> {
+                flushScheduled.set(false);
+                lastFlushTime = System.currentTimeMillis();
+                updateTable();
+            });
+            timer.setRepeats(false);
+            timer.start();
+        }
+    }
+
+    /**
+     * 强制立即刷新结果表（搜索收尾时调用）。
+     */
+    void flushTable() {
+        lastFlushTime = System.currentTimeMillis();
+        updateTable();
     }
 
     public void setMsg(String msg) {
@@ -294,4 +366,12 @@ public class TaskFather {
     private List<SearchResultVO> results;
     private volatile boolean isStop = false;
     AtomicInteger total = new AtomicInteger(0);
+    /**
+     * 待完成的工作线程数；归零表示整批搜索结束。
+     */
+    private final AtomicInteger pendingTasks = new AtomicInteger(0);
+    /**
+     * 保证 finishSearch 只执行一次。
+     */
+    private final AtomicBoolean finished = new AtomicBoolean(false);
 }

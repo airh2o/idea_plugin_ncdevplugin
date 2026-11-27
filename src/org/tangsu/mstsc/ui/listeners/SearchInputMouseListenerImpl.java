@@ -26,7 +26,7 @@ public class SearchInputMouseListenerImpl implements MouseListener {
 
         if (StrUtil.isBlank(s)) {
             mainPanel.loadDatas(mainPanel.getEs());
-        }else{
+        } else {
             mainPanel.loadDatas(mainPanel.getEs().stream()
                     .filter(
                             e -> StrUtil.contains(JSON.toJSONString(e), s)

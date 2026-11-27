@@ -127,7 +127,8 @@ public class CheckStyleInspection extends LocalInspectionTool {
                     .filter(not(ConfigurationLocation::isBlocked))
                     .map(configurationLocation -> checkerFactory(psiFile.getProject())
                             .checker(module, configurationLocation)
-                            .map(checker -> checker.scan(scannableFiles, configurationManager(psiFile.getProject()).getCurrent().isSuppressErrors()))
+                            .map(checker -> checker.scan(scannableFiles,
+                                    configurationManager(psiFile.getProject()).getCurrent().isSuppressErrors()))
                             .map(results -> results.get(psiFile))
                             .map(this::dropIgnoredProblems)
                             .orElse(NO_PROBLEMS_FOUND)

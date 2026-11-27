@@ -11,7 +11,7 @@ import java.io.Serializable;
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
-public class WindowSizeVO implements Serializable,Cloneable {
+public class WindowSizeVO implements Serializable, Cloneable {
     int width;
     int hight;
 

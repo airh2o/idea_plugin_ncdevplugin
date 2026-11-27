@@ -14,7 +14,8 @@ public class CollapseAll extends BaseAction {
 
     @Override
     public void actionPerformed(final @NotNull AnActionEvent event) {
-        project(event).ifPresent(project -> actOnToolWindowPanel(toolWindow(project), CheckStyleToolWindowPanel::collapseTree));
+        project(event).ifPresent(project -> actOnToolWindowPanel(toolWindow(project),
+                CheckStyleToolWindowPanel::collapseTree));
     }
 
 }

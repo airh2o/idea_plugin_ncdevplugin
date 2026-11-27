@@ -304,7 +304,8 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
             anyTerm = value.startsWith("^");
             if (anyTerm) value = value.substring(1).strip();
             var filter = SOURCE.matcher(value);
-            source = filter.find() ? ("nchome".equalsIgnoreCase(filter.group(1)) ? NCCActionInfoVO.FROM_HOME : NCCActionInfoVO.FROM_SRC) : null;
+            source = filter.find() ? ("nchome".equalsIgnoreCase(filter.group(1)) ? NCCActionInfoVO.FROM_HOME :
+                    NCCActionInfoVO.FROM_SRC) : null;
             String keywords = filter.replaceAll("").strip();
             query = new NcSearchQuery(keywords);
             String route = route(keywords);
@@ -482,7 +483,8 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
         }
 
         @Override
-        public @NlsContexts.ProgressText String getText() {
+        public @NlsContexts.ProgressText
+        String getText() {
             return "";
         }
 
@@ -492,7 +494,8 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
         }
 
         @Override
-        public @NlsContexts.ProgressDetails String getText2() {
+        public @NlsContexts.ProgressDetails
+        String getText2() {
             return null;
         }
 

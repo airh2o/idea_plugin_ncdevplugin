@@ -69,7 +69,7 @@ public class CheckerFactoryCache implements Disposable {
         try {
             List<CachedChecker> checkersToDestroy = new ArrayList<>();
 
-            for (Iterator<Map.Entry<CheckerFactoryCacheKey, CachedChecker>> i = cache.entrySet().iterator(); i.hasNext();) {
+            for (Iterator<Map.Entry<CheckerFactoryCacheKey, CachedChecker>> i = cache.entrySet().iterator(); i.hasNext(); ) {
                 Map.Entry<CheckerFactoryCacheKey, CachedChecker> cacheEntry = i.next();
                 if (cacheEntry.getValue() == null || !cacheEntry.getValue().isValid()) {
                     checkersToDestroy.add(cacheEntry.getValue());

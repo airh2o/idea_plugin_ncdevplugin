@@ -20,11 +20,14 @@ import java.awt.event.ComponentEvent;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 根据表头和有限的样本行计算列宽。 Size columns from their headers and a bounded set of sample rows. */
+/**
+ * 根据表头和有限的样本行计算列宽。 Size columns from their headers and a bounded set of sample rows.
+ */
 public final class TableColumnWidths {
     private static final int SAMPLE_ROWS = 56;
 
-    private TableColumnWidths() {}
+    private TableColumnWidths() {
+    }
 
     public static void install(JTable table) {
         if (table.getClientProperty(TableColumnWidths.class) == null) {
@@ -39,7 +42,10 @@ public final class TableColumnWidths {
         private boolean pending;
         private JViewport viewport;
         private final ComponentAdapter viewportListener = new ComponentAdapter() {
-            @Override public void componentResized(ComponentEvent event) { updateResizeMode(); }
+            @Override
+            public void componentResized(ComponentEvent event) {
+                updateResizeMode();
+            }
         };
 
         Sizing(JTable table) {
@@ -47,7 +53,8 @@ public final class TableColumnWidths {
             table.getModel().addTableModelListener(dataChanged);
             table.getColumnModel().addColumnModelListener(this);
             table.addPropertyChangeListener("model", event -> {
-                if (event.getOldValue() instanceof TableModel) ((TableModel) event.getOldValue()).removeTableModelListener(dataChanged);
+                if (event.getOldValue() instanceof TableModel)
+                    ((TableModel) event.getOldValue()).removeTableModelListener(dataChanged);
                 table.getModel().addTableModelListener(dataChanged);
                 schedule();
             });
@@ -73,7 +80,10 @@ public final class TableColumnWidths {
                 schedule();
             });
             table.addComponentListener(new ComponentAdapter() {
-                @Override public void componentResized(ComponentEvent event) { updateResizeMode(); }
+                @Override
+                public void componentResized(ComponentEvent event) {
+                    updateResizeMode();
+                }
             });
             schedule();
         }
@@ -137,14 +147,30 @@ public final class TableColumnWidths {
             if (table.getAutoResizeMode() != mode) table.setAutoResizeMode(mode);
         }
 
-        private static String key(TableColumn column) { return column.getModelIndex() + "/" + column.getIdentifier(); }
+        private static String key(TableColumn column) {
+            return column.getModelIndex() + "/" + column.getIdentifier();
+        }
 
-        @Override public void columnAdded(TableColumnModelEvent event) { schedule(); }
-        @Override public void columnRemoved(TableColumnModelEvent event) { schedule(); }
-        @Override public void columnMoved(TableColumnModelEvent event) {}
-        @Override public void columnSelectionChanged(ListSelectionEvent event) {}
+        @Override
+        public void columnAdded(TableColumnModelEvent event) {
+            schedule();
+        }
 
-        @Override public void columnMarginChanged(ChangeEvent event) {
+        @Override
+        public void columnRemoved(TableColumnModelEvent event) {
+            schedule();
+        }
+
+        @Override
+        public void columnMoved(TableColumnModelEvent event) {
+        }
+
+        @Override
+        public void columnSelectionChanged(ListSelectionEvent event) {
+        }
+
+        @Override
+        public void columnMarginChanged(ChangeEvent event) {
             if (table.getTableHeader() == null) return;
             TableColumn resized = table.getTableHeader().getResizingColumn();
             // 保留用户拖动后的宽度，刷新结果时不会覆盖。 Keep widths dragged by the user across model refreshes.

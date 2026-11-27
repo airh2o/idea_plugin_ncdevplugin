@@ -52,7 +52,8 @@ public class BatchAddFieldDialog extends DialogWrapper {
     ProperteListTable tablePropertis;
     int rowIndex;
 
-    public BatchAddFieldDialog(Project project, ProperteListTable tablePropertis, AddDefField2BmfDialog mainPane, int rowIndex) {
+    public BatchAddFieldDialog(Project project, ProperteListTable tablePropertis, AddDefField2BmfDialog mainPane,
+                               int rowIndex) {
         super(project);
         this.tablePropertis = tablePropertis;
         this.mainPanel = mainPane;
@@ -187,24 +188,39 @@ public class BatchAddFieldDialog extends DialogWrapper {
                     + "times,时间，UFDateTime\n"
                     + "\n \n \n \n 字段格式列表(可以用 BS000010000100001051 也可以 UFID 也可以 char 大小写不敏感 匹配不到默认String): \n \n "
                     + "字段格式列表: \n "
-                    + "BS000010000100001001(\"String\", \"String\", \"BS000010000100001001\", \"varchar\", \"varchar\"),\n" +
+                    + "BS000010000100001001(\"String\", \"String\", \"BS000010000100001001\", \"varchar\", " +
+                    "\"varchar\"),\n" +
                     "    BS000010000100001051(\"UFID\", \"UFID\", \"BS000010000100001051\", \"char\", \"char\"),\n" +
-                    "    BS000010000100001004(\"Integer\", \"Integer\", \"BS000010000100001004\", \"int\", \"int\"),\n" +
-                    "    BS000010000100001031(\"UFDouble\", \"UFDouble\", \"BS000010000100001031\", \"decimal\", \"decimal\"),\n" +
-                    "    BS000010000100001032(\"UFBoolean\", \"UFBoolean\", \"BS000010000100001032\", \"char\", \"char\"),\n" +
-                    "    BS000010000100001033(\"UFDate\", \"UFDate\", \"BS000010000100001033\", \"char\", \"char\"),\n" +
-                    "    BS000010000100001037(\"UFDate_begin\", \"UFDate_begin\", \"BS000010000100001037\", \"char\", \"char\"),\n" +
-                    "    BS000010000100001038(\"UFDate_end\", \"UFDate_end\", \"BS000010000100001038\", \"char\", \"char\"),\n" +
-                    "    BS000010000100001039(\"UFLiteralDate\", \"UFLiteralDate\", \"BS000010000100001039\", \"char\", \"char\"),\n" +
-                    "    BS000010000100001034(\"UFDateTime\", \"UFDateTime\", \"BS000010000100001034\", \"char\", \"char\"),\n" +
-                    "    BS000010000100001036(\"UFTime\", \"UFTime\", \"BS000010000100001036\", \"char\", \"char\"),\n" +
-                    "    BS000010000100001040(\"BigDecimal\", \"BigDecimal\", \"BS000010000100001040\", \"decimal\", \"decimal\"),\n" +
-                    "    BS000010000100001052(\"UFMoney\", \"UFMoney\", \"BS000010000100001052\", \"decimal\", \"decimal\"),\n" +
+                    "    BS000010000100001004(\"Integer\", \"Integer\", \"BS000010000100001004\", \"int\", \"int\")," +
+                    "\n" +
+                    "    BS000010000100001031(\"UFDouble\", \"UFDouble\", \"BS000010000100001031\", \"decimal\", " +
+                    "\"decimal\"),\n" +
+                    "    BS000010000100001032(\"UFBoolean\", \"UFBoolean\", \"BS000010000100001032\", \"char\", " +
+                    "\"char\"),\n" +
+                    "    BS000010000100001033(\"UFDate\", \"UFDate\", \"BS000010000100001033\", \"char\", \"char\")," +
+                    "\n" +
+                    "    BS000010000100001037(\"UFDate_begin\", \"UFDate_begin\", \"BS000010000100001037\", \"char\"," +
+                    " \"char\"),\n" +
+                    "    BS000010000100001038(\"UFDate_end\", \"UFDate_end\", \"BS000010000100001038\", \"char\", " +
+                    "\"char\"),\n" +
+                    "    BS000010000100001039(\"UFLiteralDate\", \"UFLiteralDate\", \"BS000010000100001039\", " +
+                    "\"char\", \"char\"),\n" +
+                    "    BS000010000100001034(\"UFDateTime\", \"UFDateTime\", \"BS000010000100001034\", \"char\", " +
+                    "\"char\"),\n" +
+                    "    BS000010000100001036(\"UFTime\", \"UFTime\", \"BS000010000100001036\", \"char\", \"char\")," +
+                    "\n" +
+                    "    BS000010000100001040(\"BigDecimal\", \"BigDecimal\", \"BS000010000100001040\", \"decimal\", " +
+                    "\"decimal\"),\n" +
+                    "    BS000010000100001052(\"UFMoney\", \"UFMoney\", \"BS000010000100001052\", \"decimal\", " +
+                    "\"decimal\"),\n" +
                     "    BS000010000100001055(\"图片\", \"IMAGE\", \"BS000010000100001055\", \"image\", \"image\"),\n" +
                     "    BS000010000100001053(\"BLOB\", \"BLOB\", \"BS000010000100001053\", \"image\", \"image\"),\n" +
-                    "    BS000010000100001059(\"自由项\", \"CUSTOM\", \"BS000010000100001059\", \"varchar\", \"varchar\"),\n" +
-                    "    BS000010000100001030(\"备注\", \"MEMO\", \"BS000010000100001030\", \"varchar\", \"varchar\"),\n" +
-                    "    BS000010000100001058(\"多语文本\", \"Multilangtext\", \"BS000010000100001058\", \"varchar\", \"varchar\"),\n" +
+                    "    BS000010000100001059(\"自由项\", \"CUSTOM\", \"BS000010000100001059\", \"varchar\", " +
+                    "\"varchar\"),\n" +
+                    "    BS000010000100001030(\"备注\", \"MEMO\", \"BS000010000100001030\", \"varchar\", \"varchar\")," +
+                    "\n" +
+                    "    BS000010000100001058(\"多语文本\", \"Multilangtext\", \"BS000010000100001058\", \"varchar\", " +
+                    "\"varchar\"),\n" +
                     "    BS000010000100001056(\"自定义项\", \"CUSTOM\", \"BS000010000100001056\", \"varchar\", \"varchar\")"
             );
         } catch (Throwable e) {

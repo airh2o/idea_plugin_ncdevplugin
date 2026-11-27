@@ -70,7 +70,7 @@ public class ProjectNCMeatInfFileEditedListener implements ApplicationComponent,
 
     private boolean isMetaInfoDir(VFileEvent event) {
         File file = new File(event.getPath());
-        if(null == file || !file.exists()){
+        if (null == file || !file.exists()) {
             return false;
         }
 

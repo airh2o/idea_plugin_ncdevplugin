@@ -17,8 +17,8 @@ public class MstscEntitServiceImpl {
             dao.findAll(BaseDao.buildSelectSql(new MstscEntity()) + " and 1=2 ", MstscEntity.class);
         } catch (Throwable throwables) {
             //初始化表！
-           dao.update(dao.buildCreateTableSql(new MstscEntity()));
-           dao.submitNoClose();
+            dao.update(dao.buildCreateTableSql(new MstscEntity()));
+            dao.submitNoClose();
         }
     }
 

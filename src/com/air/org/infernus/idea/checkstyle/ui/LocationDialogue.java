@@ -141,7 +141,7 @@ public class LocationDialogue extends JDialog {
     }
 
     private void addEscapeListener() {
-        getRootPane().registerKeyboardAction((event) ->  setVisible(false),
+        getRootPane().registerKeyboardAction((event) -> setVisible(false),
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
                 JComponent.WHEN_IN_FOCUSED_WINDOW);
     }

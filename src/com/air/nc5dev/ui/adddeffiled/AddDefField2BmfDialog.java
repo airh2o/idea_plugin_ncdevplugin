@@ -7,10 +7,12 @@ import com.air.nc5dev.util.meta.BmfReferenceLookup;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.air.nc5dev.util.meta.consts.DataTypeStyleConverter;
+
 import javax.swing.DefaultCellEditor;
 import javax.swing.JComboBox;
 import java.util.Arrays;
 import java.util.Locale;
+
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileChooser.FileChooser;
@@ -19,6 +21,7 @@ import com.intellij.openapi.editor.Document;
 import com.intellij.ui.components.JBTextField;
 import com.intellij.ui.JBSplitter;
 import com.intellij.util.ui.JBUI;
+
 import javax.swing.JButton;
 import javax.swing.BoxLayout;
 import java.util.HashSet;
@@ -36,6 +39,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.regex.Pattern;
+
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.io.FileUtil;
 import com.air.nc5dev.ui.exportbmf.ExportbmfDialog;
@@ -153,7 +157,8 @@ public class AddDefField2BmfDialog extends DialogWrapper {
     private Set<String> referenceIds = new HashSet<>();
     private int referenceLookupGeneration;
     private final Map<String, String> changedEntityKeys = new HashMap<>();
-    private Runnable modificationListener = () -> {};
+    private Runnable modificationListener = () -> {
+    };
     private boolean loadingRows;
     private final JLabel entityDetails = new JLabel();
 
@@ -226,11 +231,24 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             filter.getDocument().addDocumentListener(new DocumentListener() {
                 private void apply() {
                     String text = filter.getText().trim();
-                    sorter.setRowFilter(text.isEmpty() ? null : RowFilter.regexFilter("(?i)" + Pattern.quote(text), 1, 2, 5, 7));
+                    sorter.setRowFilter(text.isEmpty() ? null : RowFilter.regexFilter("(?i)" + Pattern.quote(text), 1
+                            , 2, 5, 7));
                 }
-                @Override public void insertUpdate(DocumentEvent event) { apply(); }
-                @Override public void removeUpdate(DocumentEvent event) { apply(); }
-                @Override public void changedUpdate(DocumentEvent event) { apply(); }
+
+                @Override
+                public void insertUpdate(DocumentEvent event) {
+                    apply();
+                }
+
+                @Override
+                public void removeUpdate(DocumentEvent event) {
+                    apply();
+                }
+
+                @Override
+                public void changedUpdate(DocumentEvent event) {
+                    apply();
+                }
             });
 
             JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEADING, JBUI.scale(6), 0));
@@ -301,7 +319,8 @@ public class AddDefField2BmfDialog extends DialogWrapper {
                 boolean aggregation = "AggregationRelation".equalsIgnoreCase(relation.getName());
                 DialogForm.addControl(graph, entityNode(source, labels.get(source), references.get(source)), 0, row, 1);
                 DialogForm.addControl(graph, new JLabel(aggregation ? "聚合  →" : "接口  →"), 1, row, 1);
-                DialogForm.addControl(graph, entityNode(target, labels.get(target), references.get(target)), 2, row++, 0);
+                DialogForm.addControl(graph, entityNode(target, labels.get(target), references.get(target)), 2, row++
+                        , 0);
             }
         }
         if (row == 0) {
@@ -512,7 +531,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
         }
         try {
             List<ClassComboxDTO> entities = MetaBFMReadFromBmfFileUtil.readEntityList(
-                    FileUtil.readUtf8String(file.toNioPath().toFile())).getClassDTOS().stream()
+                            FileUtil.readUtf8String(file.toNioPath().toFile())).getClassDTOS().stream()
                     .filter(entity -> ClassDTO.CLASSTYPE_ENTITY.equals(entity.getClassType()))
                     .map(ClassComboxDTO::ofClassDTO).collect(Collectors.toList());
             if (entities.isEmpty()) {
@@ -570,8 +589,12 @@ public class AddDefField2BmfDialog extends DialogWrapper {
         PropertyDTO field = result.get(row);
         String value = Objects.toString(tableModelPropertis.getValueAt(row, event.getColumn()), "");
         switch (event.getColumn()) {
-            case 1: field.setName(value); break;
-            case 2: field.setDisplayName(value); break;
+            case 1:
+                field.setName(value);
+                break;
+            case 2:
+                field.setDisplayName(value);
+                break;
             case 3:
                 field.setDataTypeStyle((Integer) new DataTypeStyleConverter().getConvertResult(value));
                 field.setDataTypeStyleName(value);
@@ -597,9 +620,15 @@ public class AddDefField2BmfDialog extends DialogWrapper {
                     loadingRows = false;
                 }
                 break;
-            case 5: field.setFieldName(value); break;
-            case 6: field.setFieldType(value); break;
-            case 7: field.setRefModelName(value); break;
+            case 5:
+                field.setFieldName(value);
+                break;
+            case 6:
+                field.setFieldType(value);
+                break;
+            case 7:
+                field.setRefModelName(value);
+                break;
             case 8:
                 try {
                     Integer length = value.trim().isEmpty() ? null : Integer.valueOf(value.trim());
@@ -618,9 +647,14 @@ public class AddDefField2BmfDialog extends DialogWrapper {
                     return;
                 }
                 break;
-            case 9: field.setDefaultValue(value); break;
-            case 10: field.setDescription(value); break;
-            default: return;
+            case 9:
+                field.setDefaultValue(value);
+                break;
+            case 10:
+                field.setDescription(value);
+                break;
+            default:
+                return;
         }
         if (field.getState() == VOStatus.UNCHANGED) {
             field.setState(VOStatus.UPDATED);
@@ -787,12 +821,14 @@ public class AddDefField2BmfDialog extends DialogWrapper {
         String xml = doc.asXML();
         // 快速编辑同样确认本地保存，确认期间若文件变更则中止写入。
         // Confirm local quick-edit saves too, and reject any file changes made while the prompt was open.
-        if (BmfSaveValidationDialog.confirm(project, bmf, xml, legacyTypes, List.of()) == BmfSaveValidationDialog.Decision.CANCEL) return;
+        if (BmfSaveValidationDialog.confirm(project, bmf, xml, legacyTypes, List.of()) == BmfSaveValidationDialog.Decision.CANCEL)
+            return;
         IOException[] failure = new IOException[1];
         WriteCommandAction.runWriteCommandAction(project, () -> {
             try {
                 Document current = FileDocumentManager.getInstance().getCachedDocument(bmf);
-                if (!bmf.isValid() || !bmf.isWritable() || !Objects.equals(loadedXml, FileUtil.readUtf8String(bmf.toNioPath().toFile()))
+                if (!bmf.isValid() || !bmf.isWritable() || !Objects.equals(loadedXml,
+                        FileUtil.readUtf8String(bmf.toNioPath().toFile()))
                         || (current != null && FileDocumentManager.getInstance().isDocumentUnsaved(current))) {
                     throw new IOException("源文件已修改或不可写，请重新打开元数据编辑器");
                 }
@@ -1108,7 +1144,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
                     p.setDataTypeStyle(300);
                     p.setFieldName(prefix + (start + i));
                     p.setName(prefix + (start + i));
-                    p.setDisplayName(prefixName+ (start + i));
+                    p.setDisplayName(prefixName + (start + i));
                     p.setTypeName(type.getTypeName());
                     p.setFieldType(type.getFieldType());
                     p.setDataType(type.getDataType());

@@ -570,7 +570,8 @@ public class ExportbmfDialog extends DialogWrapper {
     }
 
     // 查询和导出共享当前连接，避免选中临时库后又从默认库读取组件。
-    // Share the active connection between query and export so selecting a temporary database also applies to component export.
+    // Share the active connection between query and export so selecting a temporary database also applies to
+    // component export.
     private NCDataSourceVO selectedDataSource() {
         return TemporaryDatabaseDialog.selected(comboBoxDb,
                 index -> NCPropXmlUtil.getDataSource(getProject(), index));

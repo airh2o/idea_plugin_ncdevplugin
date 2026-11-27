@@ -117,7 +117,8 @@ public class ObjUtil {
      * @param to
      * @param skips 跳过的,大小写不敏感
      */
-    public static void fillBySourceVONotNullAndEmpty(CircularlyAccessibleValueObject from, CircularlyAccessibleValueObject to
+    public static void fillBySourceVONotNullAndEmpty(CircularlyAccessibleValueObject from,
+                                                     CircularlyAccessibleValueObject to
             , String... skips) {
         fillBySourceVO(from
                 , to
@@ -223,7 +224,8 @@ public class ObjUtil {
                         continue;
                     }
 
-                    CircularlyAccessibleValueObject[] nbs = (CircularlyAccessibleValueObject[]) Array.newInstance(bs[0].getClass(), bs.length);
+                    CircularlyAccessibleValueObject[] nbs =
+                            (CircularlyAccessibleValueObject[]) Array.newInstance(bs[0].getClass(), bs.length);
                     for (int x = 0; x < bs.length; x++) {
                         nbs[x] = bs[x];
                     }
@@ -240,7 +242,8 @@ public class ObjUtil {
                     continue;
                 }
 
-                CircularlyAccessibleValueObject[] nbs = (CircularlyAccessibleValueObject[]) Array.newInstance(bs[0].getClass(), bs.length);
+                CircularlyAccessibleValueObject[] nbs =
+                        (CircularlyAccessibleValueObject[]) Array.newInstance(bs[0].getClass(), bs.length);
                 for (int x = 0; x < bs.length; x++) {
                     nbs[i] = bs[i];
                 }
@@ -568,7 +571,8 @@ public class ObjUtil {
                             agg = aggClass.newInstance();
                             aggs.add(agg);
                         }
-                        agg.setChildrenVO(bs.toArray((CircularlyAccessibleValueObject[]) Array.newInstance(bvoClass, 0)));
+                        agg.setChildrenVO(bs.toArray((CircularlyAccessibleValueObject[]) Array.newInstance(bvoClass,
+                                0)));
                     }
                 }
             } catch (Throwable e) {
@@ -1134,7 +1138,8 @@ public class ObjUtil {
                 }/* else if (type.equals(UFLiteralDate.class)) {
                     v = new UFLiteralDate(value);
                 }*/ else if (type.equals(UFBoolean.class)) {
-                    v = "Y".equalsIgnoreCase(value) || "true".equalsIgnoreCase(value) ? UFBoolean.TRUE : UFBoolean.FALSE;
+                    v = "Y".equalsIgnoreCase(value) || "true".equalsIgnoreCase(value) ? UFBoolean.TRUE :
+                            UFBoolean.FALSE;
                 } else if (type.equals(UFDouble.class)) {
                     v = new UFDouble(value);
                 } else if (type.equals(Integer.class)) {

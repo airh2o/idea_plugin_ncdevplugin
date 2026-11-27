@@ -5,6 +5,7 @@ import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.ui.components.JBScrollPane;
 import lombok.Data;
 import org.jetbrains.annotations.Nullable;
+
 import javax.swing.Action;
 import javax.swing.JComponent;
 

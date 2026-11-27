@@ -39,13 +39,15 @@ public class QueryAssociationVOListUtil {
         PreparedStatement st = null;
         ResultSet rs = null;
         try {
-            st = con.prepareStatement("select * from md_association where startbeanid in(select id from md_class where componentid=? ) and type='1'");
+            st = con.prepareStatement("select * from md_association where startbeanid in(select id from md_class " +
+                    "where componentid=? ) and type='1'");
 
             st.setObject(1, componentid);
 
             rs = st.executeQuery();
 
-            ArrayList<AssociationDTO> vs = new VOArrayListResultSetExtractor<AssociationDTO>(AssociationDTO.class).extractData(rs);
+            ArrayList<AssociationDTO> vs =
+                    new VOArrayListResultSetExtractor<AssociationDTO>(AssociationDTO.class).extractData(rs);
 
             if (vs != null) {
                 for (AssociationDTO v : vs) {

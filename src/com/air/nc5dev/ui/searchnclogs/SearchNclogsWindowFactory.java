@@ -11,7 +11,7 @@ public class SearchNclogsWindowFactory extends ToolWindowFactory {
     public void createToolWindowContent(Project project, ToolWindow toolWindow) {
         SearchNclogsDialog view = new SearchNclogsDialog(project);
         ContentFactory contentFactory = ContentFactory.SERVICE.getInstance();
-        Content content = contentFactory.createContent(view.getContentPane(), "执行SQL脚本", true);
+        Content content = contentFactory.createContent(view.getContentPane(), "搜索日志内容", true);
         toolWindow.getContentManager().addContent(content);
     }
 }

@@ -8,7 +8,7 @@ public class SetingRemindAction extends AbstractIdeaAction {
     @Override
     protected void doHandler(AnActionEvent e) {
         SetingRemindDialog dialog = new SetingRemindDialog(e);
-        if(dialog.showAndGet()){
+        if (dialog.showAndGet()) {
             dialog.onOK();
         }
     }

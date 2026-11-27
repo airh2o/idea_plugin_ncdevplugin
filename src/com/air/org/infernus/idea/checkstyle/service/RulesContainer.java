@@ -2,10 +2,12 @@ package com.air.org.infernus.idea.checkstyle.service;
 
 import com.intellij.openapi.module.Module;
 import com.intellij.openapi.vfs.VirtualFile;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+
 import com.air.org.infernus.idea.checkstyle.model.ConfigurationLocation;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -17,7 +19,8 @@ public interface RulesContainer {
     InputStream inputStream(ClassLoader var1) throws IOException;
 
     @Nullable
-    default String resolveAssociatedFile(@Nullable String fileName, @Nullable Module module, @NotNull ClassLoader checkstyleClassLoader) throws IOException {
+    default String resolveAssociatedFile(@Nullable String fileName, @Nullable Module module,
+                                         @NotNull ClassLoader checkstyleClassLoader) throws IOException {
         return null;
     }
 
@@ -68,7 +71,8 @@ public interface RulesContainer {
             return this.configurationLocation.resolve(checkstyleClassLoader);
         }
 
-        public String resolveAssociatedFile(String fileName, Module module, @NotNull ClassLoader checkstyleClassLoader) throws IOException {
+        public String resolveAssociatedFile(String fileName, Module module,
+                                            @NotNull ClassLoader checkstyleClassLoader) throws IOException {
             return this.configurationLocation.resolveAssociatedFile(fileName, module, checkstyleClassLoader);
         }
     }

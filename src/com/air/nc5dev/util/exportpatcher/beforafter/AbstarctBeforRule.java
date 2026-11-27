@@ -36,7 +36,7 @@ public abstract class AbstarctBeforRule implements BiConsumer<ExportContentVO, F
     public void addNext(AbstarctBeforRule next) {
         if (this.next == null) {
             this.next = next;
-        }else{
+        } else {
             this.next.addNext(next);
         }
     }

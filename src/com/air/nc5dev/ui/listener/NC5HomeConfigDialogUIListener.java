@@ -184,13 +184,16 @@ public class NC5HomeConfigDialogUIListener {
                 ui.textField_clientip.getText());
         ProjectNCConfigUtil.setNCConfigPropertice(project, ProjectNCConfigUtil.KEY_PROJECT_NC_CONFIG_CLIENT_PORT,
                 ui.textField_cientport.getText());
-        ProjectNCConfigUtil.setNCConfigPropertice(project, "libScope", ui.comboBox_libScope.getSelectedItem().toString());
-        ProjectNCConfigUtil.setNCConfigPropertice(project, "nc.version", ui.comboBox_ncversion.getSelectedItem().toString());
+        ProjectNCConfigUtil.setNCConfigPropertice(project, "libScope",
+                ui.comboBox_libScope.getSelectedItem().toString());
+        ProjectNCConfigUtil.setNCConfigPropertice(project, "nc.version",
+                ui.comboBox_ncversion.getSelectedItem().toString());
         // 按名称保存默认源，让 prop.xml 调整顺序后仍能恢复同一条连接。
         // Save the default by name so the same source can be restored even after prop.xml is reordered.
         Object selected = ui.comboBox_datasource.getSelectedItem();
         if (selected != null) {
-            ProjectNCConfigUtil.setNCConfigPropertice(project, ProjectNCConfigUtil.KEY_DEFAULT_DATA_SOURCE, selected.toString());
+            ProjectNCConfigUtil.setNCConfigPropertice(project, ProjectNCConfigUtil.KEY_DEFAULT_DATA_SOURCE,
+                    selected.toString());
         }
         ProjectNCConfigUtil.saveConfig2File(project);
         com.air.nc5dev.listeners.NcHomeProjectTreeProvider.refresh(project);

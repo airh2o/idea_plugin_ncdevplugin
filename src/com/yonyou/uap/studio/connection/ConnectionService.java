@@ -9,10 +9,17 @@ import java.sql.Connection;
 public final class ConnectionService {
     private static final ThreadLocal<Connection> CONNECTION = new ThreadLocal<>();
 
-    private ConnectionService() {}
+    private ConnectionService() {
+    }
 
-    public static void bind(Connection connection) { CONNECTION.set(connection); }
-    public static void unbind() { CONNECTION.remove(); }
+    public static void bind(Connection connection) {
+        CONNECTION.set(connection);
+    }
+
+    public static void unbind() {
+        CONNECTION.remove();
+    }
+
     public static Connection getConnection() {
         Connection connection = CONNECTION.get();
         if (connection == null) throw new IllegalStateException("MDP preview connection missing");

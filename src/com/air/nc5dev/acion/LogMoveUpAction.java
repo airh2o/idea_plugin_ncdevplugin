@@ -30,8 +30,8 @@ import com.intellij.openapi.project.Project;
 import javax.swing.Icon;
 
 /**
- *
  * 按钮： 定位首行 日志窗口
+ *
  * @Author 唐粟 Email: 209308343@qq.com
  * @Description
  * @Date 2020/11/8 11:06
@@ -40,6 +40,7 @@ public class LogMoveUpAction extends AbstractIdeaAction {
     public LogMoveUpAction(String name, String desc, Icon icon) {
         super(name, desc, icon);
     }
+
     public LogMoveUpAction() {
         super();
     }

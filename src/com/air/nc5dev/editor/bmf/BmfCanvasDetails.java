@@ -46,13 +46,29 @@ final class BmfCanvasDetails {
         source.setEditable(false);
     }
 
-    JComponent mappings() { return mappings; }
-    JComponent references() { return new JBScrollPane(references); }
-    JComponent objects() { return new JBScrollPane(objects); }
-    JComponent source() { return new JBScrollPane(source); }
+    JComponent mappings() {
+        return mappings;
+    }
 
-    boolean commit() { return !mapTable.isEditing() || mapTable.getCellEditor().stopCellEditing(); }
-    boolean isEditing() { return mapTable.isEditing(); }
+    JComponent references() {
+        return new JBScrollPane(references);
+    }
+
+    JComponent objects() {
+        return new JBScrollPane(objects);
+    }
+
+    JComponent source() {
+        return new JBScrollPane(source);
+    }
+
+    boolean commit() {
+        return !mapTable.isEditing() || mapTable.getCellEditor().stopCellEditing();
+    }
+
+    boolean isEditing() {
+        return mapTable.isEditing();
+    }
 
     void showEntity(Element selection, BmfReferenceLookup.Result lookup) {
         if (!commit()) return;
@@ -72,11 +88,14 @@ final class BmfCanvasDetails {
         // 映射控件存字段 ID，界面显示名称。自动映射只填未映射且编码唯一的字段。
         // Store field IDs behind readable labels and auto-map only unmapped properties with one exact code match.
         DefaultTableModel model = new DefaultTableModel(new String[]{"接口名称", "接口属性名称", "映射属性", "映射扩展属性"}, 0) {
-            @Override public boolean isCellEditable(int row, int column) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
                 Mapping mapping = rows.get(row);
                 return !mapping.propertyId.isBlank() && (column == 2 || (column == 3 && !childFields(mapping).isEmpty()));
             }
-            @Override public void setValueAt(Object value, int row, int column) {
+
+            @Override
+            public void setValueAt(Object value, int row, int column) {
                 if (!(value instanceof FieldChoice)) return;
                 FieldChoice choice = (FieldChoice) value;
                 Mapping mapping = rows.get(row);
@@ -93,8 +112,9 @@ final class BmfCanvasDetails {
             }
         };
         for (Mapping mapping : rows) {
-            FieldChoice choice = choices.stream().filter(candidate -> candidate.id.equals(mapping.fieldId())).findFirst()
-                    .orElse(new FieldChoice(mapping.fieldId(), mapping.fieldId()));
+            FieldChoice choice =
+                    choices.stream().filter(candidate -> candidate.id.equals(mapping.fieldId())).findFirst()
+                            .orElse(new FieldChoice(mapping.fieldId(), mapping.fieldId()));
             model.addRow(new Object[]{mapping.interfaceName, mapping.label, choice,
                     mapping.xml == null ? "" : attr(mapping.xml, "attrpath")});
         }
@@ -104,8 +124,9 @@ final class BmfCanvasDetails {
         mapTable.getColumnModel().getColumn(2).setCellEditor(new MappingChoiceEditor(choices));
         mapTable.getColumnModel().getColumn(3).setCellEditor(new ExtendedMappingEditor());
         var choiceRenderer = new DefaultTableCellRenderer() {
-            @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
-                                                                     boolean focused, int row, int column) {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
+                                                           boolean focused, int row, int column) {
                 Object label = table.isCellEditable(row, column) ? Objects.toString(value, "") + "  ▾" : value;
                 return super.getTableCellRendererComponent(table, label, selected, focused, row, column);
             }
@@ -122,7 +143,8 @@ final class BmfCanvasDetails {
     void showComponent() {
         var model = table("类型", "ID", "名称", "显示名", "创建人", "创建时间", "修改人", "修改时间");
         document.nodes().forEach(node -> model.addRow(new Object[]{node.getName(), attr(node, "id"), attr(node, "name"),
-                label(node), attr(node, "creator"), attr(node, "createTime"), attr(node, "modifier"), attr(node, "modifyTime")}));
+                label(node), attr(node, "creator"), attr(node, "createTime"), attr(node, "modifier"), attr(node,
+                "modifyTime")}));
         objects.setModel(model);
     }
 
@@ -136,13 +158,16 @@ final class BmfCanvasDetails {
     private void addInterface(String id, List<Element> saved, BmfReferenceLookup.Result lookup) {
         List<BmfReferenceLookup.Match> matches = lookup == null ? List.of() : lookup.matches(id);
         Element local = document.nodes().stream().filter(node -> id.equals(attr(node, "id"))).findFirst().orElse(null);
-        Element reference = document.nodes().stream().filter(node -> id.equals(attr(node, "refId"))).findFirst().orElse(null);
-        String name = local != null ? label(local) : !matches.isEmpty() ? matches.get(0).name : reference == null ? id : label(reference);
+        Element reference =
+                document.nodes().stream().filter(node -> id.equals(attr(node, "refId"))).findFirst().orElse(null);
+        String name = local != null ? label(local) : !matches.isEmpty() ? matches.get(0).name : reference == null ?
+                id : label(reference);
         Map<String, BmfReferenceLookup.InterfaceProperty> properties = new LinkedHashMap<>();
         for (BmfReferenceLookup.Match match : matches) match.properties().forEach(properties::putIfAbsent);
         Element localFields = local == null ? null : local.element("busiItfAttrs");
         if (localFields != null) localFields.elements().forEach(field ->
-                properties.put(attr(field, "id"), new BmfReferenceLookup.InterfaceProperty(attr(field, "name"), caption(field))));
+                properties.put(attr(field, "id"), new BmfReferenceLookup.InterfaceProperty(attr(field, "name"),
+                        caption(field))));
         for (Element map : saved) {
             String propertyId = attr(map, "busiitfattrid");
             BmfReferenceLookup.InterfaceProperty property = properties.remove(propertyId);
@@ -177,7 +202,8 @@ final class BmfCanvasDetails {
     private boolean setMappedChild(Mapping row, String id) {
         if (row.xml == null || id.equals(attr(row.xml, "attrpathid"))) return false;
         // 官方 BMF 保存父属性 ID、父.子编码和子字段 ID，清空扩展只移除路径。
-        // Store the parent ID, parent.child names and the child field ID. Clearing an extension keeps the parent mapping.
+        // Store the parent ID, parent.child names and the child field ID. Clearing an extension keeps the parent
+        // mapping.
         Element parent = BmfAttributePath.fieldById(entity, row.fieldId());
         Element child = BmfAttributePath.fieldById(BmfAttributePath.childEntity(entity, parent), id);
         if (!id.isBlank() && child == null) return false;
@@ -191,8 +217,9 @@ final class BmfCanvasDetails {
             super(choices, FieldChoice::toString);
         }
 
-        @Override void showOptions(List<FieldChoice> options, Function<FieldChoice, String> label,
-                                   Consumer<FieldChoice> apply) {
+        @Override
+        void showOptions(List<FieldChoice> options, Function<FieldChoice, String> label,
+                         Consumer<FieldChoice> apply) {
             // 大实体的数百个字段需要可滚动列表。 Large entities need a scrollable field picker.
             JBPopupFactory.getInstance().createPopupChooserBuilder(options).setVisibleRowCount(12)
                     .setItemChosenCallback(apply::accept).createPopup().showUnderneathOf(choice);
@@ -206,12 +233,15 @@ final class BmfCanvasDetails {
             super(List.of());
         }
 
-        @Override public Component getTableCellEditorComponent(JTable table, Object value, boolean selected, int row, int column) {
+        @Override
+        public Component getTableCellEditorComponent(JTable table, Object value, boolean selected, int row,
+                                                     int column) {
             mapping = rows.get(table.convertRowIndexToModel(row));
             return super.getTableCellEditorComponent(table, value, selected, row, column);
         }
 
-        @Override List<FieldChoice> options() {
+        @Override
+        List<FieldChoice> options() {
             List<FieldChoice> candidates = new ArrayList<>();
             candidates.add(new FieldChoice("", "不映射子字段"));
             childFields(mapping).forEach(field -> candidates.add(
@@ -238,14 +268,16 @@ final class BmfCanvasDetails {
         var model = table("字段 / 参照", "类型或参照名", "来源 / 默认");
         Element canzhao = node.element("canzhaolist");
         if (canzhao != null) canzhao.elements("canzhao").forEach(ref ->
-                model.addRow(new Object[]{attr(ref, "name"), "实体参照", "true".equals(attr(ref, "isdefault")) ? "默认" : ""}));
+                model.addRow(new Object[]{attr(ref, "name"), "实体参照", "true".equals(attr(ref, "isdefault")) ? "默认" :
+                        ""}));
         for (Element field : document.items(node)) {
             String type = attr(field, "dataType");
             String refName = attr(field, "refModelName");
             if (refName.isBlank() && (type.isBlank() || PropertyDataTypeEnum.ofType(type) != null)) continue;
             List<BmfReferenceLookup.Match> matches = lookup == null ? List.of() : lookup.matches(type);
             String name = refName.isBlank() ? attr(field, "typeDisplayName") : refName;
-            model.addRow(new Object[]{caption(field), name.isBlank() ? type : name, matches.isEmpty() ? "" : matches.get(0).source});
+            model.addRow(new Object[]{caption(field), name.isBlank() ? type : name, matches.isEmpty() ? "" :
+                    matches.get(0).source});
         }
         return model;
     }
@@ -256,13 +288,17 @@ final class BmfCanvasDetails {
 
     private static DefaultTableModel table(String... columns) {
         return new DefaultTableModel(columns, 0) {
-            @Override public boolean isCellEditable(int row, int column) { return false; }
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
         };
     }
 
     private static final class Mapping {
         final String interfaceId, interfaceName, propertyId, label, code;
         Element xml;
+
         Mapping(String interfaceId, String interfaceName, String propertyId,
                 BmfReferenceLookup.InterfaceProperty property, Element xml) {
             this.interfaceId = interfaceId;
@@ -272,15 +308,34 @@ final class BmfCanvasDetails {
             this.code = property == null ? null : property.code;
             this.xml = xml;
         }
-        String fieldId() { return xml == null ? "" : attr(xml, "attrid"); }
+
+        String fieldId() {
+            return xml == null ? "" : attr(xml, "attrid");
+        }
     }
 
     private static final class FieldChoice {
         final String id, text;
-        FieldChoice(String id, String text) { this.id = id; this.text = text; }
-        @Override public String toString() { return text; }
-        @Override public boolean equals(Object other) { return other instanceof FieldChoice && id.equals(((FieldChoice) other).id); }
-        @Override public int hashCode() { return Objects.hash(id); }
+
+        FieldChoice(String id, String text) {
+            this.id = id;
+            this.text = text;
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof FieldChoice && id.equals(((FieldChoice) other).id);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(id);
+        }
     }
 
     private static final class JButtonPanel extends javax.swing.JPanel {

@@ -60,7 +60,8 @@ public class QueryPropertyVOListUtil {
 
             // 旧 NC 列名不同。只补显示信息，保留数据库中的可空、只读、计算属性等标记。
             // Normalize legacy column aliases and fill display metadata without resetting stored flags.
-            VOArrayListResultSetExtractor<PropertyDTO> extractor = new VOArrayListResultSetExtractor<>(PropertyDTO.class);
+            VOArrayListResultSetExtractor<PropertyDTO> extractor =
+                    new VOArrayListResultSetExtractor<>(PropertyDTO.class);
             List<PropertyDTO> fields = new ArrayList<>();
             for (Map<String, Object> row : new ArrayListMapResultSetExtractor().extractData(rs)) {
                 Map<String, Object> columns = new LinkedHashMap<>();
@@ -103,7 +104,9 @@ public class QueryPropertyVOListUtil {
         if (columns.get(current) == null && columns.get(legacy) != null) columns.put(current, columns.get(legacy));
     }
 
-    private static boolean blank(String value) { return value == null || value.isBlank(); }
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
 
     private static Object jdbcFlag(Object value) {
         if (value instanceof Number) return ((Number) value).intValue() != 0;

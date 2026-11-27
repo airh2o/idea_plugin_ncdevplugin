@@ -90,8 +90,8 @@ public class PropertiesTableModel extends AbstractTableModel {
             properties.put(propertyName, aValue != null
                     ? aValue.toString() : null);
         } else {
-                throw new IllegalArgumentException("Invalid column: "
-                        + columnIndex);
+            throw new IllegalArgumentException("Invalid column: "
+                    + columnIndex);
         }
     }
 

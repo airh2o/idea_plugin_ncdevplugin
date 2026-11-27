@@ -3,8 +3,10 @@ package com.air.nc5dev.util;
 import com.air.nc5dev.util.exportpatcher.ModuleJarLayout;
 import com.air.nc5dev.util.exportpatcher.PatchPreviewEntry;
 import com.air.nc5dev.util.exportpatcher.output.AbstractOutPutFileImpl;
+
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.MD5;
@@ -273,8 +275,10 @@ public class ExportNCPatcherUtil {
                             if (layout.includes(entry, sourceArchive)) {
                                 File archive = layout.archive(moduleDirectory, sourceArchive);
                                 String jar = AbstractOutPutFileImpl.relativeOutputPath(options, archive);
-                                File manifest = StringUtil.isBlank(config.manifestFilePath) ? null : new File(config.manifestFilePath);
-                                preview.accept(new PatchPreviewEntry(source.getAbsolutePath(), jar + "!/" + entry, archive, entry,
+                                File manifest = StringUtil.isBlank(config.manifestFilePath) ? null :
+                                        new File(config.manifestFilePath);
+                                preview.accept(new PatchPreviewEntry(source.getAbsolutePath(), jar + "!/" + entry,
+                                        archive, entry,
                                         manifest, layout.classesDirectory(moduleDirectory).getName()));
                             }
                         }
@@ -307,7 +311,8 @@ public class ExportNCPatcherUtil {
                 matched.putIfAbsent(entry.path, entry);
             }
             if (!entry.isFrontendResource()) return;
-            String expected = predicted.contains(entry.path) ? entry.path : HotwebsBuildPreview.hashPlaceholder(entry.path);
+            String expected = predicted.contains(entry.path) ? entry.path :
+                    HotwebsBuildPreview.hashPlaceholder(entry.path);
             if (predicted.contains(expected) && matched.putIfAbsent(expected, entry) != null) ambiguous.add(expected);
         });
         if (!ambiguous.isEmpty()) {
@@ -357,7 +362,8 @@ public class ExportNCPatcherUtil {
         // Write selected JAR entries directly so unchecked siblings cannot enter the archive.
         PatchPreviewEntry first = files.get(0);
         File configuredManifest = first.manifest != null && first.manifest.isFile() ? first.manifest : null;
-        PatchPreviewEntry selectedManifest = files.stream().filter(entry -> "META-INF/MANIFEST.MF".equalsIgnoreCase(entry.jarEntry))
+        PatchPreviewEntry selectedManifest =
+                files.stream().filter(entry -> "META-INF/MANIFEST.MF".equalsIgnoreCase(entry.jarEntry))
                 .findFirst().orElse(null);
         if (selectedManifest != null) configuredManifest = new File(selectedManifest.source);
         Path temporary = Files.createTempFile(destination.getParent(), ".nc-patch-", ".jar");
@@ -612,7 +618,8 @@ public class ExportNCPatcherUtil {
         modules.sort(java.util.Comparator.comparing(Module::getName));
         for (Module candidate : modules) {
             contentVO.indicator.checkCanceled();
-            if (contentVO.isSelectExport() && !contentVO.getModuleDirPath2ModuleMap().containsValue(candidate)) continue;
+            if (contentVO.isSelectExport() && !contentVO.getModuleDirPath2ModuleMap().containsValue(candidate))
+                continue;
             List<File> configs = SqlExportConfigFiles.find(candidate);
             if (contentVO.selectedSqlConfigFiles != null) {
                 configs.removeIf(file -> !contentVO.selectedSqlConfigFiles.contains(
@@ -1048,7 +1055,8 @@ public class ExportNCPatcherUtil {
         cf.nccClientHotwebsPackges = StringUtil.split2ListAndTrim(cf.getProperty("nccClientHotwebsPackges", ""), ",");
         cf.notExportModelueXml = toBoolean(cf.getProperty("not-export-modelue-xml"), false);
 
-        cf.clientToModuleHotwebs = toBoolean(cf.getProperty("clientToModuleHotwebs"), NcVersionEnum.isNCCOrBIP(ProjectNCConfigUtil.getNCVersion(module.getProject())));
+        cf.clientToModuleHotwebs = toBoolean(cf.getProperty("clientToModuleHotwebs"),
+                NcVersionEnum.isNCCOrBIP(ProjectNCConfigUtil.getNCVersion(module.getProject())));
         cf.publicToModuleHotwebs = toBoolean(cf.getProperty("publicToModuleHotwebs"), false);
         cf.privateToModuleHotwebs = toBoolean(cf.getProperty("privateToModuleHotwebs"), false);
         cf.moduleHotwebsName = StringUtil.get(cf.getProperty("moduleHotwebsName"), "nccloud");

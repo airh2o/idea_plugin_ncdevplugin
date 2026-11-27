@@ -58,8 +58,10 @@ public class ProductFileInlayHintProvider implements InlayHintsProvider<NoSettin
                             , null
                             , modelName);
 
-                    String path = StrUtil.replaceChars(virtualFile.getPath(), new char[]{'\\', '/', File.separatorChar}, File.separator);
-                    Map<String, ExportChangeCodeFilesAction.FileInfoDTO> m = ExportChangeCodeFilesAction.infoMap.get(editor.getProject().getBasePath());
+                    String path = StrUtil.replaceChars(virtualFile.getPath(), new char[]{'\\', '/',
+                            File.separatorChar}, File.separator);
+                    Map<String, ExportChangeCodeFilesAction.FileInfoDTO> m =
+                            ExportChangeCodeFilesAction.infoMap.get(editor.getProject().getBasePath());
                     v = m == null ? null : m.get(path);
                 }
 

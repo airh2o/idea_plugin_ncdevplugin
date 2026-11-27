@@ -13,10 +13,12 @@ import java.security.SecureRandom;
 import java.security.Security;
 
 public class AESGeneratorKey {
-    private static final byte[] KEY_END = new byte[]{43, 65, 23, 6, -54, -24, -16, 26, 7, 34, -29, -52, -14, 27, 38, 41};
+    private static final byte[] KEY_END = new byte[]{43, 65, 23, 6, -54, -24, -16, 26, 7, 34, -29, -52, -14, 27, 38,
+            41};
     private static final int AESKEY_LENGTH = 256;
     private static final int TRANS_KEY_LENGTH = 32;
-    private static final byte[] DEFAULT_TRANS_KEY = new byte[]{34, 25, 64, 23, 54, 65, 76, 34, -3, -54, -13, -35, 34, 54, 23};
+    private static final byte[] DEFAULT_TRANS_KEY = new byte[]{34, 25, 64, 23, 54, 65, 76, 34, -3, -54, -13, -35, 34,
+            54, 23};
     public static final String DEFAULT_PROVIDER_NAME = "BC";
     private static final String DEFAUL_WAY = "SHA1PRNG";
 
@@ -89,7 +91,7 @@ public class AESGeneratorKey {
             } else {
                 System.arraycopy(srcKey, 0, transKey, 0, srcKey.length);
 
-                for(int i = srcKey.length; i < 32; ++i) {
+                for (int i = srcKey.length; i < 32; ++i) {
                     transKey[i] = 0;
                 }
             }
@@ -103,7 +105,7 @@ public class AESGeneratorKey {
     public static String parseByte2HexStr(byte[] buf) {
         StringBuilder sb = new StringBuilder();
 
-        for(int i = 0; i < buf.length; ++i) {
+        for (int i = 0; i < buf.length; ++i) {
             String hex = Integer.toHexString(buf[i] & 255);
             if (hex.length() == 1) {
                 hex = '0' + hex;
@@ -133,7 +135,7 @@ public class AESGeneratorKey {
             try {
                 String clsName = "org.bouncycastle.jce.provider.BouncyCastleProvider";
                 Object o = Class.forName(clsName).newInstance();
-                Security.addProvider((Provider)o);
+                Security.addProvider((Provider) o);
             } catch (Exception var2) {
             }
         }

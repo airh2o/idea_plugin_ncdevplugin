@@ -172,12 +172,14 @@ public abstract class AbstractContentSearchImpl implements IFileContentSearch {
         // 按路径边界筛选，避免目录同名前缀包含了未选择的同级文件。
         // Match at path boundaries so a shared name prefix cannot pull in unselected siblings.
         String path = FileUtil.toSystemIndependentName(file.getPath());
-        String sourceRoot = sourceBaseDirFile == null ? null : FileUtil.toSystemIndependentName(sourceBaseDirFile.getPath());
+        String sourceRoot = sourceBaseDirFile == null ? null :
+                FileUtil.toSystemIndependentName(sourceBaseDirFile.getPath());
         String relativeOutput = null;
         String modulePath = null;
         if (module != null) {
             CompilerModuleExtension compilerModuleExtension = CompilerModuleExtension.getInstance(module.getModule());
-            VirtualFile output = compilerModuleExtension == null ? null : compilerModuleExtension.getCompilerOutputPath();
+            VirtualFile output = compilerModuleExtension == null ? null :
+                    compilerModuleExtension.getCompilerOutputPath();
             if (output != null && FileUtil.isAncestor(output.getPath(), path, true)) {
                 relativeOutput = FileUtil.getRelativePath(output.getPath(), path, '/');
             }
@@ -279,7 +281,8 @@ public abstract class AbstractContentSearchImpl implements IFileContentSearch {
                     return true;
                 })
                 .setName(ncType)
-                .setSrcTop(classDir != null ? classDir : (sourceBaseDirFile == null ? null : sourceBaseDirFile.getPath()))
+                .setSrcTop(classDir != null ? classDir : (sourceBaseDirFile == null ? null :
+                        sourceBaseDirFile.getPath()))
         );
     }
 

@@ -13,13 +13,16 @@ import java.util.Map;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.integer;
 
-/** 画板自动排列使用各对象的实际尺寸。 Lay out model objects with room for their full stored size. */
+/**
+ * 画板自动排列使用各对象的实际尺寸。 Lay out model objects with room for their full stored size.
+ */
 final class BmfCanvasLayout {
     private static final int MARGIN = 30;
     private static final int HORIZONTAL_GAP = 76;
     private static final int VERTICAL_GAP = 46;
 
-    private BmfCanvasLayout() {}
+    private BmfCanvasLayout() {
+    }
 
     static boolean arrange(BmfCanvasDocument document) {
         Map<Element, Point> positions = positions(document);
@@ -59,7 +62,8 @@ final class BmfCanvasLayout {
             Integer source = depth.get(attr(link, "source"));
             if (source != null) referencedBy.merge(attr(link, "target"), source, Math::min);
         }
-        references.sort(Comparator.comparingInt(node -> referencedBy.getOrDefault(attr(node, "id"), Integer.MAX_VALUE)));
+        references.sort(Comparator.comparingInt(node -> referencedBy.getOrDefault(attr(node, "id"),
+                Integer.MAX_VALUE)));
         Map<Element, Point> result = new LinkedHashMap<>();
         int entityTop = references.isEmpty() ? MARGIN : placeRows(references, result, MARGIN);
         int x = MARGIN;
@@ -113,7 +117,9 @@ final class BmfCanvasLayout {
             incoming.computeIfPresent(child, (id, count) -> count + 1);
         }
         ArrayDeque<String> roots = new ArrayDeque<>();
-        incoming.forEach((id, count) -> { if (count == 0) roots.add(id); });
+        incoming.forEach((id, count) -> {
+            if (count == 0) roots.add(id);
+        });
         while (!roots.isEmpty()) {
             String id = roots.remove();
             int rank = depth.computeIfAbsent(id, ignored -> 0);
@@ -125,6 +131,11 @@ final class BmfCanvasLayout {
         return depth;
     }
 
-    private static int width(Element node) { return Math.max(100, integer(node, "width", 156)); }
-    private static int height(Element node) { return Math.max(82, integer(node, "height", 82)); }
+    private static int width(Element node) {
+        return Math.max(100, integer(node, "width", 156));
+    }
+
+    private static int height(Element node) {
+        return Math.max(82, integer(node, "height", 82));
+    }
 }

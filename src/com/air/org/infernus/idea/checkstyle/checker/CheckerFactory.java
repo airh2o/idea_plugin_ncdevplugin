@@ -51,8 +51,8 @@ public class CheckerFactory {
     }
 
     public static CheckerFactory create(@NotNull final Project project,
-                         @NotNull final CheckstyleProjectService checkstyleProjectService,
-                         @NotNull final CheckerFactoryCache cache) {
+                                        @NotNull final CheckstyleProjectService checkstyleProjectService,
+                                        @NotNull final CheckerFactoryCache cache) {
         return new CheckerFactory(project, checkstyleProjectService, cache);
     }
 
@@ -137,10 +137,10 @@ public class CheckerFactory {
                                         @Nullable final Module module) {
         final ListPropertyResolver propertyResolver;
         try {
-              Map<String, String> properties = new HashMap<>();
+            Map<String, String> properties = new HashMap<>();
 //            location.ensurePropertiesAreUpToDate(checkstyleProjectService.underlyingClassLoader());
 //            final Map<String, String> properties = removeEmptyProperties(location.getProperties());
-              propertyResolver = new ListPropertyResolver(addEclipseCsProperties(location, module, properties));
+            propertyResolver = new ListPropertyResolver(addEclipseCsProperties(location, module, properties));
         } catch (Exception e) {
             LOG.info("CheckStyle properties could not be loaded: " + location.getLocation(), e);
             return blockAndShowMessage(location, module, e, "checkstyle.file-io-failed", location.getLocation());
@@ -161,7 +161,8 @@ public class CheckerFactory {
         } else if (workerResult instanceof IOException) {
             IOException ioExceptionResult = (IOException) workerResult;
             LOG.info("CheckStyle configuration could not be loaded: " + location.getLocation(), ioExceptionResult);
-            return blockAndShowMessage(location, module, ioExceptionResult, "checkstyle.file-not-found", location.getLocation());
+            return blockAndShowMessage(location, module, ioExceptionResult, "checkstyle.file-not-found",
+                    location.getLocation());
         } else if (workerResult instanceof Throwable) {
             return blockAndShowException(location, module, (Throwable) workerResult);
         }

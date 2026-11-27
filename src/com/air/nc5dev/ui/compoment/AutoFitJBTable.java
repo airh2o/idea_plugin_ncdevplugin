@@ -4,7 +4,9 @@ import com.intellij.ui.table.JBTable;
 
 import javax.swing.table.TableModel;
 
-/** 插件表格默认启用列宽适配。 Enable automatic column sizing for plugin tables. */
+/**
+ * 插件表格默认启用列宽适配。 Enable automatic column sizing for plugin tables.
+ */
 public class AutoFitJBTable extends JBTable {
     public AutoFitJBTable() {
         super();

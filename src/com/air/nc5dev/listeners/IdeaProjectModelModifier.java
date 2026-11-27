@@ -22,14 +22,16 @@ public class IdeaProjectModelModifier extends JavaProjectModelModifier {
     }
 
     @Override
-    public @Nullable Promise<Void> addExternalLibraryDependency(@NotNull Collection<? extends Module> collection,
-                                                                @NotNull ExternalLibraryDescriptor externalLibraryDescriptor
+    public @Nullable
+    Promise<Void> addExternalLibraryDependency(@NotNull Collection<? extends Module> collection,
+                                               @NotNull ExternalLibraryDescriptor externalLibraryDescriptor
             , @NotNull DependencyScope dependencyScope) {
         return null;
     }
 
     @Override
-    public @Nullable Promise<Void> changeLanguageLevel(@NotNull Module module, @NotNull LanguageLevel languageLevel) {
+    public @Nullable
+    Promise<Void> changeLanguageLevel(@NotNull Module module, @NotNull LanguageLevel languageLevel) {
         return null;
     }
 }

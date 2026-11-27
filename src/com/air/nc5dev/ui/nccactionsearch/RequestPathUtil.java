@@ -51,7 +51,8 @@ public class RequestPathUtil {
     public static List<RequestPath> findAllRequestInModule(Project project, Module module) {
         GlobalSearchScope moduleScope = GlobalSearchScope.moduleScope(module);
         // search all spring @RestController annotation in module
-        Collection<PsiAnnotation> psiAnnotations = JavaAnnotationIndex.getInstance().get("RestController", project, moduleScope);
+        Collection<PsiAnnotation> psiAnnotations = JavaAnnotationIndex.getInstance().get("RestController", project,
+                moduleScope);
         List<RequestPath> requestPaths = getRequestPaths(psiAnnotations, module);
 
         // search all spring @Controller annotation in module
@@ -73,7 +74,8 @@ public class RequestPathUtil {
         return requestPaths;
     }
 
-    private static List<RequestPath> getRequestPaths(PsiClass psiClass, Module module, List<String> parentRequestMapping) {
+    private static List<RequestPath> getRequestPaths(PsiClass psiClass, Module module,
+                                                     List<String> parentRequestMapping) {
         List<RequestPath> requestPaths = new ArrayList<>();
         // 获取 class 的requestMapping路径
         if (CollUtil.isEmpty(parentRequestMapping)) {
@@ -109,7 +111,8 @@ public class RequestPathUtil {
                             for (String s : path) {
                                 List<String> methods = getMethod(annotation, mapping);
                                 for (String method : methods) {
-                                    requestPaths.add(new RequestPath(parentRequest, s, method, psiMethod, module.getName()));
+                                    requestPaths.add(new RequestPath(parentRequest, s, method, psiMethod,
+                                            module.getName()));
                                 }
                             }
                         }
@@ -117,7 +120,8 @@ public class RequestPathUtil {
                         for (String parentRequest : parentRequestMapping) {
                             List<String> methods = getMethod(annotation, mapping);
                             for (String method : methods) {
-                                requestPaths.add(new RequestPath(parentRequest, "", method, psiMethod, module.getName()));
+                                requestPaths.add(new RequestPath(parentRequest, "", method, psiMethod,
+                                        module.getName()));
                             }
                         }
                     }
@@ -133,13 +137,16 @@ public class RequestPathUtil {
         PsiAnnotationMemberValue memberValue = annotation.findDeclaredAttributeValue("method");
         if (null != memberValue) {
             if (memberValue instanceof PsiReferenceExpressionImpl) {
-                String method = ((PsiReferenceExpressionImpl) memberValue).getQualifiedName().substring(14).toLowerCase();
+                String method =
+                        ((PsiReferenceExpressionImpl) memberValue).getQualifiedName().substring(14).toLowerCase();
                 methods.add(method);
                 return methods;
             } else if (memberValue instanceof PsiArrayInitializerMemberValueImpl) {
-                PsiAnnotationMemberValue[] values = ((PsiArrayInitializerMemberValueImpl) memberValue).getInitializers();
+                PsiAnnotationMemberValue[] values =
+                        ((PsiArrayInitializerMemberValueImpl) memberValue).getInitializers();
                 for (PsiAnnotationMemberValue member : values) {
-                    String method = ((PsiReferenceExpressionImpl) member).getQualifiedName().substring(14).toLowerCase();
+                    String method =
+                            ((PsiReferenceExpressionImpl) member).getQualifiedName().substring(14).toLowerCase();
                     methods.add(method);
                 }
                 return methods;

@@ -25,7 +25,8 @@ public class ScanCurrentChangeList extends BaseAction {
         project(event).ifPresent(project -> {
             try {
                 final ChangeListManager changeListManager = ChangeListManager.getInstance(project);
-                staticScanner(project).asyncScanFiles(filesFor(changeListManager.getDefaultChangeList()), getSelectedOverride(toolWindow(project)));
+                staticScanner(project).asyncScanFiles(filesFor(changeListManager.getDefaultChangeList()),
+                        getSelectedOverride(toolWindow(project)));
             } catch (Throwable e) {
                 LOG.warn("Modified files scan failed", e);
             }

@@ -170,7 +170,8 @@ public class PsiUtil {
         return psiFields;
     }
 
-    public static void createGetSet(PsiClass psiClass, List<PsiField> fields, boolean getter, boolean setter, Template template) {
+    public static void createGetSet(PsiClass psiClass, List<PsiField> fields, boolean getter, boolean setter,
+                                    Template template) {
         List<PsiMethod> methods = new CollectionListModel<>(psiClass.getMethods()).getItems();
         HashSet<String> methodSet = new HashSet<>();
         for (PsiMethod method : methods) {
@@ -235,7 +236,8 @@ public class PsiUtil {
         return sb.toString();
     }
 
-    private static void addMethod(PsiClass psiClass, HashSet<String> methodSet, PsiElementFactory elementFactory, String methodText) {
+    private static void addMethod(PsiClass psiClass, HashSet<String> methodSet, PsiElementFactory elementFactory,
+                                  String methodText) {
         PsiMethod toMethod = elementFactory.createMethodFromText(methodText, psiClass);
         if (!methodSet.contains(toMethod.getName())) {
             psiClass.add(toMethod);

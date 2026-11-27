@@ -15,14 +15,18 @@ import java.util.Map;
 import java.util.Set;
 
 final class BmfRefInfoCatalog {
-    private BmfRefInfoCatalog() {}
+    private BmfRefInfoCatalog() {
+    }
 
     // bd_refinfo 的名称是 BMF refModelName。编码、模块和元数据类型用于区分与排序。
     // Store the BD_REFINFO name in BMF refModelName and use code, module and metadata type to disambiguate suggestions.
     static List<Entry> read(Connection connection, ProgressIndicator indicator) throws SQLException {
         List<Entry> entries = new ArrayList<>();
         try (var statement = connection.prepareStatement("select * from bd_refinfo")) {
-            try { statement.setQueryTimeout(20); } catch (java.sql.SQLFeatureNotSupportedException ignored) {}
+            try {
+                statement.setQueryTimeout(20);
+            } catch (java.sql.SQLFeatureNotSupportedException ignored) {
+            }
             try (ResultSet rows = statement.executeQuery()) {
                 Map<String, Integer> columns = new HashMap<>();
                 var metadata = rows.getMetaData();
@@ -79,7 +83,8 @@ final class BmfRefInfoCatalog {
             this.type = type;
         }
 
-        @Override public String toString() {
+        @Override
+        public String toString() {
             return name + (code.isBlank() ? "" : " (" + code + ")") + (module.isBlank() ? "" : " · " + module);
         }
     }

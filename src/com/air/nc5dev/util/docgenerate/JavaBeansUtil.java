@@ -27,8 +27,7 @@ public class JavaBeansUtil {
      * Computes a setter method name.  Warning - does not check to see that the property is a valid
      * property.  Call getValidPropertyName first.
      *
-     * @param property
-     *            the property
+     * @param property the property
      * @return the setter method name
      */
     public static String getSetterMethodName(String property) {
@@ -115,8 +114,7 @@ public class JavaBeansUtil {
      *   <li>Yaxis &gt; yaxis</li>
      * </ul>
      *
-     * @param inputString
-     *            the input string
+     * @param inputString the input string
      * @return the valid property name
      */
     public static String getValidPropertyName(String inputString) {

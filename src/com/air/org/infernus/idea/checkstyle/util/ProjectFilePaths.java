@@ -107,7 +107,8 @@ public class ProjectFilePaths {
             if (prefixLocation >= 0) {
                 final File projectPath = projectPath();
                 if (projectPath != null) {
-                    final String projectRelativePath = toSystemPath(path.substring(prefixLocation + projectDirToken.length()));
+                    final String projectRelativePath =
+                            toSystemPath(path.substring(prefixLocation + projectDirToken.length()));
                     final String completePath = projectPath + File.separator + projectRelativePath;
                     return absolutePathOf.apply(new File(completePath));
 

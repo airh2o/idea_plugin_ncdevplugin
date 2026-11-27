@@ -7,12 +7,14 @@ import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.psi.PsiFile;
 import com.puppycrawl.tools.checkstyle.api.AuditEvent;
 import com.puppycrawl.tools.checkstyle.api.AuditListener;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+
 import com.air.org.infernus.idea.checkstyle.checker.Problem;
 import com.air.org.infernus.idea.checkstyle.checks.Check;
 import com.air.org.infernus.idea.checkstyle.csapi.Issue;
@@ -30,7 +32,8 @@ public class CheckStyleAuditListener implements AuditListener {
     private final List<Issue> errors = Collections.synchronizedList(new ArrayList());
     private Map<PsiFile, List<Problem>> problems = Collections.emptyMap();
 
-    public CheckStyleAuditListener(@NotNull Map<String, PsiFile> fileNamesToPsiFiles, boolean suppressErrors, int tabWidth, @NotNull Optional<String> baseDir, @NotNull List<Check> checks) {
+    public CheckStyleAuditListener(@NotNull Map<String, PsiFile> fileNamesToPsiFiles, boolean suppressErrors,
+                                   int tabWidth, @NotNull Optional<String> baseDir, @NotNull List<Check> checks) {
         this.fileNamesToPsiFiles = new HashMap(fileNamesToPsiFiles);
         this.checks = checks;
         this.suppressErrors = suppressErrors;
@@ -44,11 +47,12 @@ public class CheckStyleAuditListener implements AuditListener {
 
     public void auditFinished(AuditEvent auditEvent) {
         ArrayList errorsCopy;
-        synchronized(this.errors) {
+        synchronized (this.errors) {
             errorsCopy = new ArrayList(this.errors);
         }
 
-        ProcessResultsThread findThread = new ProcessResultsThread(this.suppressErrors, this.checks, this.tabWidth, this.baseDir, errorsCopy, this.fileNamesToPsiFiles);
+        ProcessResultsThread findThread = new ProcessResultsThread(this.suppressErrors, this.checks, this.tabWidth,
+                this.baseDir, errorsCopy, this.fileNamesToPsiFiles);
         Application application = ApplicationManager.getApplication();
         if (application != null) {
             ReadAction.run(findThread);
@@ -80,25 +84,26 @@ public class CheckStyleAuditListener implements AuditListener {
     private Issue toIssue(AuditEvent auditEvent) {
         String msg = auditEvent.getMessage();
         SeverityLevel level = this.readSeverityLevel(auditEvent.getSeverityLevel());
-        return new Issue(auditEvent.getFileName(), auditEvent.getLine(), auditEvent.getColumn(), msg, level, auditEvent.getSourceName());
+        return new Issue(auditEvent.getFileName(), auditEvent.getLine(), auditEvent.getColumn(), msg, level,
+                auditEvent.getSourceName());
     }
 
     private SeverityLevel readSeverityLevel(com.puppycrawl.tools.checkstyle.api.SeverityLevel severityLevel) {
         SeverityLevel result = null;
         if (severityLevel != null) {
-            switch(severityLevel) {
-            case ERROR:
-                result = SeverityLevel.Error;
-                break;
-            case WARNING:
-                result = SeverityLevel.Warning;
-                break;
-            case INFO:
-                result = SeverityLevel.Info;
-                break;
-            case IGNORE:
-            default:
-                result = SeverityLevel.Ignore;
+            switch (severityLevel) {
+                case ERROR:
+                    result = SeverityLevel.Error;
+                    break;
+                case WARNING:
+                    result = SeverityLevel.Warning;
+                    break;
+                case INFO:
+                    result = SeverityLevel.Info;
+                    break;
+                case IGNORE:
+                default:
+                    result = SeverityLevel.Ignore;
             }
         }
 

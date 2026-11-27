@@ -48,7 +48,8 @@ public class CheckStyleConfigPanel extends JPanel {
 
     private final JList<String> pathList = new JBList<>(new DefaultListModel<>());
 
-    private final JLabel csVersionDropdownLabel = new JLabel(CheckStyleBundle.message("config.csversion.labelText") + ":");
+    private final JLabel csVersionDropdownLabel =
+            new JLabel(CheckStyleBundle.message("config.csversion.labelText") + ":");
     private final ComboBox<String> csVersionDropdown;
     private final JLabel scopeDropdownLabel = new JLabel(CheckStyleBundle.message("config.scanscope.labelText") + ":");
     private final ComboBox<ScanScope> scopeDropdown = new ComboBox<>(ScanScope.values());
@@ -387,7 +388,8 @@ public class CheckStyleConfigPanel extends JPanel {
                     (String) getValue(Action.NAME),
                     (String) getValue(Action.SHORT_DESCRIPTION),
                     false, "jar");
-            final VirtualFile chosen = FileChooser.chooseFile(descriptor, CheckStyleConfigPanel.this, project, ProjectUtil.guessProjectDir(project));
+            final VirtualFile chosen = FileChooser.chooseFile(descriptor, CheckStyleConfigPanel.this, project,
+                    ProjectUtil.guessProjectDir(project));
             if (chosen != null) {
                 (pathListModel()).addElement(
                         VfsUtilCore.virtualToIoFile(chosen).getAbsolutePath());

@@ -16,7 +16,7 @@ import org.jetbrains.annotations.NotNull;
  * @date 2020/1/17 0017 19:33
  * @project
  */
-public class BmfTokenType  extends IElementType {
+public class BmfTokenType extends IElementType {
     public BmfTokenType(@NotNull @NonNls String debugName) {
         super(debugName, BmfMDPLanguage.INSTANCE);
     }

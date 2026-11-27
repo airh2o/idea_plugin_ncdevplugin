@@ -47,7 +47,7 @@ public class ToolWindowFactory implements com.intellij.openapi.wm.ToolWindowFact
         } catch (Throwable e) {
         }
         toolWindow.setToHideOnEmptyContent(true);
-       // toolWindow.setStripeTitle(TOOL_WINDOW_ID);
+        // toolWindow.setStripeTitle(TOOL_WINDOW_ID);
 
         PubSubUtil.subscribe(MeassgeConsoleImpl.KEY, new LogWinAutoShowWhenErr(toolWindow));
     }
@@ -55,7 +55,8 @@ public class ToolWindowFactory implements com.intellij.openapi.wm.ToolWindowFact
     private static void addLogTab(Project project, ToolWindow toolWindow) {
         try {
             logPanel = new LogPanel(toolWindow, project);
-            Content logContent = toolWindow.getContentManager().getFactory().createContent(logPanel, TOOL_WINDOW_ID, false);
+            Content logContent = toolWindow.getContentManager().getFactory().createContent(logPanel, TOOL_WINDOW_ID,
+                    false);
             toolWindow.getContentManager().addContent(logContent);
         } catch (Throwable e) {
             LogUtil.error(e.toString(), e);

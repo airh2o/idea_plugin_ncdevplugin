@@ -79,9 +79,9 @@ public class MakeBmfDialog extends DialogWrapper {
                 templateStr = ProjectUtil.getResourceTemplatesUtf8Txt("meta/ncc/" + template);
             } else if (NcVersionEnum.NC6.equals(ncVersionEnum)) {
                 templateStr = ProjectUtil.getResourceTemplatesUtf8Txt("meta/6/" + template);
-            }else if (NcVersionEnum.NC5.equals(ncVersionEnum)) {
+            } else if (NcVersionEnum.NC5.equals(ncVersionEnum)) {
                 templateStr = ProjectUtil.getResourceTemplatesUtf8Txt("meta/5/" + template);
-            }else if (NcVersionEnum.U8Cloud.equals(ncVersionEnum)) {
+            } else if (NcVersionEnum.U8Cloud.equals(ncVersionEnum)) {
                 templateStr = ProjectUtil.getResourceTemplatesUtf8Txt("meta/5/" + template);
             }
 

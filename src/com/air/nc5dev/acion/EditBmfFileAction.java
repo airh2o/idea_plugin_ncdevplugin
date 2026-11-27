@@ -23,6 +23,7 @@ import com.intellij.openapi.vfs.VirtualFile;
  */
 public class EditBmfFileAction extends AbstractIdeaAction {
     private Project mProject;
+
     @Override
     protected void doHandler(AnActionEvent event) {
         mProject = event.getData(PlatformDataKeys.PROJECT);
@@ -33,7 +34,7 @@ public class EditBmfFileAction extends AbstractIdeaAction {
             VirtualFile selectFile = DataKeys.VIRTUAL_FILE.getData(event.getDataContext());
             if (selectFile == null) {
                 Messages.showErrorDialog(event.getProject(), "请选中要编辑的元数据bmf文件后右键编辑元数据!", "Error");
-                return ;
+                return;
             }
         }
     }

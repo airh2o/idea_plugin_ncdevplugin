@@ -18,6 +18,6 @@ public class ShowPathcerSelectFilesListAction extends AbstractIdeaAction {
     public void update(final @NotNull AnActionEvent e) {
         super.update(e);
 
-       // e.getPresentation().setEnabled(!PatcherDialog.getForceAddSelectFiles(e.getProject()).isEmpty());
+        // e.getPresentation().setEnabled(!PatcherDialog.getForceAddSelectFiles(e.getProject()).isEmpty());
     }
 }

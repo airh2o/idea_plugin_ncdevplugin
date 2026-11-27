@@ -58,7 +58,8 @@ public class ImportOrderImporter extends ModuleImporter {
         }
     }
 
-    private static void processGroupsAttribute(@NotNull final String[] groups, @NotNull final JavaCodeStyleSettings settings) {
+    private static void processGroupsAttribute(@NotNull final String[] groups,
+                                               @NotNull final JavaCodeStyleSettings settings) {
         PackageEntryTable importTable = new PackageEntryTable();
 
         for (String group : groups) {
@@ -71,7 +72,8 @@ public class ImportOrderImporter extends ModuleImporter {
         settings.IMPORT_LAYOUT_TABLE.copyFrom(importTable);
     }
 
-    private static void processSeparatedAttribute(final boolean separated, @NotNull final JavaCodeStyleSettings settings) {
+    private static void processSeparatedAttribute(final boolean separated,
+                                                  @NotNull final JavaCodeStyleSettings settings) {
         PackageEntryTable importTable = new PackageEntryTable();
 
         if (settings.IMPORT_LAYOUT_TABLE.getEntryCount() < 1) {

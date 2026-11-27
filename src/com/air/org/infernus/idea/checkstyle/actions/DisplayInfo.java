@@ -20,7 +20,8 @@ public class DisplayInfo extends DumbAwareToggleAction {
             return false;
         }
 
-        Boolean displayingInfo = getFromToolWindowPanel(toolWindow(project), CheckStyleToolWindowPanel::isDisplayingInfo);
+        Boolean displayingInfo = getFromToolWindowPanel(toolWindow(project),
+                CheckStyleToolWindowPanel::isDisplayingInfo);
         if (displayingInfo != null) {
             return displayingInfo;
         }

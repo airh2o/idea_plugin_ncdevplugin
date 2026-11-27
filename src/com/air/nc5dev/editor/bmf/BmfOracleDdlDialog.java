@@ -62,7 +62,8 @@ final class BmfOracleDdlDialog extends DialogWrapper {
         new Task.Backgroundable(project, "执行 Oracle 建表语句", true) {
             private final List<String> created = new ArrayList<>();
 
-            @Override public void run(@NotNull ProgressIndicator indicator) {
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
                 try (var connection = ConnectionUtil.getConn(source)) {
                     ddl.execute(connection, indicator, created);
                 } catch (ProcessCanceledException canceled) {
@@ -72,20 +73,27 @@ final class BmfOracleDdlDialog extends DialogWrapper {
                 }
             }
 
-            @Override public void onSuccess() {
-                Messages.showInfoMessage(project, "已创建 " + created.size() + " 张表\n" + String.join("、", created), "建表完成");
+            @Override
+            public void onSuccess() {
+                Messages.showInfoMessage(project, "已创建 " + created.size() + " 张表\n" + String.join("、", created),
+                        "建表完成");
             }
 
-            @Override public void onThrowable(@NotNull Throwable error) {
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
                 LogUtil.error("执行 Oracle 建表语句失败", error);
                 Messages.showErrorDialog(project, error.getMessage() + createdMessage(), "建表失败");
             }
 
-            @Override public void onCancel() {
+            @Override
+            public void onCancel() {
                 Messages.showInfoMessage(project, "已停止后续建表语句" + createdMessage(), "建表取消");
             }
 
-            @Override public void onFinished() { action.setEnabled(true); }
+            @Override
+            public void onFinished() {
+                action.setEnabled(true);
+            }
 
             private String createdMessage() {
                 return "\n已确认创建的表（会保留）：" + (created.isEmpty() ? "无" : String.join("、", created));
@@ -93,7 +101,8 @@ final class BmfOracleDdlDialog extends DialogWrapper {
         }.queue();
     }
 
-    @Override protected JComponent createCenterPanel() {
+    @Override
+    protected JComponent createCenterPanel() {
         // 选择明确的数据源后才确认执行。 Confirm against an explicit configured or temporary Oracle source.
         selector.addActionListener(event -> {
             JPopupMenu menu = new JPopupMenu();
@@ -120,7 +129,8 @@ final class BmfOracleDdlDialog extends DialogWrapper {
         return form;
     }
 
-    @Override protected ValidationInfo doValidate() {
+    @Override
+    protected ValidationInfo doValidate() {
         if (source == null || source.getDatabaseUrl() == null
                 || !source.getDatabaseUrl().strip().regionMatches(true, 0, "jdbc:oracle:", 0, 12)) {
             return new ValidationInfo("请选择或录入 Oracle 数据源", selector);
@@ -128,7 +138,10 @@ final class BmfOracleDdlDialog extends DialogWrapper {
         return null;
     }
 
-    @Override public JComponent getPreferredFocusedComponent() { return getButton(getCancelAction()); }
+    @Override
+    public JComponent getPreferredFocusedComponent() {
+        return getButton(getCancelAction());
+    }
 
     private void select(NCDataSourceVO selection) {
         source = selection;

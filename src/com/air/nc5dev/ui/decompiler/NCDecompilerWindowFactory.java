@@ -11,7 +11,7 @@ public class NCDecompilerWindowFactory extends ToolWindowFactory {
     public void createToolWindowContent(Project project, ToolWindow toolWindow) {
         NCDecompilerDialog view = new NCDecompilerDialog(project);
         ContentFactory contentFactory = ContentFactory.SERVICE.getInstance();
-        Content content = contentFactory.createContent(view.getContentPane(), "NC目录一键反编译代码(仅做学习测试用,请勿违法使用,本人不负任何责任!)", true);
+        Content content = contentFactory.createContent(view.getContentPane(), "NC目录一键反编译代码", true);
         toolWindow.getContentManager().addContent(content);
     }
 }

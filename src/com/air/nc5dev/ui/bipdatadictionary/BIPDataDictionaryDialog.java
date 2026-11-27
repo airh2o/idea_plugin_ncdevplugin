@@ -275,7 +275,8 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
 
     // 启动导出前固定连接和 SQL，让自动保存及控件读取留在界面线程。
     // Capture the connection and SQL before exporting so preference saving and Swing reads stay on the UI thread.
-    private void export2Files0(File f, boolean openDir, ProgressIndicator indicator, NCDataSourceVO source, String componentSql) {
+    private void export2Files0(File f, boolean openDir, ProgressIndicator indicator, NCDataSourceVO source,
+                               String componentSql) {
         if (f == null) {
             return;
         }
@@ -460,7 +461,8 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
 
     private void rememberConnection(NCDataSourceVO source) {
         // 临时连接确认后立即记住。工程文件保存地址、用户和驱动，密码使用 IDEA Password Safe。
-        // Remember the connection on confirmation. Store URL, user and driver in project settings and the password in IDEA Password Safe.
+        // Remember the connection on confirmation. Store URL, user and driver in project settings and the password
+        // in IDEA Password Safe.
         try {
             PasswordSafe safe = PasswordSafe.getInstance();
             safe.set(passwordKey(source), new Credentials(source.getUser(), source.getPassword()));
@@ -483,7 +485,8 @@ public class BIPDataDictionaryDialog extends DialogWrapper {
     private CredentialAttributes passwordKey(NCDataSourceVO source) {
         String connectionId = java.util.UUID.nameUUIDFromBytes(
                 source.getDatabaseUrl().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
-        return new CredentialAttributes("NCDev/BIPDictionary/" + project.getLocationHash() + "/" + connectionId, source.getUser());
+        return new CredentialAttributes("NCDev/BIPDictionary/" + project.getLocationHash() + "/" + connectionId,
+                source.getUser());
     }
 
     @NotNull

@@ -10,7 +10,7 @@ public class SearchFullDataBaseAction extends AbstractIdeaAction {
         SearchFullDataBaseDialog dialog = null;
         if (SearchFullDataBaseDialog.me == null) {
             dialog = new SearchFullDataBaseDialog(e.getProject());
-          //  SearchFullDataBaseDialog.me = dialog;
+            //  SearchFullDataBaseDialog.me = dialog;
         } else {
             dialog = SearchFullDataBaseDialog.me;
             dialog.getButton_Search().setEnabled(true);

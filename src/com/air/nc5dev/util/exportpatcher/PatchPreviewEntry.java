@@ -44,6 +44,7 @@ public final class PatchPreviewEntry {
     }
 
     public boolean isFrontendResource() {
-        return path.startsWith("hotwebs/nccloud/resources/") || path.startsWith("replacement/hotwebs/nccloud/resources/");
+        return path.startsWith("hotwebs/nccloud/resources/") || path.startsWith("replacement/hotwebs/nccloud" +
+                "/resources/");
     }
 }

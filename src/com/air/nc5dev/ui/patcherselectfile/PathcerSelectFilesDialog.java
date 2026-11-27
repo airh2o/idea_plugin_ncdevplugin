@@ -90,7 +90,8 @@ public class PathcerSelectFilesDialog extends DialogWrapper {
         table.setAutoResizeMode(BaseSimpleListTable.AUTO_RESIZE_OFF);
         table.getEmptyText().setText("从项目树右键加入，或点击「添加文件 / 目录」");
         int[] widths = {155, 245, 300, 160, 70, 75};
-        for (int i = 0; i < widths.length; i++) table.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
+        for (int i = 0; i < widths.length; i++)
+            table.getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
         table.getSelectionModel().addListSelectionListener(event -> refreshStatus());
         table.addMouseListener(new PatcherSelectFilesTableMouseListenerImpl(this));
         sorter.addRowSorterListener(event -> refreshStatus());
@@ -150,7 +151,8 @@ public class PathcerSelectFilesDialog extends DialogWrapper {
             for (PatcherSelectFileVO entry : entries) {
                 String path = entry.getPath();
                 String relative = FileUtil.getRelativePath(project.getBasePath(), path, '/');
-                model.addRow(new Object[]{new File(path).getName(), relative, path, entry.getMemo(), entry.getSort(), status(path)});
+                model.addRow(new Object[]{new File(path).getName(), relative, path, entry.getMemo(), entry.getSort(),
+                        status(path)});
             }
             refreshStatus();
         } catch (RuntimeException error) {
@@ -241,7 +243,8 @@ public class PathcerSelectFilesDialog extends DialogWrapper {
     }
 
     private void editSelection(List<PatcherSelectFileVO> selection, Consumer<PatcherSelectFileVO> change) {
-        Set<String> paths = selection.stream().map(row -> PatcherDialog.patchSelectionKey(row.getPath())).collect(Collectors.toSet());
+        Set<String> paths =
+                selection.stream().map(row -> PatcherDialog.patchSelectionKey(row.getPath())).collect(Collectors.toSet());
         List<PatcherSelectFileVO> current = PatcherDialog.getForceAddSelectFiles(project);
         current.stream().filter(row -> paths.contains(PatcherDialog.patchSelectionKey(row.getPath()))).forEach(change);
         PatcherDialog.setSelectFiles(project, current);
@@ -273,7 +276,8 @@ public class PathcerSelectFilesDialog extends DialogWrapper {
     }
 
     void copyPaths() {
-        String paths = selectedFiles().stream().map(PatcherSelectFileVO::getPath).collect(Collectors.joining(System.lineSeparator()));
+        String paths =
+                selectedFiles().stream().map(PatcherSelectFileVO::getPath).collect(Collectors.joining(System.lineSeparator()));
         if (paths.isEmpty()) return;
         CopyPasteManager.getInstance().setContents(new StringSelection(paths));
         summary.setText("已复制 " + table.getSelectedRowCount() + " 项源路径");

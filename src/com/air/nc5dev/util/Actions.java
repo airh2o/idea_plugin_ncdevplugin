@@ -86,6 +86,7 @@ public class Actions {
     public LogMoveDownAction getTailLineAction() {
         return tailLineAction;
     }
+
     public AnAction getShowWhenErrorAction() {
         return showWhenErrorAction;
     }

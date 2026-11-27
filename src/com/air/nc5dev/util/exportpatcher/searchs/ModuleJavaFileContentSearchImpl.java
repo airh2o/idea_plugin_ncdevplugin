@@ -230,7 +230,8 @@ public abstract class ModuleJavaFileContentSearchImpl extends AbstractContentSea
                     variables.put("classfiledir", configKey);
                     variables.put("sourcepackge", sourcePackge == null ? "" : sourcePackge.getPath());
                     variables.put("sourcebasedirfile", "");
-                    variables.put("module", module == null || module.getModule() == null ? "" : module.getModule().getName());
+                    variables.put("module", module == null || module.getModule() == null ? "" :
+                            module.getModule().getName());
 
                     path = SimpleFormulaUtil.executeFormula(outModuleName, variables, path);
                 } catch (Throwable e) {
@@ -378,7 +379,8 @@ public abstract class ModuleJavaFileContentSearchImpl extends AbstractContentSea
                     variables.put("classfiledir", classFileDir == null ? "" : classFileDir.getPath());
                     variables.put("sourcepackge", sourcePackge == null ? "" : sourcePackge.getPath());
                     variables.put("sourcebasedirfile", sourceBaseDirFile == null ? "" : sourceBaseDirFile.getPath());
-                    variables.put("module", module == null ? "" : StringUtil.get(module.getConfigName(), module.getModule() == null ? "" : module.getModule().getName()));
+                    variables.put("module", module == null ? "" : StringUtil.get(module.getConfigName(),
+                            module.getModule() == null ? "" : module.getModule().getName()));
 
                     path = SimpleFormulaUtil.executeFormula(outModuleName, variables, path);
                 } catch (Throwable e) {
@@ -502,7 +504,8 @@ public abstract class ModuleJavaFileContentSearchImpl extends AbstractContentSea
                     variables.put("classfiledir", classFileDir == null ? "" : classFileDir.getPath());
                     variables.put("sourcepackge", sourcePackge == null ? "" : sourcePackge.getPath());
                     variables.put("sourcebasedirfile", sourceBaseDirFile == null ? "" : sourceBaseDirFile.getPath());
-                    variables.put("module", module == null ? "" : StringUtil.get(module.getConfigName(), module.getModule() == null ? "" : module.getModule().getName()));
+                    variables.put("module", module == null ? "" : StringUtil.get(module.getConfigName(),
+                            module.getModule() == null ? "" : module.getModule().getName()));
 
                     path = SimpleFormulaUtil.executeFormula(outModuleName, variables, path);
                 } catch (Throwable e) {
@@ -536,7 +539,8 @@ public abstract class ModuleJavaFileContentSearchImpl extends AbstractContentSea
             }
 
             //复制class 这个麻烦，要正确导出匿名类。 如果是 一个java多个类 反人类写法不考虑让用户手工处理！
-            File topClassOutDir = new File(CompilerModuleExtension.getInstance(module.getModule()).getCompilerOutputPath().getPath());
+            File topClassOutDir =
+                    new File(CompilerModuleExtension.getInstance(module.getModule()).getCompilerOutputPath().getPath());
             List<File> classFiles = getJavaClassByClassName(javaFullClassName, classFileDir);
             for (File classFile : classFiles) {
                 contentVO.addOutFiles(

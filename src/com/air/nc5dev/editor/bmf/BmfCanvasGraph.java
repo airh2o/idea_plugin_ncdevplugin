@@ -3,25 +3,12 @@ package com.air.nc5dev.editor.bmf;
 import com.intellij.ui.JBColor;
 import org.dom4j.Element;
 
-import javax.swing.JComponent;
-import javax.swing.JPopupMenu;
-import javax.swing.ToolTipManager;
-import javax.swing.UIManager;
-import java.awt.BasicStroke;
-import java.awt.Color;
-import java.awt.Dimension;
-import java.awt.Cursor;
-import java.awt.Font;
-import java.awt.FontMetrics;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.Point;
-import java.awt.Rectangle;
-import java.awt.RenderingHints;
+import javax.swing.*;
+import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.awt.geom.Line2D;
 import java.awt.geom.Arc2D;
+import java.awt.geom.Line2D;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,8 +38,14 @@ final class BmfCanvasGraph extends JComponent {
     private Consumer<Element> connect;
     private Element connectionStart;
     private Function<Element, JPopupMenu> contextMenu;
+    // 空白处拖拽平移画布视口：记录按下时的鼠标位置和视口滚动位置。
+    // Panning on blank space: remember press point and viewport position at press time.
+    private Point panStart;
+    private Point panViewportStart;
+    private static final Cursor PAN_CURSOR = Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR);
 
-    BmfCanvasGraph(BmfCanvasDocument model, Consumer<Element> select, Runnable changed, Function<Element, String> tooltip) {
+    BmfCanvasGraph(BmfCanvasDocument model, Consumer<Element> select, Runnable changed,
+                   Function<Element, String> tooltip) {
         this.model = model;
         this.select = select;
         this.changed = changed;
@@ -71,7 +64,23 @@ final class BmfCanvasGraph extends JComponent {
                     return;
                 }
                 select.accept(hit == null ? hitRelation(point) : hit);
-                if (hit == null) return;
+                if (hit == null) {
+                    // 空白处按下：启动视口平移（拖拽移动整个画布，而非移动节点）。
+                    // Blank press starts viewport panning (drag moves the whole canvas, not a node).
+                    JScrollPane pane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class,
+                            BmfCanvasGraph.this);
+                    if (pane != null && pane.getViewport() != null) {
+                        // 用屏幕绝对坐标记录起点：视口滚动后组件坐标会改变，用组件坐标算位移会被抵消导致抖动。
+                        // Use screen coordinates: component coords shift as the viewport scrolls, causing jitter.
+                        panStart = event.getLocationOnScreen();
+                        panViewportStart = pane.getViewport().getViewPosition();
+                        // 离屏缓冲滚动：自定义绘制画布用 BLIT 会在拖拽时出现闪烁/撕裂。
+                        // Backing-store scrolling avoids blit flicker on this custom-painted canvas.
+                        pane.getViewport().setScrollMode(JViewport.BACKINGSTORE_SCROLL_MODE);
+                        setCursor(PAN_CURSOR);
+                    }
+                    return;
+                }
                 Rectangle bounds = positions().get(hit);
                 Point mouse = toModel(event.getPoint());
                 press = new Point(mouse.x - bounds.x, mouse.y - bounds.y);
@@ -80,6 +89,21 @@ final class BmfCanvasGraph extends JComponent {
 
             @Override
             public void mouseDragged(MouseEvent event) {
+                if (panStart != null) {
+                    // 鼠标右移/下移时视口反向滚动，内容跟着鼠标走。
+                    // Viewport scrolls opposite the pointer so the canvas follows the mouse.
+                    JScrollPane pane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class,
+                            BmfCanvasGraph.this);
+                    if (pane != null && pane.getViewport() != null) {
+                        Point screen = event.getLocationOnScreen();
+                        int dx = screen.x - panStart.x;
+                        int dy = screen.y - panStart.y;
+                        int x = Math.max(0, panViewportStart.x - dx);
+                        int y = Math.max(0, panViewportStart.y - dy);
+                        pane.getViewport().setViewPosition(new Point(x, y));
+                    }
+                    return;
+                }
                 if (dragging == null) return;
                 Point mouse = toModel(event.getPoint());
                 dragAt = new Point(Math.max(0, mouse.x - press.x), Math.max(0, mouse.y - press.y));
@@ -87,8 +111,24 @@ final class BmfCanvasGraph extends JComponent {
             }
 
             @Override
+            public void mouseMoved(MouseEvent event) {
+                // 连接工具优先保持十字光标；平移过程中不改光标；空白处显示可移动光标。
+                // Keep crosshair for connection tool; don't change cursor mid-pan; show move cursor on blank space.
+                if (connect != null || panStart != null) return;
+                setCursor(hit(toModel(event.getPoint())) == null ? PAN_CURSOR
+                        : Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR));
+            }
+
+            @Override
             public void mouseReleased(MouseEvent event) {
                 if (showContextMenu(event)) return;
+                if (panStart != null) {
+                    panStart = null;
+                    panViewportStart = null;
+                    setCursor(connect == null ? Cursor.getPredefinedCursor(Cursor.DEFAULT_CURSOR)
+                            : Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
+                    return;
+                }
                 if (dragging != null && dragAt != null) {
                     BmfCanvasDocument.move(dragging, dragAt);
                     changed.run();
@@ -239,7 +279,9 @@ final class BmfCanvasGraph extends JComponent {
                 Element to = nodes.get(attr(relation, "target"));
                 if (from != null && to != null) {
                     if (from == to) drawSelfAssociation(canvas, boxes.get(from), from == active || relation == active);
-                    else drawRelation(canvas, relation, boxes.get(from), boxes.get(to), from == active || to == active || relation == active);
+                    else
+                        drawRelation(canvas, relation, boxes.get(from), boxes.get(to),
+                                from == active || to == active || relation == active);
                 }
             }
             boxes.forEach((node, box) -> drawNode(canvas, node, box));
@@ -258,14 +300,16 @@ final class BmfCanvasGraph extends JComponent {
         canvas.draw(new Arc2D.Double(x, y, 32, 30, -105, 210, Arc2D.OPEN));
     }
 
-    private void drawRelation(Graphics2D canvas, Element relation, Rectangle source, Rectangle target, boolean highlighted) {
+    private void drawRelation(Graphics2D canvas, Element relation, Rectangle source, Rectangle target,
+                              boolean highlighted) {
         Point start = edge(source, target);
         Point end = edge(target, source);
         String tag = relation.getName().toLowerCase(java.util.Locale.ROOT);
         boolean interfaceLink = tag.contains("itf") || tag.equals("dependconnection") || tag.equals("noteconnection");
         canvas.setColor(highlighted ? ENTITY : new JBColor(new Color(143, 155, 178), new Color(123, 140, 159)));
         canvas.setStroke(interfaceLink
-                ? new BasicStroke(highlighted ? 2.2f : 1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1, new float[]{5, 4}, 0)
+                ? new BasicStroke(highlighted ? 2.2f : 1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1,
+                new float[]{5, 4}, 0)
                 : new BasicStroke(highlighted ? 2.2f : 1.3f));
         List<Point> points = route(relation, start, end);
         for (int i = 1; i < points.size(); i++) {

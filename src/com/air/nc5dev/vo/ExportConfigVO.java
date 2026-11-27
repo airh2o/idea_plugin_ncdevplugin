@@ -79,7 +79,9 @@ public class ExportConfigVO {
      * 是否导出到hotwebbs下的模块的 比如 hotwebs\ncchr\WEB-INF\classes
      */
     public boolean privateToModuleHotwebs = false;
-    /** hotwebs下模块命，默认 nccloud */
+    /**
+     * hotwebs下模块命，默认 nccloud
+     */
     public String moduleHotwebsName = "nccloud";
 
     /**

@@ -30,7 +30,9 @@ public final class NcSearchQuery {
                 .distinct().collect(Collectors.toList());
     }
 
-    public boolean isEmpty() { return text.isEmpty(); }
+    public boolean isEmpty() {
+        return text.isEmpty();
+    }
 
     public int score(Object... values) {
         return scoreTerms(false, values);
@@ -52,7 +54,8 @@ public final class NcSearchQuery {
             else if (folded.contains(compact)) best = Math.max(best, 60);
         }
         if (best >= 0) return best;
-        long count = terms.stream().filter(token -> Arrays.stream(labels).anyMatch(label -> label.contains(token))).count();
+        long count =
+                terms.stream().filter(token -> Arrays.stream(labels).anyMatch(label -> label.contains(token))).count();
         return (anyTerm ? count > 0 : count == terms.size()) ? 40 : -1;
     }
 
@@ -62,7 +65,8 @@ public final class NcSearchQuery {
         String group = Arrays.stream(columns).map(column -> "lower(" + column + ") like ? escape '!'")
                 .collect(Collectors.joining(" or ", "(", ")"));
         String filter = sqlTerms.stream().map(term -> group).collect(Collectors.joining(" and "));
-        return hasFoldedRank() ? "((" + filter + ") or " + rankGroup(columns, true, " like ? escape '!'") + ")" : filter;
+        return hasFoldedRank() ? "((" + filter + ") or " + rankGroup(columns, true, " like ? escape '!'") + ")" :
+                filter;
     }
 
     public String sqlRank(String... columns) {
@@ -94,7 +98,9 @@ public final class NcSearchQuery {
         }
     }
 
-    private boolean hasFoldedRank() { return !compact.isEmpty() && !compact.equals(text); }
+    private boolean hasFoldedRank() {
+        return !compact.isEmpty() && !compact.equals(text);
+    }
 
     private static String rankGroup(String[] columns, boolean folded, String operator) {
         return Arrays.stream(columns).map(column -> {

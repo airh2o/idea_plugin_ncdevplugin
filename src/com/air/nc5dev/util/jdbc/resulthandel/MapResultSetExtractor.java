@@ -20,6 +20,7 @@ import java.util.Map;
 public interface MapResultSetExtractor<T> {
     /**
      * 把jdbc查询结果行数据，转换成需要的东西
+     *
      * @param rows jdbc查询出的原始多行 数据
      * @return 你需要的vo对象
      * @throws SQLException

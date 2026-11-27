@@ -108,7 +108,7 @@ public class CheckstyleProjectService {
     public CheckstyleActions getCheckstyleInstance() {
         try {
             synchronized (project) {
-               // return checkstyleClassLoaderContainer().loadCheckstyleImpl();
+                // return checkstyleClassLoaderContainer().loadCheckstyleImpl();
                 return new CheckstyleActionsImpl(project, this);
             }
         } catch (CheckStylePluginException e) {

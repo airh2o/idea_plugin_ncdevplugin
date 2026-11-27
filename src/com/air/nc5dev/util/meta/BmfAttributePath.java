@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.Objects;
 
 public final class BmfAttributePath {
-    private BmfAttributePath() {}
+    private BmfAttributePath() {
+    }
 
     // 扩展映射由父属性的类型解析子实体，不使用子表名称猜测关系。
     // Resolve the child entity by the parent property's type ID, independent of its table name.
@@ -26,7 +27,8 @@ public final class BmfAttributePath {
 
     public static Element fieldById(Element entity, String id) {
         return id == null || id.isBlank() ? null
-                : fields(entity).stream().filter(field -> id.equals(field.attributeValue("id"))).findFirst().orElse(null);
+                :
+                fields(entity).stream().filter(field -> id.equals(field.attributeValue("id"))).findFirst().orElse(null);
     }
 
     public static String format(Element parentField, Element childField) {
@@ -44,7 +46,8 @@ public final class BmfAttributePath {
             Element mappings = entity.element("busimaps");
             if (mappings == null) continue;
             for (Element mapping : mappings.elements("busimap")) {
-                if (!id.equals(mapping.attributeValue("attrid")) && !id.equals(mapping.attributeValue("attrpathid"))) continue;
+                if (!id.equals(mapping.attributeValue("attrid")) && !id.equals(mapping.attributeValue("attrpathid")))
+                    continue;
                 Element parent = fieldById(entity, mapping.attributeValue("attrid"));
                 Element child = fieldById(childEntity(entity, parent), mapping.attributeValue("attrpathid"));
                 if (child != null) mapping.addAttribute("attrpath", format(parent, child));

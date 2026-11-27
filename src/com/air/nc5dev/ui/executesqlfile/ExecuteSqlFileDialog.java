@@ -210,10 +210,12 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
                             .map(v -> v.getDataSourceName() + '/' + v.getUser())
                             .collect(Collectors.toList())
             ));
-            comboBox_dataSourceIndex.setSelectedIndex(NCPropXmlUtil.getDefaultDataSourceIndex(getProject(), dataSourceVOS));
+            comboBox_dataSourceIndex.setSelectedIndex(NCPropXmlUtil.getDefaultDataSourceIndex(getProject(),
+                    dataSourceVOS));
             DialogForm.addInput(jbxxp, comboBox_dataSourceIndex, 1, 4, 1);
             JButton button_TestDb = TemporaryDatabaseDialog.testButton(project,
-                    () -> TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex, index -> NCPropXmlUtil.getDataSource(getProject(), index)));
+                    () -> TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex,
+                            index -> NCPropXmlUtil.getDataSource(getProject(), index)));
             DialogForm.addControl(jbxxp, button_TestDb, 2, 4, 1);
             DialogForm.addControl(jbxxp,
                     TemporaryDatabaseDialog.selectorButton(project, comboBox_dataSourceIndex), 3, 4, 0);
@@ -376,8 +378,10 @@ public class ExecuteSqlFileDialog extends DialogWrapper {
         }
 
         // 执行时读取当前选中的连接，使临时连接和默认源走同一个 SQL 执行入口。
-        // Resolve the connection at execution time so both temporary and default sources use the same SQL execution path.
-        final NCDataSourceVO dataSourceVO = TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex, index -> NCPropXmlUtil.getDataSource(getProject(), index));
+        // Resolve the connection at execution time so both temporary and default sources use the same SQL execution
+        // path.
+        final NCDataSourceVO dataSourceVO = TemporaryDatabaseDialog.selected(comboBox_dataSourceIndex,
+                index -> NCPropXmlUtil.getDataSource(getProject(), index));
         if (dataSourceVO == null) {
             Messages.showErrorDialog(getProject(), "请选择 NC 数据源或录入临时连接", "执行 SQL");
             return;

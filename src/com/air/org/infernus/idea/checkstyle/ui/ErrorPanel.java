@@ -35,7 +35,8 @@ public class ErrorPanel extends JPanel {
         errorField.setWrapStyleWord(true);
         errorField.setLineWrap(true);
 
-        final JScrollPane errorScrollPane = new JBScrollPane(errorField, VERTICAL_SCROLLBAR_ALWAYS, HORIZONTAL_SCROLLBAR_ALWAYS);
+        final JScrollPane errorScrollPane = new JBScrollPane(errorField, VERTICAL_SCROLLBAR_ALWAYS,
+                HORIZONTAL_SCROLLBAR_ALWAYS);
         add(errorScrollPane, BorderLayout.CENTER);
     }
 

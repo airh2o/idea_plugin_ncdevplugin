@@ -53,7 +53,8 @@ public class NccActionSearchToolWindow implements ToolWindowFactory {
                         protected void textChanged(@NotNull DocumentEvent event) {
                             NcSearchQuery query = new NcSearchQuery(restListForm.getRequestSearch().getText());
                             List<RequestPath> requests = RequestPathUtil.findAllRequestInProject(project).stream()
-                                    .map(item -> Map.entry(item, query.score(item.getPath(), item.getMethod(), item.getModuleName())))
+                                    .map(item -> Map.entry(item, query.score(item.getPath(), item.getMethod(),
+                                            item.getModuleName())))
                                     .filter(match -> match.getValue() >= 0)
                                     .sorted(Map.Entry.<RequestPath, Integer>comparingByValue(Comparator.reverseOrder()))
                                     .map(Map.Entry::getKey).collect(Collectors.toList());
@@ -63,7 +64,8 @@ public class NccActionSearchToolWindow implements ToolWindowFactory {
                     });
 
                     // 自定义list渲染器
-                    jbList.setCellRenderer((ListCellRenderer<? super RequestPath>) (list, value, index, isSelected, cellHasFocus) -> {
+                    jbList.setCellRenderer((ListCellRenderer<? super RequestPath>) (list, value, index, isSelected,
+                                                                                    cellHasFocus) -> {
                         RequestPath requestPath = value;
                         JLabel jLabel = new JLabel(requestPath.getMethod() + " " + requestPath.getPath());
                         if (cellHasFocus || isSelected) {

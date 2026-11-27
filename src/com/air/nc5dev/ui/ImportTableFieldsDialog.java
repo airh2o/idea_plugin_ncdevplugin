@@ -133,10 +133,13 @@ public final class ImportTableFieldsDialog extends DialogWrapper {
     private static void showPreview(Project project, List<PropertyDTO> fields, Consumer<List<PropertyDTO>> apply) {
         DefaultTableModel model = new DefaultTableModel(
                 new Object[]{"导入", "字段", "显示名称", "类型", "长度", "小数位", "可空", "主键"}, 0) {
-            @Override public Class<?> getColumnClass(int column) {
+            @Override
+            public Class<?> getColumnClass(int column) {
                 return column == 0 || column >= 6 ? Boolean.class : Object.class;
             }
-            @Override public boolean isCellEditable(int row, int column) {
+
+            @Override
+            public boolean isCellEditable(int row, int column) {
                 return column == 0;
             }
         };

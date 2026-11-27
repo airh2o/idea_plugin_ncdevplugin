@@ -9,7 +9,8 @@ package com.air.org.infernus.idea.checkstyle.csapi;
  * <p>It is important to make sure that these objects do not outlive the classloader that loaded them (at least not by
  * much). When the Checkstyle version is changed in the configuration, all objects which implement this interface
  * must be discarded. The new classloader with the new Checkstyle version would not be able to use them and
- * {@link com.air.org.infernus.idea.checkstyle.exception.CheckstyleVersionMixException CheckstyleVersionMixException}s would
+ * {@link com.air.org.infernus.idea.checkstyle.exception.CheckstyleVersionMixException CheckstyleVersionMixException}
+ * s would
  * result.</p>
  */
 public interface CheckstyleInternalObject {

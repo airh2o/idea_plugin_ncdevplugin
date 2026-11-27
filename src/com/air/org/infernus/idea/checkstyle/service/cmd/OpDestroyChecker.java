@@ -7,7 +7,9 @@ package com.air.org.infernus.idea.checkstyle.service.cmd;
 
 import com.intellij.openapi.diagnostic.Logger;
 import com.intellij.openapi.project.Project;
+
 import java.util.concurrent.TimeUnit;
+
 import com.air.org.infernus.idea.checkstyle.csapi.CheckstyleInternalObject;
 import com.air.org.infernus.idea.checkstyle.exception.CheckstyleVersionMixException;
 import com.air.org.infernus.idea.checkstyle.service.entities.HasChecker;
@@ -22,7 +24,7 @@ public class OpDestroyChecker implements CheckstyleCommand<Void> {
         if (!(checker instanceof HasChecker)) {
             throw new CheckstyleVersionMixException(HasChecker.class, checker);
         } else {
-            this.hasChecker = (HasChecker)checker;
+            this.hasChecker = (HasChecker) checker;
         }
     }
 

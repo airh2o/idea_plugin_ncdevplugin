@@ -71,7 +71,8 @@ public class Descriptor {
     @NotNull
     public Optional<ConfigurationLocation> findIn(@NotNull final Collection<ConfigurationLocation> locations,
                                                   @NotNull final Project project) {
-        // This is a horrid hack to get around IDEA resolving $PROJECT_DIR$ in descriptors, hence we need to do the whole load
+        // This is a horrid hack to get around IDEA resolving $PROJECT_DIR$ in descriptors, hence we need to do the
+        // whole load
         // logic to make things consistent
         // Ideally we should switch from descriptors to GUIDs or similar to avoid such things, although we'd
         // still need the logic for legacy values
@@ -93,7 +94,8 @@ public class Descriptor {
         this.scope = scope;
     }
 
-    public @NotNull ConfigurationLocation toConfigurationLocation(@NotNull final Project project) {
+    public @NotNull
+    ConfigurationLocation toConfigurationLocation(@NotNull final Project project) {
         return configurationLocationFactory(project).create(
                 project,
                 UUID.randomUUID().toString(),

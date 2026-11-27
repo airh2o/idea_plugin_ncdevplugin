@@ -93,7 +93,8 @@ public class ScanFiles implements Callable<Map<PsiFile, List<Problem>>> {
             return scanFailedWithError(e, false);
         } catch (final Throwable e) {
             LOG.warn("An error occurred while scanning a file.", e);
-            return scanFailedWithError(new CheckStylePluginException("An error occurred while scanning a file.", e), true);
+            return scanFailedWithError(new CheckStylePluginException("An error occurred while scanning a file.", e),
+                    true);
         }
     }
 
@@ -150,7 +151,8 @@ public class ScanFiles implements Callable<Map<PsiFile, List<Problem>>> {
                 continue;
             }
 
-            final List<ConfigurationLocationResult> locationResults = configurationLocation(overrideConfigLocation, module);
+            final List<ConfigurationLocationResult> locationResults = configurationLocation(overrideConfigLocation,
+                    module);
             if (locationResults.isEmpty()) {
                 return pair(resultOf(NOT_PRESENT), emptyMap());
             }
@@ -204,12 +206,14 @@ public class ScanFiles implements Callable<Map<PsiFile, List<Problem>>> {
                                                    final List<ConfigurationLocation> configurationLocations) {
         final List<ScannableFile> scannableFiles = new ArrayList<>();
         try {
-            scannableFiles.addAll(ScannableFile.createAndValidate(filesToScan, module.getProject(), module, this.overrideConfigLocation));
+            scannableFiles.addAll(ScannableFile.createAndValidate(filesToScan, module.getProject(), module,
+                    this.overrideConfigLocation));
 
             return configurationLocations.stream()
                     .map(configurationLocation -> checkerFactory().checker(module, configurationLocation)
-                    .map(checker -> checker.scan(scannableFiles, configurationManager().getCurrent().isSuppressErrors()))
-                    .orElseThrow(() -> new CheckStylePluginException("Could not create checker")))
+                            .map(checker -> checker.scan(scannableFiles,
+                                    configurationManager().getCurrent().isSuppressErrors()))
+                            .orElseThrow(() -> new CheckStylePluginException("Could not create checker")))
                     .flatMap(e -> e.entrySet().stream())
                     .collect(Collectors.toMap(
                             Map.Entry::getKey,

@@ -314,13 +314,13 @@ public class NCCActionURLSearchUI extends DialogWrapper {
             } else if (comboBox_type.getSelectedIndex() == 2
                     && r.getType() == NCCActionInfoVO.TYPE_UPM) {
                 vs.add(r);
-            }else if (comboBox_type.getSelectedIndex() == 3
+            } else if (comboBox_type.getSelectedIndex() == 3
                     && r.getType() == NCCActionInfoVO.TYPE_SERVLET) {
                 vs.add(r);
-            }else if (comboBox_type.getSelectedIndex() == 4
+            } else if (comboBox_type.getSelectedIndex() == 4
                     && r.getType() == NCCActionInfoVO.TYPE_SPRINTMVC) {
                 vs.add(r);
-            }else if (comboBox_type.getSelectedIndex() == 5
+            } else if (comboBox_type.getSelectedIndex() == 5
                     && r.getType() == NCCActionInfoVO.TYPE_JAXRS) {
                 vs.add(r);
             }

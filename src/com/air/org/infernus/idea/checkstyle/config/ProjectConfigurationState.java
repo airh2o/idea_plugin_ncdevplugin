@@ -156,7 +156,8 @@ public class ProjectConfigurationState implements PersistentStateComponent<Proje
 
         @NotNull
         private TreeSet<com.air.org.infernus.idea.checkstyle.model.ConfigurationLocation> deserialiseLocations(@NotNull final Project project) {
-            TreeSet<com.air.org.infernus.idea.checkstyle.model.ConfigurationLocation> configurationLocations = requireNonNullElseGet(this.locations, () -> new ArrayList<ConfigurationLocation>()).stream()
+            TreeSet<com.air.org.infernus.idea.checkstyle.model.ConfigurationLocation> configurationLocations =
+                    requireNonNullElseGet(this.locations, () -> new ArrayList<ConfigurationLocation>()).stream()
                     .map(location -> deserialiseLocation(project, location))
                     .filter(Objects::nonNull)
                     .collect(Collectors.toCollection(TreeSet::new));
@@ -186,13 +187,14 @@ public class ProjectConfigurationState implements PersistentStateComponent<Proje
 
         @Nullable
         private com.air.org.infernus.idea.checkstyle.model.ConfigurationLocation deserialiseLocation(@NotNull final Project project,
-                                                                                             @Nullable final ConfigurationLocation location) {
+                                                                                                     @Nullable final ConfigurationLocation location) {
             if (location == null) {
                 return null;
             }
 
             try {
-                com.air.org.infernus.idea.checkstyle.model.ConfigurationLocation configurationLocation = configurationLocationFactory(project).create(
+                com.air.org.infernus.idea.checkstyle.model.ConfigurationLocation configurationLocation =
+                        configurationLocationFactory(project).create(
                         project,
                         location.id,
                         ConfigurationType.parse(location.type),

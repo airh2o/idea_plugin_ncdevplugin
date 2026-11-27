@@ -157,8 +157,10 @@ public class ProjectOpenListener implements StartupActivity.DumbAware {
 
                 if (identifier == KEY_F3) {
                     try {
-                        Process p = Runtime.getRuntime().exec(StringUtil.splitTrim(ProjectNCConfigUtil.getConfigValue("GLOBAL_HOTKEY_F3_RUN")
-                                , " ").toArray(new String[0]));
+                        Process p =
+                                Runtime.getRuntime().exec(StringUtil.splitTrim(ProjectNCConfigUtil.getConfigValue(
+                                                "GLOBAL_HOTKEY_F3_RUN")
+                                        , " ").toArray(new String[0]));
                         Scanner scanner = new Scanner(p.getInputStream());
                         while (scanner.hasNextLine()) {
                             System.out.println(scanner.nextLine());
@@ -171,8 +173,10 @@ public class ProjectOpenListener implements StartupActivity.DumbAware {
                     }
                 } else if (identifier == KEY_F4) {
                     try {
-                        Process p = Runtime.getRuntime().exec(StringUtil.splitTrim(ProjectNCConfigUtil.getConfigValue("GLOBAL_HOTKEY_F4_RUN")
-                                , " ").toArray(new String[0]));
+                        Process p =
+                                Runtime.getRuntime().exec(StringUtil.splitTrim(ProjectNCConfigUtil.getConfigValue(
+                                                "GLOBAL_HOTKEY_F4_RUN")
+                                        , " ").toArray(new String[0]));
                         Scanner scanner = new Scanner(p.getInputStream());
                         while (scanner.hasNextLine()) {
                             System.out.println(scanner.nextLine());

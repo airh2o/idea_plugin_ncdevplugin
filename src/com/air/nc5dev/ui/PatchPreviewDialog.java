@@ -98,7 +98,8 @@ final class PatchPreviewDialog extends DialogWrapper {
         this.sqlEnabled = sqlEnabled;
         this.rebuildFrontend = rebuildFrontend;
         this.export = export;
-        countsByPath = entries.stream().collect(Collectors.groupingBy(row -> row.path, LinkedHashMap::new, Collectors.counting()));
+        countsByPath = entries.stream().collect(Collectors.groupingBy(row -> row.path, LinkedHashMap::new,
+                Collectors.counting()));
         // 普通文件默认勾选，冲突目标由用户选择一个来源，避免隐式覆盖。
         // Select ordinary files by default and require an explicit source for collisions to avoid silent overwrites.
         entries.stream().filter(PatchPreviewEntry::isSelectable).filter(row -> countsByPath.get(row.path) == 1)
@@ -150,7 +151,7 @@ final class PatchPreviewDialog extends DialogWrapper {
         table.getTree().setCellRenderer(new DefaultTreeCellRenderer() {
             @Override
             public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected, boolean expanded,
-                                                           boolean leaf, int row, boolean focus) {
+                                                          boolean leaf, int row, boolean focus) {
                 super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, focus);
                 Node node = (Node) value;
                 if (node.archive) setIcon(AllIcons.FileTypes.Archive);
@@ -162,7 +163,8 @@ final class PatchPreviewDialog extends DialogWrapper {
         table.getEmptyText().setText("没有匹配的补丁项");
         table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         int[] widths = {335, 60, 380, 420, 165};
-        for (int col = 0; col < widths.length; col++) table.getColumnModel().getColumn(col).setPreferredWidth(JBUI.scale(widths[col]));
+        for (int col = 0; col < widths.length; col++)
+            table.getColumnModel().getColumn(col).setPreferredWidth(JBUI.scale(widths[col]));
         table.getColumnModel().getColumn(1).setMinWidth(JBUI.scale(50));
         table.getColumnModel().getColumn(1).setMaxWidth(JBUI.scale(75));
         TableColumnWidths.install(table);
@@ -180,7 +182,8 @@ final class PatchPreviewDialog extends DialogWrapper {
             checkBox.setVisible(true);
             long count = selectable.stream().filter(checked::contains).count();
             checkBox.setState(count == 0 ? ThreeStateCheckBox.State.NOT_SELECTED
-                    : count == selectable.size() ? ThreeStateCheckBox.State.SELECTED : ThreeStateCheckBox.State.DONT_CARE);
+                    : count == selectable.size() ? ThreeStateCheckBox.State.SELECTED :
+                    ThreeStateCheckBox.State.DONT_CARE);
             return checkBox;
         });
         table.addMouseListener(new MouseAdapter() {
@@ -375,7 +378,8 @@ final class PatchPreviewDialog extends DialogWrapper {
     private static ColumnInfo[] columns() {
         return new ColumnInfo[]{column("补丁目录 / 文件", node -> node.label, TreeTableModel.class),
                 column("勾选", node -> "", String.class), column("补丁内相对路径", node -> node.path, String.class),
-                column("源文件 / 生成方式", node -> node.source, String.class), column("检查", node -> node.status, String.class)};
+                column("源文件 / 生成方式", node -> node.source, String.class), column("检查", node -> node.status,
+                String.class)};
     }
 
     private static ColumnInfo<Node, String> column(String name, Function<Node, String> value, Class<?> type) {
@@ -408,7 +412,8 @@ final class PatchPreviewDialog extends DialogWrapper {
         final String status;
         final List<PatchPreviewEntry> selectable = new ArrayList<>();
 
-        Node(String label, String path, boolean folder, boolean archive, PatchPreviewEntry entry, String source, String status) {
+        Node(String label, String path, boolean folder, boolean archive, PatchPreviewEntry entry, String source,
+             String status) {
             super(label);
             this.label = label;
             this.path = path;

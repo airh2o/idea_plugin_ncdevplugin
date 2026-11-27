@@ -30,14 +30,17 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-/** 将外部 NC HOME 作为 Project 树的浏览节点。 Attach NC HOME to Project view as a browsable directory. */
+/**
+ * 将外部 NC HOME 作为 Project 树的浏览节点。 Attach NC HOME to Project view as a browsable directory.
+ */
 public final class NcHomeProjectTreeProvider implements TreeStructureProvider, DumbAware {
     private volatile String warmingPath;
 
     @Override
-    public @NotNull Collection<AbstractTreeNode<?>> modify(@NotNull AbstractTreeNode<?> parent,
-                                                            @NotNull Collection<AbstractTreeNode<?>> children,
-                                                            @NotNull ViewSettings settings) {
+    public @NotNull
+    Collection<AbstractTreeNode<?>> modify(@NotNull AbstractTreeNode<?> parent,
+                                           @NotNull Collection<AbstractTreeNode<?>> children,
+                                           @NotNull ViewSettings settings) {
         if (!(parent instanceof ProjectViewProjectNode)) return children;
         Project project = parent.getProject();
         if (project == null || project.isDisposed()) return children;
@@ -55,7 +58,8 @@ public final class NcHomeProjectTreeProvider implements TreeStructureProvider, D
             }
             return children;
         }
-        if (!directory.isDirectory() || children.stream().anyMatch(node -> node.canRepresent(directory))) return children;
+        if (!directory.isDirectory() || children.stream().anyMatch(node -> node.canRepresent(directory)))
+            return children;
         PsiDirectory psi = PsiManager.getInstance(project).findDirectory(directory);
         if (psi == null) return children;
         List<AbstractTreeNode<?>> result = new ArrayList<>(children);
@@ -115,7 +119,8 @@ public final class NcHomeProjectTreeProvider implements TreeStructureProvider, D
             for (VirtualFile child : directory.getVirtualFile().getChildren()) {
                 if (child.isDirectory()) {
                     PsiDirectory subdirectory = manager.findDirectory(child);
-                    if (subdirectory != null) children.add(new HomeDirectoryNode(getProject(), subdirectory, getSettings(), false));
+                    if (subdirectory != null)
+                        children.add(new HomeDirectoryNode(getProject(), subdirectory, getSettings(), false));
                 } else {
                     PsiFile file = manager.findFile(child);
                     if (file != null) children.add(new PsiFileNode(getProject(), file, getSettings()));

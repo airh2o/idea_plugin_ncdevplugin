@@ -62,7 +62,8 @@ public class ConnectionUtil {
             return DriverManager.getConnection(ds.getDatabaseUrl().trim(), ds.getUser(), ds.getPassword());
         } catch (SQLException e) {
             // 只有存在原始密文时才尝试旧版解密回退，临时连接失败时保留原始 JDBC 异常。
-            // Retry with legacy decryption only when encrypted credentials exist, preserving the JDBC error for temporary connections.
+            // Retry with legacy decryption only when encrypted credentials exist, preserving the JDBC error for
+            // temporary connections.
             if (StringUtils.isBlank(ds.getPasswordOrgin())) {
                 throw e;
             }

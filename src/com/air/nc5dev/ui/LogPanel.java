@@ -21,62 +21,62 @@ import com.intellij.tools.SimpleActionGroup;
 import javax.swing.Box;
 
 public class LogPanel extends SimpleToolWindowPanel {
-  public static final String ID = "ToolWindowFactory";
-  private final ToolWindow toolWindow;
-  private final Project project;
+    public static final String ID = "ToolWindowFactory";
+    private final ToolWindow toolWindow;
+    private final Project project;
 
-  private ActionToolbar mainToolbar;
+    private ActionToolbar mainToolbar;
 
-  public LogPanel(ToolWindow toolWindow, Project project) {
-    super(false, true);
-    this.toolWindow = toolWindow;
-    this.project = project;
+    public LogPanel(ToolWindow toolWindow, Project project) {
+        super(false, true);
+        this.toolWindow = toolWindow;
+        this.project = project;
 
-    addLogActions();
-    try {
-      addToolbar();
-    } catch (Throwable e) {
-      e.printStackTrace();
+        addLogActions();
+        try {
+            addToolbar();
+        } catch (Throwable e) {
+            e.printStackTrace();
+        }
+        addConsole();
+
     }
-    addConsole();
 
-  }
+    private void addToolbar() {
+        try {
+            ActionGroup actionGroup = createActionGroup(project);
+            mainToolbar = ActionManager.getInstance().createActionToolbar(ID, actionGroup, false);
+            mainToolbar.setTargetComponent(this);
+            Box toolBarBox = Box.createHorizontalBox();
+            toolBarBox.add(mainToolbar.getComponent());
 
-  private void addToolbar() {
-    try {
-      ActionGroup actionGroup = createActionGroup(project);
-      mainToolbar = ActionManager.getInstance().createActionToolbar(ID, actionGroup, false);
-      mainToolbar.setTargetComponent(this);
-      Box toolBarBox = Box.createHorizontalBox();
-      toolBarBox.add(mainToolbar.getComponent());
-
-      super.setToolbar(toolBarBox);
-      mainToolbar.getComponent().setVisible(true);
-    } catch (Throwable e) {
+            super.setToolbar(toolBarBox);
+            mainToolbar.getComponent().setVisible(true);
+        } catch (Throwable e) {
+        }
     }
-  }
 
-  private static ActionGroup createActionGroup(Project project) {
-    Actions actions = Actions.getInstance(project);
-    SimpleActionGroup actionGroup = new SimpleActionGroup();
-    actionGroup.add(actions.cleanConsole());
-    actionGroup.add(actions.getTopLineAction());
-    LogMoveDownAction tailLineAction = actions.getTailLineAction();
-    actionGroup.add(tailLineAction);
-    actionGroup.add(actions.getShowWhenErrorAction());
+    private static ActionGroup createActionGroup(Project project) {
+        Actions actions = Actions.getInstance(project);
+        SimpleActionGroup actionGroup = new SimpleActionGroup();
+        actionGroup.add(actions.cleanConsole());
+        actionGroup.add(actions.getTopLineAction());
+        LogMoveDownAction tailLineAction = actions.getTailLineAction();
+        actionGroup.add(tailLineAction);
+        actionGroup.add(actions.getShowWhenErrorAction());
 
-    PubSubUtil.subscribe(MeassgeConsoleImpl.KEY, new LogWinAutoTail(tailLineAction));
+        PubSubUtil.subscribe(MeassgeConsoleImpl.KEY, new LogWinAutoTail(tailLineAction));
 
-    return actionGroup;
-  }
+        return actionGroup;
+    }
 
-  private void addLogActions() {
-    DefaultActionGroup group = new DefaultActionGroup();
-    ((ToolWindowEx) toolWindow).setAdditionalGearActions(group);
-  }
+    private void addLogActions() {
+        DefaultActionGroup group = new DefaultActionGroup();
+        ((ToolWindowEx) toolWindow).setAdditionalGearActions(group);
+    }
 
-  private void addConsole() {
-    ConsoleView consoleView = ProjectUtil.getService(project, IMeassgeConsole.class).getConsoleView();
-    super.setContent(consoleView.getComponent());
-  }
+    private void addConsole() {
+        ConsoleView consoleView = ProjectUtil.getService(project, IMeassgeConsole.class).getConsoleView();
+        super.setContent(consoleView.getComponent());
+    }
 }

@@ -32,12 +32,13 @@ public class ConfigurationLocationFactory {
      * @param namedScope  the {@link NamedScope} for this ConfigurationLocation
      * @return the location.
      */
-    public @NotNull ConfigurationLocation create(final Project project,
-                                                 final String id,
-                                                 final ConfigurationType type,
-                                                 final String location,
-                                                 final String description,
-                                                 final NamedScope namedScope) {
+    public @NotNull
+    ConfigurationLocation create(final Project project,
+                                 final String id,
+                                 final ConfigurationType type,
+                                 final String location,
+                                 final String description,
+                                 final NamedScope namedScope) {
         if (type == null) {
             throw new IllegalArgumentException("Type is required");
         }
@@ -66,7 +67,8 @@ public class ConfigurationLocationFactory {
                 break;
 
             case BUNDLED:
-                configurationLocation = new BundledConfigurationLocation(BundledConfig.fromDescription(description), project);
+                configurationLocation = new BundledConfigurationLocation(BundledConfig.fromDescription(description),
+                        project);
                 break;
 
             case LEGACY_CLASSPATH:
@@ -92,8 +94,9 @@ public class ConfigurationLocationFactory {
     }
 
 
-    public @NotNull BundledConfigurationLocation create(@NotNull final BundledConfig bundledConfig,
-                                                        @NotNull final Project project) {
+    public @NotNull
+    BundledConfigurationLocation create(@NotNull final BundledConfig bundledConfig,
+                                        @NotNull final Project project) {
         return new BundledConfigurationLocation(bundledConfig, project);
     }
 

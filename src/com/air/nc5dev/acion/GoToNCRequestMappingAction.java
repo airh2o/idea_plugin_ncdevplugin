@@ -44,13 +44,9 @@ public class GoToNCRequestMappingAction
 */
 
 
-
-
-
         extends GotoActionBase implements DumbAware {
     public static final ExtensionPointName EXTENSION_NAME = ExtensionPointName
-            .create("com.air.nc5dev.acion.GoToNCRequestMappingAction.EXTENSION_NAME")
-            ;
+            .create("com.air.nc5dev.acion.GoToNCRequestMappingAction.EXTENSION_NAME");
 
     @Override
     protected void gotoActionPerformed(@NotNull AnActionEvent e) {
@@ -67,8 +63,7 @@ public class GoToNCRequestMappingAction
     }
 
 
-
-    class MyGotoActionCallback extends GotoActionBase.GotoActionCallback{
+    class MyGotoActionCallback extends GotoActionBase.GotoActionCallback {
         @Override
         public void elementChosen(ChooseByNamePopup chooseByNamePopup, Object element) {
             // 只在确认结果后跳转。 Navigate only when the user confirms a result.

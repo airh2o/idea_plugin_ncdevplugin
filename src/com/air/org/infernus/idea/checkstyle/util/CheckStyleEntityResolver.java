@@ -156,7 +156,8 @@ public class CheckStyleEntityResolver implements EntityResolver, XMLResolver {
         String cwd = System.getProperties().getProperty("user.dir");
         if (normalisedFilePath.startsWith(cwd)) {
             String relativePath = normalisedFilePath.substring(cwd.length() + 1);
-            final String resolvedFile = configurationLocation.resolveAssociatedFile(relativePath, null, checkstyleClassLoader);
+            final String resolvedFile = configurationLocation.resolveAssociatedFile(relativePath, null,
+                    checkstyleClassLoader);
             if (resolvedFile != null) {
                 return sourceFromFile(resolvedFile);
             }

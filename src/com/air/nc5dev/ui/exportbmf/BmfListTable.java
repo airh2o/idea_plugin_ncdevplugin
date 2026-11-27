@@ -77,7 +77,7 @@ public class BmfListTable extends AutoFitJBTable {
                 column.setWidth(30);
                 header.setResizingColumn(column);
                 continue;
-            }else if (ExportbmfDialog.tableAttrs[col].equals("fileVersion")) {
+            } else if (ExportbmfDialog.tableAttrs[col].equals("fileVersion")) {
                 column.setWidth(50);
                 header.setResizingColumn(column);
                 continue;

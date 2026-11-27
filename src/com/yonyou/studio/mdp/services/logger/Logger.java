@@ -5,10 +5,22 @@ package com.yonyou.studio.mdp.services.logger;
  * Keep the vendor service logging interface without requiring the Eclipse workbench.
  */
 public final class Logger {
-    private Logger() {}
+    private Logger() {
+    }
 
-    public static void info(String message) { com.yonyou.studio.mdp.database.logger.Logger.info(message); }
-    public static void warning(String message) { com.yonyou.studio.mdp.database.logger.Logger.warning(message); }
-    public static void error(String message) { com.yonyou.studio.mdp.database.logger.Logger.error(message); }
-    public static void error(String message, Throwable cause) { com.yonyou.studio.mdp.database.logger.Logger.error(message, cause); }
+    public static void info(String message) {
+        com.yonyou.studio.mdp.database.logger.Logger.info(message);
+    }
+
+    public static void warning(String message) {
+        com.yonyou.studio.mdp.database.logger.Logger.warning(message);
+    }
+
+    public static void error(String message) {
+        com.yonyou.studio.mdp.database.logger.Logger.error(message);
+    }
+
+    public static void error(String message, Throwable cause) {
+        com.yonyou.studio.mdp.database.logger.Logger.error(message, cause);
+    }
 }

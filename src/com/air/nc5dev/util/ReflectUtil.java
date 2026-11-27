@@ -360,7 +360,7 @@ public class ReflectUtil extends cn.hutool.core.util.ReflectUtil {
      * @param fieldName         字段名字
      * @param value             值， 尽最大努力自动转换对象类型
      * @param ignoreNotHasField 是否忽略 不存在字段
-     * @throws UtilException        UtilException 包装IllegalAccessException异常
+     * @throws UtilException     UtilException 包装IllegalAccessException异常
      * @throws BusinessException 值类型转换失败
      */
     public static void setFieldValueAutoConvert(Object obj, String fieldName, Object value, boolean ignoreNotHasField)
@@ -397,7 +397,7 @@ public class ReflectUtil extends cn.hutool.core.util.ReflectUtil {
      * @param obj       对象， 此参数不能为null
      * @param fieldName 字段名字
      * @param value     值， 尽最大努力自动转换对象类型
-     * @throws UtilException        UtilException 包装IllegalAccessException异常
+     * @throws UtilException     UtilException 包装IllegalAccessException异常
      * @throws BusinessException 值类型转换失败 或字段不存在
      */
     public static void setFieldValueAutoConvert(Object obj, String fieldName, Object value)
@@ -412,7 +412,7 @@ public class ReflectUtil extends cn.hutool.core.util.ReflectUtil {
      * @param obj       对象， 此参数不能为null
      * @param fieldName 字段名字
      * @param value     值， 尽最大努力自动转换对象类型
-     * @throws UtilException        UtilException 包装IllegalAccessException异常
+     * @throws UtilException     UtilException 包装IllegalAccessException异常
      * @throws BusinessException 值类型转换失败
      */
     public static void setFieldValueAutoConvertIgnoreNotHasField(Object obj, String fieldName, Object value)
@@ -477,6 +477,7 @@ public class ReflectUtil extends cn.hutool.core.util.ReflectUtil {
 
         return re;
     }
+
     /**
      * 把一个 vo里面的  所有的属性全部抹除掉，跳过 skipFields里的属性
      *

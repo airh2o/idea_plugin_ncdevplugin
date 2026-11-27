@@ -33,7 +33,8 @@ public class ConfigurationLocationSource {
             }
 
             PluginConfiguration configuration = configurationManager().getCurrent();
-            TreeSet<ConfigurationLocation> moduleActiveConfigurations = moduleConfiguration.getActiveLocationIds().stream()
+            TreeSet<ConfigurationLocation> moduleActiveConfigurations =
+                    moduleConfiguration.getActiveLocationIds().stream()
                     .map(id -> configuration.getLocationById(id).orElse(null))
                     .filter(Objects::nonNull)
                     .collect(Collectors.toCollection(TreeSet::new));

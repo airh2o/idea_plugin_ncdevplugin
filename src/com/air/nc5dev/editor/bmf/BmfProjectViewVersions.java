@@ -50,7 +50,9 @@ public final class BmfProjectViewVersions implements ProjectViewNodeDecorator {
         private final Set<VirtualFile> pending = new LinkedHashSet<>();
         private boolean running;
 
-        public Queue(Project project) { this.project = project; }
+        public Queue(Project project) {
+            this.project = project;
+        }
 
         private VersionPair cached(VirtualFile file) {
             VersionPair value = cache.get(file);
@@ -60,7 +62,8 @@ public final class BmfProjectViewVersions implements ProjectViewNodeDecorator {
                 pending.add(file);
                 if (!running) {
                     running = true;
-                    AppExecutorUtil.getAppScheduledExecutorService().schedule(this::readQueued, 150, TimeUnit.MILLISECONDS);
+                    AppExecutorUtil.getAppScheduledExecutorService().schedule(this::readQueued, 150,
+                            TimeUnit.MILLISECONDS);
                 }
             }
             return value != null && value.stamp == file.getModificationStamp() ? value : null;
@@ -75,7 +78,8 @@ public final class BmfProjectViewVersions implements ProjectViewNodeDecorator {
             try {
                 if (project.isDisposed()) return;
                 // 目录渲染只读取缓存，后台把一批 BMF 用同一个默认连接查询，避免拖慢 Project 树。
-                // Tree rendering only reads the cache. Batch version queries over one default connection off the UI thread.
+                // Tree rendering only reads the cache. Batch version queries over one default connection off the UI
+                // thread.
                 NCDataSourceVO source = BmfDatabaseMetadata.defaultSource(project);
                 if (source == null) {
                     update(files, null, "未配置默认数据源");
@@ -96,7 +100,8 @@ public final class BmfProjectViewVersions implements ProjectViewNodeDecorator {
                                 && versions.queriedAt + CACHE_MILLIS > System.currentTimeMillis();
                     });
                     if (!pending.isEmpty() && !project.isDisposed()) {
-                        AppExecutorUtil.getAppScheduledExecutorService().schedule(this::readQueued, 150, TimeUnit.MILLISECONDS);
+                        AppExecutorUtil.getAppScheduledExecutorService().schedule(this::readQueued, 150,
+                                TimeUnit.MILLISECONDS);
                     } else {
                         running = false;
                     }
@@ -144,7 +149,8 @@ public final class BmfProjectViewVersions implements ProjectViewNodeDecorator {
                 while (reader.hasNext()) {
                     if (reader.next() != XMLStreamConstants.START_ELEMENT) continue;
                     if (!"component".equals(reader.getLocalName())) break;
-                    return new String[]{reader.getAttributeValue(null, "id"), reader.getAttributeValue(null, "version")};
+                    return new String[]{reader.getAttributeValue(null, "id"), reader.getAttributeValue(null, "version"
+                    )};
                 }
             } finally {
                 reader.close();

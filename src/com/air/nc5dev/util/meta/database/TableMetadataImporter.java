@@ -22,7 +22,8 @@ import java.util.Locale;
 import java.util.Set;
 
 public final class TableMetadataImporter {
-    private static final Pattern DECLARATION = Pattern.compile("\\s*([^(]+?)\\s*(?:\\((\\d+)(?:\\s*,\\s*(\\d+))?\\))?\\s*");
+    private static final Pattern DECLARATION = Pattern.compile("\\s*([^(]+?)\\s*(?:\\((\\d+)(?:\\s*,\\s*(\\d+))?\\))" +
+            "?\\s*");
 
     private TableMetadataImporter() {
     }
@@ -113,16 +114,25 @@ public final class TableMetadataImporter {
 
     private static int sqliteJdbcType(String type, int fallback) {
         switch (type.toUpperCase(Locale.ROOT)) {
-            case "CHAR": return Types.CHAR;
-            case "VARCHAR": return Types.VARCHAR;
-            case "DECIMAL": return Types.DECIMAL;
-            case "NUMERIC": return Types.NUMERIC;
-            case "DATE": return Types.DATE;
+            case "CHAR":
+                return Types.CHAR;
+            case "VARCHAR":
+                return Types.VARCHAR;
+            case "DECIMAL":
+                return Types.DECIMAL;
+            case "NUMERIC":
+                return Types.NUMERIC;
+            case "DATE":
+                return Types.DATE;
             case "DATETIME":
-            case "TIMESTAMP": return Types.TIMESTAMP;
-            case "BOOLEAN": return Types.BOOLEAN;
-            case "BLOB": return Types.BLOB;
-            default: return fallback;
+            case "TIMESTAMP":
+                return Types.TIMESTAMP;
+            case "BOOLEAN":
+                return Types.BOOLEAN;
+            case "BLOB":
+                return Types.BLOB;
+            default:
+                return fallback;
         }
     }
 

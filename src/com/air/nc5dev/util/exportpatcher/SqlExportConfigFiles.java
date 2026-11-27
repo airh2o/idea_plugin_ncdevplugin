@@ -14,9 +14,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 
-/** 数据库脚本配置页与导出入口共享文件范围。 Share the database script config scope between the UI and exporter. */
+/**
+ * 数据库脚本配置页与导出入口共享文件范围。 Share the database script config scope between the UI and exporter.
+ */
 public final class SqlExportConfigFiles {
-    private SqlExportConfigFiles() {}
+    private SqlExportConfigFiles() {
+    }
 
     public static List<File> find(Module module) {
         // 模块描述文件可能集中放在 .idea，脚本仍随内容根一起查找。
@@ -45,9 +48,11 @@ public final class SqlExportConfigFiles {
     }
 
     private static void addXml(File directory, List<File> result) {
-        File[] files = directory.listFiles(file -> file.isFile() && file.getName().toLowerCase(Locale.ROOT).endsWith(".xml"));
+        File[] files = directory.listFiles(file -> file.isFile() && file.getName().toLowerCase(Locale.ROOT).endsWith(
+                ".xml"));
         if (files == null) return;
-        Arrays.sort(files, Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER).thenComparing(File::getName));
+        Arrays.sort(files,
+                Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER).thenComparing(File::getName));
         result.addAll(Arrays.asList(files));
     }
 

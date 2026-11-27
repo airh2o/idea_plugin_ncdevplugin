@@ -451,6 +451,6 @@ public class MetaAggVOConvertToXmlUtil {
         NAMEMAPPER_ACCESSOR_PROPERTIES_PROPERTY.put("paraValue", "value");
 
         NAMEMAPING_COMPONENT.put("resmodule", "resModuleName");
-      //  NAMEMAPING_COMPONENT.put("isbmf", "isbizmodel");
+        //  NAMEMAPING_COMPONENT.put("isbmf", "isbizmodel");
     }
 }

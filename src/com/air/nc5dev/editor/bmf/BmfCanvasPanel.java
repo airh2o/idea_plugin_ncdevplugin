@@ -5,6 +5,7 @@ import com.air.nc5dev.ui.ImportTableFieldsDialog;
 import com.air.nc5dev.ui.TemporaryDatabaseDialog;
 import com.air.nc5dev.util.NCPropXmlUtil;
 import com.air.nc5dev.util.NcSearchQuery;
+import com.air.nc5dev.util.PinyinSearchUtil;
 import com.air.nc5dev.util.idea.LogUtil;
 import com.air.nc5dev.util.jdbc.ConnectionUtil;
 import com.air.nc5dev.util.meta.BmfAttributePath;
@@ -118,7 +119,8 @@ final class BmfCanvasPanel extends JPanel {
     private final JPanel properties = new JPanel(new BorderLayout());
     private final JPanel rowActions = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(5), 0));
     private final JTabbedPane detailTabs = new JTabbedPane() {
-        @Override public void updateUI() {
+        @Override
+        public void updateUI() {
             // IDEA 启动阶段可能没有 TabbedPaneUI，局部补上布局以显示属性页。
             // Install a local layout when IDEA has not provided TabbedPaneUI during startup.
             if (UIManager.get("TabbedPaneUI") == null) setUI(new BasicTabbedPaneUI());
@@ -147,11 +149,13 @@ final class BmfCanvasPanel extends JPanel {
     private NcSearchQuery fieldQuery = new NcSearchQuery("");
     private List<? extends RowSorter.SortKey> previousFieldSort = List.of();
     private final JBTable table = new AutoFitJBTable(rowModel) {
-        @Override public JPopupMenu getComponentPopupMenu() {
+        @Override
+        public JPopupMenu getComponentPopupMenu() {
             return hasRowActions() ? createRowMenu() : null;
         }
 
-        @Override public String getToolTipText(java.awt.event.MouseEvent event) {
+        @Override
+        public String getToolTipText(java.awt.event.MouseEvent event) {
             int row = rowAtPoint(event.getPoint());
             int column = columnAtPoint(event.getPoint());
             if (row < 0 || column < 0) return null;
@@ -226,8 +230,9 @@ final class BmfCanvasPanel extends JPanel {
         ensureOutlineUi(outline);
         outline.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         outline.setCellRenderer(new DefaultListCellRenderer() {
-            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                                                                     boolean selected, boolean focused) {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean selected, boolean focused) {
                 Element node = (Element) value;
                 return super.getListCellRendererComponent(list, kind(node) + "  " + BmfCanvasDocument.label(node),
                         index, selected, focused);
@@ -237,8 +242,16 @@ final class BmfCanvasPanel extends JPanel {
             if (!event.getValueIsAdjusting() && !syncingOutline) select(outline.getSelectedValue(), true);
         });
         outline.addMouseListener(new MouseAdapter() {
-            @Override public void mousePressed(MouseEvent event) { showNodeMenu(event); }
-            @Override public void mouseReleased(MouseEvent event) { showNodeMenu(event); }
+            @Override
+            public void mousePressed(MouseEvent event) {
+                showNodeMenu(event);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                showNodeMenu(event);
+            }
+
             private void showNodeMenu(MouseEvent event) {
                 if (!event.isPopupTrigger()) return;
                 int index = outline.locationToIndex(event.getPoint());
@@ -258,9 +271,12 @@ final class BmfCanvasPanel extends JPanel {
         navigation.add(navHeader, BorderLayout.NORTH);
         navigation.add(new JBScrollPane(outline), BorderLayout.CENTER);
 
-        filter.getTextEditor().getEmptyText().setText("筛选当前字段或枚举值");
+        filter.getTextEditor().getEmptyText().setText("筛选字段：支持中文 / 全拼 / 拼音首字母（如 xsd）");
         filter.addDocumentListener(new DocumentAdapter() {
-            @Override protected void textChanged(@NotNull DocumentEvent event) { applyFilter(); }
+            @Override
+            protected void textChanged(@NotNull DocumentEvent event) {
+                applyFilter();
+            }
         });
         JPanel gridTools = new JPanel(new BorderLayout(JBUI.scale(8), JBUI.scale(4)));
         gridTools.add(rowActions, BorderLayout.WEST);
@@ -284,7 +300,8 @@ final class BmfCanvasPanel extends JPanel {
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.setFillsViewportHeight(true);
         table.addMouseListener(new MouseAdapter() {
-            @Override public void mousePressed(MouseEvent event) {
+            @Override
+            public void mousePressed(MouseEvent event) {
                 if (!SwingUtilities.isRightMouseButton(event) && !event.isPopupTrigger()) return;
                 int row = table.rowAtPoint(event.getPoint());
                 if (row >= 0 && !table.isRowSelected(row) && commitCell()) {
@@ -533,7 +550,8 @@ final class BmfCanvasPanel extends JPanel {
         menu.add(reload);
         for (BmfOfficialOperations.Operation operation : BmfOfficialOperations.Operation.values()) {
             JMenuItem item = new JMenuItem(operation.label + "…");
-            item.addActionListener(event -> BmfDatabaseOperationDialog.open(project, file, operation, activeEditor, this::reloadMetadata));
+            item.addActionListener(event -> BmfDatabaseOperationDialog.open(project, file, operation, activeEditor,
+                    this::reloadMetadata));
             menu.add(item);
         }
         return menu;
@@ -573,7 +591,8 @@ final class BmfCanvasPanel extends JPanel {
                 + " 条连线？" + (deletion.relationshipFields.isEmpty() ? "" : "\n同时移除 "
                 + deletion.relationshipFields.size() + " 个由这些连线使用的关系字段。")
                 + "\n修改将在按 Ctrl+S 后写入 BMF。";
-        int choice = Messages.showDialog(project, message, title, new String[]{"删除", "取消"}, 1, Messages.getWarningIcon());
+        int choice = Messages.showDialog(project, message, title, new String[]{"删除", "取消"}, 1,
+                Messages.getWarningIcon());
         if (choice != 0) return;
         deletion.apply();
         setRelationTool(null);
@@ -656,13 +675,17 @@ final class BmfCanvasPanel extends JPanel {
                     setOKButtonText("添加到草稿");
                     init();
                 }
-                @Override protected JComponent createCenterPanel() {
+
+                @Override
+                protected JComponent createCenterPanel() {
                     DialogForm form = new DialogForm();
                     form.addField("关系属性名", code);
                     form.addField("目标基数", multiplicity);
                     return form;
                 }
-                @Override protected ValidationInfo doValidate() {
+
+                @Override
+                protected ValidationInfo doValidate() {
                     return identifier(code.getText().trim()) ? null : new ValidationInfo("请输入有效的字段编码", code);
                 }
             }.showAndGet()) return;
@@ -715,7 +738,9 @@ final class BmfCanvasPanel extends JPanel {
         if (id.isBlank()) return;
         int request = ++referenceJumpRequest;
         BooleanSupplier current = () -> activeEditor.getAsBoolean() && request == referenceJumpRequest;
-        Consumer<String> report = message -> { if (current.getAsBoolean()) status.setText(message); };
+        Consumer<String> report = message -> {
+            if (current.getAsBoolean()) status.setText(message);
+        };
         for (Element node : document.nodes()) {
             if (id.equals(attr(node, "id")) && !BmfCanvasDocument.isReference(node)) {
                 select(node, true);
@@ -732,7 +757,9 @@ final class BmfCanvasPanel extends JPanel {
         new Task.Backgroundable(project, "定位 BMF 引用对象", true) {
             private BmfReferenceLookup.Result result;
             private boolean navigated;
-            @Override public void run(@NotNull ProgressIndicator indicator) {
+
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
                 try {
                     // 文件来源一到就定位，避免等待数据库连接超时。
                     // Reveal a file as soon as file sources are ready, without waiting for the database.
@@ -744,20 +771,28 @@ final class BmfCanvasPanel extends JPanel {
                     throw new IllegalStateException(error.getMessage(), error);
                 }
             }
-            @Override public void onSuccess() {
+
+            @Override
+            public void onSuccess() {
                 navigate(result);
                 if (!navigated) report.accept("没有找到该引用对象的文件或数据库记录 · " + id);
             }
-            @Override public void onThrowable(@NotNull Throwable error) {
+
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
                 LogUtil.tryInfo("无法定位 BMF 引用 " + id + "：" + error.getMessage());
                 if (!navigated) report.accept("无法定位引用对象 · " + error.getMessage());
             }
-            @Override public void onCancel() {
+
+            @Override
+            public void onCancel() {
                 if (!navigated) report.accept("已取消查找引用对象");
             }
+
             private void navigate(BmfReferenceLookup.Result sources) {
                 if (!navigated && current.getAsBoolean()) {
-                    navigated = BmfReferenceNavigation.jump(project, id, reference, sources.matches(id), current, report);
+                    navigated = BmfReferenceNavigation.jump(project, id, reference, sources.matches(id), current,
+                            report);
                 }
             }
         }.queue();
@@ -872,7 +907,8 @@ final class BmfCanvasPanel extends JPanel {
     // fails as "no ComponentUI class for JPopupMenu$Separator" under some JBR/theme setups.
     private static JSeparator menuSeparator() {
         JSeparator separator = new JSeparator(JSeparator.HORIZONTAL) {
-            @Override public void updateUI() {
+            @Override
+            public void updateUI() {
                 setUI(new BasicPopupMenuSeparatorUI());
             }
         };
@@ -941,15 +977,19 @@ final class BmfCanvasPanel extends JPanel {
     private void applyFilter() {
         if (!(table.getRowSorter() instanceof TableRowSorter)) return;
         NcSearchQuery query = new NcSearchQuery(filter.getText());
-        @SuppressWarnings("unchecked") TableRowSorter<RowModel> sorter = (TableRowSorter<RowModel>) table.getRowSorter();
+        @SuppressWarnings("unchecked") TableRowSorter<RowModel> sorter =
+                (TableRowSorter<RowModel>) table.getRowSorter();
         int rank = rowModel.rankColumn();
         // 相关度列只参与视图排序，BMF 内部字段顺序不受搜索影响。
         // Use a hidden relevance column to sort the view without changing BMF field order.
-        if (sorter.getSortKeys().stream().noneMatch(key -> key.getColumn() == rank)) previousFieldSort = sorter.getSortKeys();
+        if (sorter.getSortKeys().stream().noneMatch(key -> key.getColumn() == rank))
+            previousFieldSort = sorter.getSortKeys();
         fieldQuery = query;
-        sorter.setSortKeys(query.isEmpty() ? previousFieldSort : List.of(new RowSorter.SortKey(rank, SortOrder.DESCENDING)));
+        sorter.setSortKeys(query.isEmpty() ? previousFieldSort : List.of(new RowSorter.SortKey(rank,
+                SortOrder.DESCENDING)));
         sorter.setRowFilter(query.isEmpty() ? null : new RowFilter<>() {
-            @Override public boolean include(Entry<? extends RowModel, ? extends Integer> row) {
+            @Override
+            public boolean include(Entry<? extends RowModel, ? extends Integer> row) {
                 return (Integer) row.getValue(rank) >= 0;
             }
         });
@@ -1046,7 +1086,8 @@ final class BmfCanvasPanel extends JPanel {
                     throw new IllegalArgumentException("第 " + (line + 1) + " 行长度必须为正整数");
                 }
                 PropertyDataTypeEnum type = scalarType(columns.length > 2 ? columns[2].trim() : "");
-                definitions.add(new String[]{name, columns.length > 1 && !columns[1].isBlank() ? columns[1].trim() : name,
+                definitions.add(new String[]{name, columns.length > 1 && !columns[1].isBlank() ? columns[1].trim() :
+                        name,
                         type.getDataType(), length});
             }
         } catch (IllegalArgumentException error) {
@@ -1054,7 +1095,8 @@ final class BmfCanvasPanel extends JPanel {
             return;
         }
         for (String[] definition : definitions) {
-            Element field = document.addField(selection, definition[0], definition[1], PropertyDataTypeEnum.ofType(definition[2]));
+            Element field = document.addField(selection, definition[0], definition[1],
+                    PropertyDataTypeEnum.ofType(definition[2]));
             if (!definition[3].isEmpty()) field.addAttribute("length", definition[3]);
         }
         if (!definitions.isEmpty()) {
@@ -1122,13 +1164,17 @@ final class BmfCanvasPanel extends JPanel {
                 setOKButtonText("查询并加入新增项");
                 init();
             }
-            @Override protected JComponent createCenterPanel() {
+
+            @Override
+            protected JComponent createCenterPanel() {
                 DialogForm form = new DialogForm();
                 form.addField("数据库", connections, TemporaryDatabaseDialog.selectorButton(project, connections));
                 form.addRow(new JBLabel("文件版本 " + fileVersion + " · 更新先进入草稿"));
                 return form;
             }
-            @Override protected ValidationInfo doValidate() {
+
+            @Override
+            protected ValidationInfo doValidate() {
                 return connections.getSelectedIndex() < 0 ? new ValidationInfo("请选择数据库连接", connections) : null;
             }
         }.showAndGet()) return;
@@ -1136,10 +1182,13 @@ final class BmfCanvasPanel extends JPanel {
         compareDatabase.setEnabled(false);
         status.setText("正在读取数据库组件版本和新增项…");
         // 比对期间允许继续编辑。应用结果时按当前草稿去重，避免覆盖比对期间的修改。
-        // Keep editing during the query and merge against the current draft to preserve edits made while it was running.
+        // Keep editing during the query and merge against the current draft to preserve edits made while it was
+        // running.
         new Task.Backgroundable(project, "对比 BMF 与数据库", true) {
             private BmfDatabaseMetadata.Snapshot snapshot;
-            @Override public void run(@NotNull ProgressIndicator indicator) {
+
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
                 try {
                     indicator.checkCanceled();
                     snapshot = BmfDatabaseMetadata.newerSnapshot(project, source, id, fileVersion);
@@ -1150,14 +1199,17 @@ final class BmfCanvasPanel extends JPanel {
                     throw new IllegalStateException(error.getMessage(), error);
                 }
             }
-            @Override public void onSuccess() {
+
+            @Override
+            public void onSuccess() {
                 if (!activeEditor.getAsBoolean() || !commitCell()) return;
                 long currentVersion = BmfDatabaseMetadata.versionNumber(attr(document.root, "version"), "文件");
                 if (snapshot.document == null || snapshot.version <= currentVersion) {
                     status.setText("数据库版本 " + snapshot.version + " · 文件版本 " + currentVersion + " · 无更新");
                     return;
                 }
-                BmfCanvasDocument.Additions added = document.mergeDatabaseAdditions(snapshot.document, snapshot.version);
+                BmfCanvasDocument.Additions added = document.mergeDatabaseAdditions(snapshot.document,
+                        snapshot.version);
                 if (added.hasChanges()) {
                     markChanged();
                     rebuildOutline();
@@ -1168,14 +1220,20 @@ final class BmfCanvasPanel extends JPanel {
                         + " · 字段 +" + added.fields + " · 枚举值 +" + added.enumValues
                         + (added.hasChanges() ? " · Ctrl+S 保存" : " · 无新增项"));
             }
-            @Override public void onThrowable(@NotNull Throwable error) {
+
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
                 LogUtil.error("对比数据库 BMF 失败", error);
                 if (activeEditor.getAsBoolean()) status.setText("暂未完成数据库对比 · 当前草稿可继续编辑");
             }
-            @Override public void onCancel() {
+
+            @Override
+            public void onCancel() {
                 if (activeEditor.getAsBoolean()) status.setText("已取消数据库对比");
             }
-            @Override public void onFinished() {
+
+            @Override
+            public void onFinished() {
                 if (activeEditor.getAsBoolean()) compareDatabase.setEnabled(true);
             }
         }.queue();
@@ -1367,7 +1425,8 @@ final class BmfCanvasPanel extends JPanel {
         refInfoListeners.clear();
         status.setText("正在重新加载元数据信息…");
         refreshReferences(true, global);
-        loadRefInfo(items -> {});
+        loadRefInfo(items -> {
+        });
     }
 
     private void refreshReferences(boolean force) {
@@ -1439,10 +1498,13 @@ final class BmfCanvasPanel extends JPanel {
         loadingRefInfo = true;
         int revision = refInfoRevision;
         // 下拉框先保留现有值。只读目录查询在后台运行，连接不可用时仍可手动输入。
-        // Show the current reference immediately and load the read-only directory in the background, with manual entry still available.
+        // Show the current reference immediately and load the read-only directory in the background, with manual
+        // entry still available.
         new Task.Backgroundable(project, "读取参照目录 BD_REFINFO", true) {
             private List<BmfRefInfoCatalog.Entry> loaded;
-            @Override public void run(@NotNull ProgressIndicator indicator) {
+
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
                 try {
                     NCDataSourceVO source = BmfDatabaseMetadata.defaultSource(project);
                     if (source == null) return;
@@ -1456,18 +1518,24 @@ final class BmfCanvasPanel extends JPanel {
                     throw new IllegalStateException("无法读取 BD_REFINFO", error);
                 }
             }
-            @Override public void onSuccess() {
+
+            @Override
+            public void onSuccess() {
                 if (!activeEditor.getAsBoolean() || revision != refInfoRevision) return;
                 if (loaded == null) return;
                 refInfo = loaded;
                 List.copyOf(refInfoListeners).forEach(listener -> listener.accept(refInfo));
             }
-            @Override public void onThrowable(@NotNull Throwable error) {
+
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
                 // 目录不可用时保留当前值和手输能力，诊断只写到 NC 插件日志。
                 // Keep manual entry and the existing value; report an unavailable catalog to the NC log.
                 LogUtil.error("参照目录暂不可用 · 可手动输入参照名称", error);
             }
-            @Override public void onFinished() {
+
+            @Override
+            public void onFinished() {
                 if (revision == refInfoRevision) {
                     loadingRefInfo = false;
                     refInfoListeners.clear();
@@ -1517,7 +1585,8 @@ final class BmfCanvasPanel extends JPanel {
         for (Element node : document.nodes()) {
             if (attr(node, "id").equals(id)) return BmfCanvasDocument.label(node);
         }
-        if (referenceMatches != null && !referenceMatches.matches(id).isEmpty()) return referenceMatches.matches(id).get(0).name;
+        if (referenceMatches != null && !referenceMatches.matches(id).isEmpty())
+            return referenceMatches.matches(id).get(0).name;
         String label = attr(row, "typeDisplayName");
         return label.isBlank() ? id : label;
     }
@@ -1571,37 +1640,75 @@ final class BmfCanvasPanel extends JPanel {
 
     private boolean isPrimaryField(Element item) {
         String id = attr(item, "id");
-        return !id.isBlank() && id.equals(attr(selection, "keyAttributeId")) || Boolean.parseBoolean(attr(item, "isKey"));
+        return !id.isBlank() && id.equals(attr(selection, "keyAttributeId")) || Boolean.parseBoolean(attr(item,
+                "isKey"));
     }
 
     private final class RowModel extends AbstractTableModel {
         List<Element> items = List.of();
 
-        private String[] keys() { return isFieldSelection() ? FIELD_KEYS : ENUM_KEYS; }
-        private String[] headers() { return isFieldSelection() ? FIELD_HEADERS : ENUM_HEADERS; }
+        private String[] keys() {
+            return isFieldSelection() ? FIELD_KEYS : ENUM_KEYS;
+        }
 
-        @Override public int getRowCount() { return items.size(); }
-        int rankColumn() { return headers().length + offset(); }
-        private int offset() { return isFieldSelection() ? 1 : 0; }
-        @Override public int getColumnCount() { return rankColumn() + 1; }
-        @Override public String getColumnName(int column) {
+        private String[] headers() {
+            return isFieldSelection() ? FIELD_HEADERS : ENUM_HEADERS;
+        }
+
+        @Override
+        public int getRowCount() {
+            return items.size();
+        }
+
+        int rankColumn() {
+            return headers().length + offset();
+        }
+
+        private int offset() {
+            return isFieldSelection() ? 1 : 0;
+        }
+
+        @Override
+        public int getColumnCount() {
+            return rankColumn() + 1;
+        }
+
+        @Override
+        public String getColumnName(int column) {
             return column < offset() || column == rankColumn() ? "" : headers()[column - offset()];
         }
-        @Override public boolean isCellEditable(int row, int column) {
+
+        @Override
+        public boolean isCellEditable(int row, int column) {
             return column >= offset() && column < rankColumn() && selection != null && file.isWritable()
                     && (isFieldSelection() || isEnum(selection));
         }
-        @Override public Class<?> getColumnClass(int column) {
+
+        @Override
+        public Class<?> getColumnClass(int column) {
             if (column == rankColumn()) return Integer.class;
             if (column < offset()) return Icon.class;
             String key = keys()[column - offset()];
             return BmfFieldEditing.isFlag(key) || "hidden".equals(key) ? Boolean.class : Object.class;
         }
-        @Override public Object getValueAt(int row, int column) {
+
+        @Override
+        public Object getValueAt(int row, int column) {
             if (column == rankColumn()) {
                 if (fieldQuery.isEmpty()) return 0;
                 Object[] values = new Object[rankColumn()];
-                for (int i = offset(); i < values.length; i++) values[i] = getValueAt(row, i);
+                // 中文列（显示名称/名称/类型/参照/描述）扩展出全拼与首字母，
+                // 让用户既能用中文也能用拼音、拼音首字母过滤。
+                // Extend Chinese columns with full pinyin and initials so Chinese, pinyin and
+                // pinyin-initial queries all match the same fields.
+                for (int i = offset(); i < values.length; i++) {
+                    Object value = getValueAt(row, i);
+                    if (value instanceof String) {
+                        values[i] = PinyinSearchUtil.searchable((String) value);
+                    } else {
+                        values[i] = value;
+                    }
+                }
                 return fieldQuery.score(values);
             }
             Element item = items.get(row);
@@ -1612,7 +1719,9 @@ final class BmfCanvasPanel extends JPanel {
             if (getColumnClass(column) == Boolean.class) return Boolean.parseBoolean(value);
             return value;
         }
-        @Override public void setValueAt(Object value, int row, int column) {
+
+        @Override
+        public void setValueAt(Object value, int row, int column) {
             if (value == null || !isCellEditable(row, column)) return;
             Element item = items.get(row);
             String key = keys()[column - offset()];
@@ -1688,7 +1797,9 @@ final class BmfCanvasPanel extends JPanel {
                     }).show(choice, 0, choice.getHeight()));
         }
 
-        @Override public Component getTableCellEditorComponent(JTable owner, Object current, boolean selected, int row, int column) {
+        @Override
+        public Component getTableCellEditorComponent(JTable owner, Object current, boolean selected, int row,
+                                                     int column) {
             value = Objects.toString(current, "");
             values = enumDefaults(rowModel.items.get(owner.convertRowIndexToModel(row)));
             if (values.isEmpty()) {
@@ -1702,7 +1813,10 @@ final class BmfCanvasPanel extends JPanel {
             return choice;
         }
 
-        @Override public Object getCellEditorValue() { return values.isEmpty() ? text.getText() : value; }
+        @Override
+        public Object getCellEditorValue() {
+            return values.isEmpty() ? text.getText() : value;
+        }
     }
 
     private final class RefNameEditor extends AbstractCellEditor implements TableCellEditor {
@@ -1721,9 +1835,13 @@ final class BmfCanvasPanel extends JPanel {
             editor.add(options, BorderLayout.EAST);
         }
 
-        @Override public Object getCellEditorValue() { return text.getText(); }
+        @Override
+        public Object getCellEditorValue() {
+            return text.getText();
+        }
 
-        @Override public Component getTableCellEditorComponent(JTable owner, Object value, boolean selected, int row, int col) {
+        @Override
+        public Component getTableCellEditorComponent(JTable owner, Object value, boolean selected, int row, int col) {
             field = rowModel.items.get(owner.convertRowIndexToModel(row));
             String type = attr(field, "dataType");
             original = Objects.toString(value, "");
@@ -1749,7 +1867,8 @@ final class BmfCanvasPanel extends JPanel {
                     if (!name.isBlank()) typeNames.add(name.toLowerCase(Locale.ROOT));
                 }
                 document.nodes().stream().filter(node -> type.equals(attr(node, "id"))).forEach(node -> {
-                    if (!attr(node, "fullClassName").isBlank()) typeNames.add(attr(node, "fullClassName").toLowerCase(Locale.ROOT));
+                    if (!attr(node, "fullClassName").isBlank())
+                        typeNames.add(attr(node, "fullClassName").toLowerCase(Locale.ROOT));
                     if (!attr(node, "name").isBlank()) typeNames.add(attr(node, "name").toLowerCase(Locale.ROOT));
                 });
                 if (referenceMatches != null) referenceMatches.matches(type).forEach(match -> {
@@ -1823,15 +1942,21 @@ final class BmfCanvasPanel extends JPanel {
             });
         }
 
-        List<T> options() { return values; }
+        List<T> options() {
+            return values;
+        }
 
         void showOptions(List<T> options, Function<T, String> label, Consumer<T> apply) {
             choiceMenu(options, label, apply).show(choice, 0, choice.getHeight());
         }
 
-        @Override public Object getCellEditorValue() { return value; }
+        @Override
+        public Object getCellEditorValue() {
+            return value;
+        }
 
-        @Override public Component getTableCellEditorComponent(JTable owner, Object current, boolean selected, int row, int col) {
+        @Override
+        public Component getTableCellEditorComponent(JTable owner, Object current, boolean selected, int row, int col) {
             value = null;
             choice.setText(Objects.toString(current, "") + "  ▾");
             return choice;
@@ -1856,7 +1981,9 @@ final class BmfCanvasPanel extends JPanel {
             editor.add(reference, BorderLayout.EAST);
         }
 
-        @Override public Component getTableCellEditorComponent(JTable source, Object current, boolean selected, int row, int col) {
+        @Override
+        public Component getTableCellEditorComponent(JTable source, Object current, boolean selected, int row,
+                                                     int col) {
             super.getTableCellEditorComponent(source, current, selected, row, col);
             field = rowModel.items.get(source.convertRowIndexToModel(row));
             return editor;
@@ -1871,6 +1998,7 @@ final class BmfCanvasPanel extends JPanel {
         private final JBTextField table = new JBTextField(28);
         private final JBTextField className = new JBTextField(36);
         private final JCheckBox primaryKey = new JCheckBox("同时建立主键字段", true);
+
         NodeForm(Project project, boolean enumeration) {
             super(project);
             this.enumeration = enumeration;
@@ -1879,7 +2007,8 @@ final class BmfCanvasPanel extends JPanel {
             init();
         }
 
-        @Override protected JComponent createCenterPanel() {
+        @Override
+        protected JComponent createCenterPanel() {
             DialogForm form = new DialogForm();
             form.addField("名称", name);
             form.addField("显示名", label);
@@ -1889,7 +2018,8 @@ final class BmfCanvasPanel extends JPanel {
             return form;
         }
 
-        @Override protected ValidationInfo doValidate() {
+        @Override
+        protected ValidationInfo doValidate() {
             if (!identifier(name())) return new ValidationInfo("请输入有效的名称", name);
             if (label().isEmpty()) return new ValidationInfo("请输入显示名称", label);
             if (!enumeration && !identifier(table())) {
@@ -1901,9 +2031,20 @@ final class BmfCanvasPanel extends JPanel {
             return null;
         }
 
-        String name() { return name.getText().trim(); }
-        String label() { return label.getText().trim(); }
-        String table() { return table.getText().trim(); }
-        String className() { return className.getText().trim(); }
+        String name() {
+            return name.getText().trim();
+        }
+
+        String label() {
+            return label.getText().trim();
+        }
+
+        String table() {
+            return table.getText().trim();
+        }
+
+        String className() {
+            return className.getText().trim();
+        }
     }
 }

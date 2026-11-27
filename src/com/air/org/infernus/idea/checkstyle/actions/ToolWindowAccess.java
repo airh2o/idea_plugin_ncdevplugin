@@ -21,7 +21,8 @@ public final class ToolWindowAccess {
         }
     }
 
-    static <R> R getFromToolWindowPanel(final ToolWindow toolWindow, final Function<CheckStyleToolWindowPanel, R> action) {
+    static <R> R getFromToolWindowPanel(final ToolWindow toolWindow,
+                                        final Function<CheckStyleToolWindowPanel, R> action) {
         final Content content = toolWindow.getContentManager().getContent(0);
         // the content instance will be a JLabel while the component initialises
         if (content != null && content.getComponent() instanceof CheckStyleToolWindowPanel) {

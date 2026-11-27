@@ -52,7 +52,8 @@ public class NCDataSourceVO {
     }
 
     // 按当前工程解密 NC HOME 数据源，避免切换项目时套用其他工程的版本或密码。
-    // Decode NC HOME data sources in the owning project so switching projects cannot reuse another project's version or password.
+    // Decode NC HOME data sources in the owning project so switching projects cannot reuse another project's version
+    // or password.
     public NCDataSourceVO(String ncHome, Element e, Element root, Project project) {
         this.element = e;
         this.ncHome = ncHome;

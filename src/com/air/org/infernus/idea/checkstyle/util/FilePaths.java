@@ -23,7 +23,8 @@ public final class FilePaths {
      *
      * @param targetPath    targetPath is calculated to this file
      * @param basePath      basePath is calculated from this file
-     * @param pathSeparator directory separator. The platform default is not assumed so that we can test Unix behaviour when running on Windows (for example)
+     * @param pathSeparator directory separator. The platform default is not assumed so that we can test Unix
+     *                      behaviour when running on Windows (for example)
      * @return the relative file.
      * @see "http://stackoverflow.com/a/3054692"
      */

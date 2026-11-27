@@ -94,7 +94,8 @@ public class GoToNCRequestMappingFastActionSearchEverywhereContributor extends C
 
     @Override
     public @Nullable
-    @Nls String getAdvertisement() {
+    @Nls
+    String getAdvertisement() {
         return "空格隔开多个匹配字符串,^开头指匹配一个都算否则所有输入字符串都必须匹配上,!开头只搜索工程项目,输入来自:NCHOME或来自:工程项目 是指定搜索来源";
     }
 
@@ -108,14 +109,15 @@ public class GoToNCRequestMappingFastActionSearchEverywhereContributor extends C
     }
 
     @Override
-    public @NotNull String filterControlSymbols(@NotNull String pattern) {
+    public @NotNull
+    String filterControlSymbols(@NotNull String pattern) {
         return super.filterControlSymbols(pattern);
     }
 
     @Override
     public int getElementPriority(@NotNull Object element, @NotNull String searchPattern) {
         if (element instanceof NCCActionInfoVO) {
-            return ((NCCActionInfoVO)element).getScore();
+            return ((NCCActionInfoVO) element).getScore();
         }
 
         return super.getElementPriority(element, searchPattern);

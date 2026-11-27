@@ -88,7 +88,8 @@ public class ExportChangeCodeFilesAction extends AbstractIdeaAction {
         init(project);
 
 //        ReadAction.run(() -> {
-        //com.intellij.openapi.diagnostic.RuntimeExceptionWithAttachments: Read access is allowed from inside read-action only
+        //com.intellij.openapi.diagnostic.RuntimeExceptionWithAttachments: Read access is allowed from inside
+        // read-action only
         // 这个错误是因为你在后台线程中直接访问了 IDEA 的项目模型（如 PSI、VirtualFile 或 Project 结构），而没有申请 Read Action（读锁）。
         // IDEA 要求所有涉及代码分析或结构读取的操作必须在读锁保护下进行，以防止并发修改导致崩溃 JetBrains Threading Model。
 //        });
@@ -129,7 +130,8 @@ public class ExportChangeCodeFilesAction extends AbstractIdeaAction {
                                 return;
                             }
 
-                            List<File> all = RenameHomeClassIfInProjectSrcAction.getAll(new File(sourceRoot.toNioPath().toUri()), ".java");
+                            List<File> all =
+                                    RenameHomeClassIfInProjectSrcAction.getAll(new File(sourceRoot.toNioPath().toUri()), ".java");
                             for (File sourceFile : all) {
                                 if (indicator.isCanceled()) {
                                     return;

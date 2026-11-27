@@ -64,7 +64,8 @@ public class RestListForm {
                     clipboard.setContents(trans, null);
 
                     // 提示框
-                    NotificationGroup balloonNotifications = new NotificationGroup("RequestList", NotificationDisplayType.TOOL_WINDOW, false);
+                    NotificationGroup balloonNotifications = new NotificationGroup("RequestList",
+                            NotificationDisplayType.TOOL_WINDOW, false);
                     Notification notification = balloonNotifications.createNotification("Copyed", requestPath.getPath(),
                             NotificationType.INFORMATION, (notification1, hyperlinkEvent) -> {
                             });

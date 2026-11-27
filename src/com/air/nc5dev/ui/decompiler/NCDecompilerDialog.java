@@ -1,102 +1,101 @@
 package com.air.nc5dev.ui.decompiler;
 
-import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.util.NumberUtil;
 import cn.hutool.core.util.StrUtil;
 import com.air.nc5dev.decompiler.DecompilerUtil;
+import com.air.nc5dev.ui.DialogForm;
 import com.air.nc5dev.ui.MyTableCellEditor;
 import com.air.nc5dev.ui.MyTableRenderer;
 import com.air.nc5dev.ui.SearchTableFieldDialog;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
+import com.air.nc5dev.util.IoUtil;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
 import com.air.nc5dev.util.idea.LogUtil;
-import com.air.nc5dev.vo.NCDataSourceVO;
 import com.google.common.collect.Sets;
+import com.intellij.openapi.fileChooser.FileChooser;
+import com.intellij.openapi.fileChooser.FileChooserDescriptor;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
-import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
-import com.intellij.ui.components.JBCheckBox;
-import com.intellij.ui.components.JBLabel;
-import com.intellij.ui.components.JBPanel;
-import com.intellij.ui.components.JBScrollPane;
-import com.intellij.ui.components.JBTabbedPane;
-import com.intellij.ui.components.JBTextArea;
-import com.intellij.ui.components.JBTextField;
-import com.air.nc5dev.ui.compoment.AutoFitJBTable;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.ui.components.*;
 import com.intellij.ui.table.JBTable;
+import com.intellij.util.ui.JBUI;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import javax.swing.DefaultComboBoxModel;
-import javax.swing.JButton;
-import javax.swing.JCheckBox;
-import javax.swing.JComponent;
-import javax.swing.JMenuItem;
-import javax.swing.JOptionPane;
-import javax.swing.JPopupMenu;
-import javax.swing.JSeparator;
-import javax.swing.JTable;
-import javax.swing.SwingUtilities;
+import javax.swing.*;
 import javax.swing.border.LineBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.table.JTableHeader;
 import javax.swing.table.TableColumn;
-import java.awt.Checkbox;
-import java.awt.Color;
-import java.awt.Component;
-import java.awt.event.ActionEvent;
-import java.awt.event.ActionListener;
+import javax.swing.table.TableRowSorter;
+import java.awt.*;
+import java.awt.datatransfer.Clipboard;
+import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.Transferable;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
-import java.util.Enumeration;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.Set;
-import java.util.Vector;
+import java.util.List;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/***
- *     弹框UI        <br>
- *           <br>
- *           <br>
- *           <br>
- * @author air Email: 209308343@qq.com
- * @date 2019/12/25 0025 15:29
- * @Param
- * @return
+/**
+ * NC 目录一键反编译弹框。
+ *
+ * <p>统一使用 DialogForm 共享表单布局；路径扫描改为后台任务；表格列宽可伸缩；
+ * 配置持久化；启动/停止按钮状态可见；结果表右键支持批量勾选和复制。</p>
  */
 @Data
 public class NCDecompilerDialog extends DialogWrapper {
+    private static final String CFG_HOME = "decompiler_home";
+    private static final String CFG_HOME_PROJECT = "decompiler_home_project";
+    private static final String CFG_OUT = "decompiler_out";
+    private static final String CFG_ENCODING = "decompiler_encoding";
+    private static final String CFG_OUTLOG = "decompiler_outlog";
+    private static final String CFG_JARNAME = "decompiler_jarname";
+    private static final String CFG_THREADS = "decompiler_threads";
+    private static final String CFG_AUTO_SCROLL = "decompiler_auto_scroll";
+    private static final String CFG_DOUBLE_THREAD = "decompiler_double_thread";
+
     JBTabbedPane contentPane;
     JBPanel panel_main;
-    DefaultComboBoxModel<NCDataSourceVO> comboBoxModelDb;
-    ComboBox comboBoxDb;
     JBTextArea textFieldSerach;
     JButton buttonStart;
     JButton buttonStop;
     JBLabel labelInfo;
+    JBLabel statusLabel;
+    JProgressBar progressBar;
     JBTextField home;
     JBTextField out;
     JBTextField encoding;
+    JBTextField threadNumField;
+    JBTextField resultFilter;
     JBCheckBox outlog;
     JBCheckBox jarname;
     JBTable paths;
     DefaultTableModel pathsTableModel;
-    int height = 300;
-    int width = 700;
     Project project;
     long start;
-    AtomicInteger threadNum = new AtomicInteger(1 //Runtime.getRuntime().availableProcessors() >> 2
-    );
-    boolean AutoLogScr;
-    boolean doubleThread = false;//true;
+    AtomicInteger threadNum = new AtomicInteger(2);
+    boolean autoLogScr = false;
+    boolean doubleThread = false;
+
+    private boolean settingOut = false;
+    private boolean outUserEdited = false;
+    private volatile boolean running = false;
+    private final AtomicInteger loadGeneration = new AtomicInteger(0);
+    private DecompilerUtil decompilerUtil;
 
     public NCDecompilerDialog(Project project) {
         super(project);
@@ -105,245 +104,463 @@ public class NCDecompilerDialog extends DialogWrapper {
         init();
         setOKActionEnabled(false);
         setCancelButtonText("取消");
-        setTitle("NC目录一键反编译代码(仅做学习测试用,请勿违法使用,本人不负任何责任!如果闪退 加大内存和日志窗口点击鼠标右键设置反编译线程数量小点)");
+        setTitle("NC目录一键反编译代码(仅做学习测试用,请勿违法使用,本人不负任何责任!如果闪退 加大内存和日志窗口右键调小反编译线程数量)");
     }
 
-    private void createCenterPanel0() throws Exception {
+    public JComponent getContentPane() {
+        return createCenterPanel();
+    }
+
+    private void createCenterPanel0() {
         JBTabbedPane jtab = new JBTabbedPane();
         contentPane = jtab;
-        {
 
-            panel_main = new JBPanel();
-            // 使用可伸缩的路径输入和结果区域，便于查看长目录和文件名。
-            // Give path inputs and the results area room to resize for long directories and file names.
-            DialogForm.install(panel_main);
-            jtab.addTab("选项", panel_main);
+        panel_main = new JBPanel();
+        DialogForm.install(panel_main);
+        jtab.addTab("选项", new JBScrollPane(panel_main));
 
-         /*   final List<NCDataSourceVO> dataSourceVOS = NCPropXmlUtil.getDataSourceVOS(getProject());
-            comboBoxModelDb = new DefaultComboBoxModel<>(new Vector(
-                    dataSourceVOS.stream()
-                            .map(v -> v.getDataSourceName() + '/' + v.getUser())
-                            .collect(Collectors.toList())
-            ));
+        int row = 0;
+        labelInfo = new JBLabel("点击启动反编译按钮开始执行，日志窗口右键有更多菜单");
+        DialogForm.addControl(panel_main, labelInfo, 0, row, 0);
+        row++;
 
-            JBLabel label = new JBLabel("数据源:");
-            panel_main.add(label);
-            comboBoxDb = new ComboBox(comboBoxModelDb);
-            panel_main.add(comboBoxDb);*/
-
-            labelInfo = new JBLabel();
-            DialogForm.addControl(panel_main, labelInfo, 0, 0, 0);
-
-            JBLabel label = new JBLabel();
-            label.setText("NCHOME:");
-            DialogForm.addControl(panel_main, label, 0, 1, 1);
-            home = new JBTextField();
-            home.setEditable(true);
-            home.addFocusListener(new FocusAdapter() {
-                @Override
-                public void focusLost(FocusEvent e) {
-                    loadPaths();
-                }
-            });
-            DialogForm.addInput(panel_main, home, 1, 1, 0);
-
-            label = new JBLabel();
-            label.setText("输出路径:");
-            DialogForm.addControl(panel_main, label, 0, 2, 1);
-            out = new JBTextField();
-            out.setEditable(true);
-            DialogForm.addInput(panel_main, out, 1, 2, 0);
-
-            outlog = new JBCheckBox("输出日志文件(以及界面显示日志)");
-            outlog.setEnabled(true);
-            outlog.setSelected(false);
-            DialogForm.addControl(panel_main, outlog, 0, 3, 1);
-
-            jarname = new JBCheckBox("非用友NC系列"); //Jar文件名作为文件夹
-            jarname.setEnabled(true);
-            jarname.setSelected(false);
-            jarname.addActionListener(e -> {
-                if (jarname.isSelected()) {
-                    encoding.setText("UTF8");
-                } else {
-                    encoding.setText("GBK");
-                }
-                loadPaths();
-            });
-            DialogForm.addInput(panel_main, jarname, 1, 3, 0);
-
-            label = new JBLabel();
-            label.setText("输出文件编码:");
-            DialogForm.addControl(panel_main, label, 0, 4, 1);
-            encoding = new JBTextField();
-            encoding.setEditable(true);
-            DialogForm.addInput(panel_main, encoding, 1, 4, 1);
-
-            buttonStart = new JButton("启动反编译");
-            DialogForm.addControl(panel_main, buttonStart, 2, 4, 1);
-            buttonStart.addActionListener(e -> execute());
-
-            buttonStop = new JButton("停止反编译");
-            DialogForm.addControl(panel_main, buttonStop, 3, 4, 0);
-            buttonStop.addActionListener(e -> stopTask());
-
-            Vector heads = new Vector();
-            heads.add("选择");
-            heads.add("路径");
-            heads.add("状态");
-            pathsTableModel = new DefaultTableModel(heads, 0);
-            paths = new AutoFitJBTable(pathsTableModel);
-            paths.setBorder(LineBorder.createBlackLineBorder());
-            paths.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-            paths.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this, paths));
-            // 对每一列设置单元格渲染器
-            MyTableRenderer cellRenderer = new MyTableRenderer();
-            cellRenderer.getSelectColorIndex().put(0, new Color(170, 200, 140));
-            cellRenderer.getUnSelectColorIndex().put(0, new Color(150, 50, 50));
-            cellRenderer.getColumn2ToolTipTextMap().put(0, "勾选的才会被反编译");
-            for (int i = 0; i < paths.getColumnCount(); i++) {
-                paths.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
+        home = new JBTextField();
+        home.setToolTipText("当前工程配置的 NCHOME；切换工程后自动跟随");
+        home.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                loadPathsAsync();
             }
-            paths.getColumnModel().getColumn(0).setCellEditor(new MyTableCellEditor(this, new JBCheckBox()));
-            //textFieldSerach.setLineWrap(true);
-            JBScrollPane jbScrollPane = new JBScrollPane(paths);
-            DialogForm.addContent(panel_main, jbScrollPane, 5);
+        });
+        DialogForm.addControl(panel_main, new JBLabel("NCHOME:"), 0, row, 1);
+        DialogForm.addInput(panel_main, home, 1, row, 1);
+        JButton buttonSelectHome = new JButton("选择…");
+        buttonSelectHome.addActionListener(e -> chooseHome());
+        DialogForm.addControl(panel_main, buttonSelectHome, 2, row, 1);
+        JButton buttonUseProject = new JButton("使用工程 NCHOME");
+        buttonUseProject.addActionListener(e -> useProjectHome());
+        DialogForm.addControl(panel_main, buttonUseProject, 3, row, 0);
+        row++;
 
-            textFieldSerach = new JBTextArea();
-            textFieldSerach.setEditable(true);
-            textFieldSerach.addMouseListener(new MouseAdapter() {
-                @Override
-                public void mouseClicked(MouseEvent e) {
-                    if (e.getButton() != MouseEvent.BUTTON1) {
-                        final JPopupMenu popup = new JPopupMenu();
-                        JMenuItem item = new JMenuItem((isAutoLogScr() ? "关闭" : "打开 ") + "自动滚动");
-                        popup.add(item);
-                        item.addActionListener(event -> {
-                            setAutoLogScr(!isAutoLogScr());
-                        });
+        out = new JBTextField();
+        out.setToolTipText("反编译输出目录，默认为 NCHOME 下的 decom");
+        out.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                markOutEdited();
+            }
 
-                        item = new JMenuItem(isDoubleThread() ? "关闭双重线程" : "打开双重线程(文件夹和里面文件都采用多线程反编译)");
-                        //   popup.add(item);
-                        item.addActionListener(event -> {
-                            setDoubleThread(!isDoubleThread());
-                        });
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                markOutEdited();
+            }
 
-                        item = new JMenuItem("设置反编译线程数量");
-                        popup.add(item);
-                        item.addActionListener(event -> {
-                            getThreadNum().set(NumberUtil.parseInt(StrUtil.blankToDefault(
-                                    JOptionPane.showInputDialog("请输入反编译并发线程数量： "
-                                            , getThreadNum().get()), "" + getThreadNum().get())));
-                        });
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                markOutEdited();
+            }
+        });
+        DialogForm.addControl(panel_main, new JBLabel("输出路径:"), 0, row, 1);
+        DialogForm.addInput(panel_main, out, 1, row, 1);
+        JButton buttonSelectOut = new JButton("选择…");
+        buttonSelectOut.addActionListener(e -> chooseOut());
+        DialogForm.addControl(panel_main, buttonSelectOut, 2, row, 1);
+        JButton buttonOpenOut = new JButton("打开输出目录");
+        buttonOpenOut.addActionListener(e -> openOutputDir());
+        DialogForm.addControl(panel_main, buttonOpenOut, 3, row, 0);
+        row++;
 
-                        popup.show(e.getComponent(), e.getX(), e.getY());
-                    }
-                }
-            });
-            //textFieldSerach.setLineWrap(true);
-            JBScrollPane jbScrollPane2 = new JBScrollPane(textFieldSerach);
-            DialogForm.addContent(panel_main, jbScrollPane2, 6);
+        outlog = new JBCheckBox("输出日志文件(同时界面显示)");
+        jarname = new JBCheckBox("非用友NC系列(Jar名做目录)");
+        jarname.addActionListener(e -> {
+            if (jarname.isSelected() && StrUtil.isBlank(cfg(CFG_ENCODING, null))) encoding.setText("UTF8");
+            loadPathsAsync();
+        });
+        encoding = new JBTextField();
+        encoding.setToolTipText("输出 Java 源码编码，NC 一般 GBK，非用友 Jar 一般 UTF8");
+        threadNumField = new JBTextField();
+        threadNumField.setToolTipText("并发反编译线程数，闪退时调小，建议 1~4");
+        JPanel options = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0));
+        options.add(outlog);
+        options.add(jarname);
+        options.add(new JBLabel("输出编码:"));
+        options.add(encoding);
+        options.add(new JBLabel("线程数:"));
+        options.add(threadNumField);
+        DialogForm.addControl(panel_main, new JBLabel("选项:"), 0, row, 1);
+        DialogForm.addInput(panel_main, options, 1, row, 0);
+        row++;
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 2));
+        buttonStart = new JButton("启动反编译");
+        buttonStart.addActionListener(e -> execute());
+        buttonStop = new JButton("停止反编译");
+        buttonStop.setEnabled(false);
+        buttonStop.addActionListener(e -> stopTask());
+        progressBar = new JProgressBar();
+        progressBar.setStringPainted(true);
+        progressBar.setPreferredSize(JBUI.size(160, 22));
+        statusLabel = new JBLabel("就绪");
+        actions.add(buttonStart);
+        actions.add(buttonStop);
+        actions.add(progressBar);
+        actions.add(statusLabel);
+        DialogForm.addControl(panel_main, new JBLabel("操作:"), 0, row, 1);
+        DialogForm.addInput(panel_main, actions, 1, row, 0);
+        row++;
+
+        resultFilter = new JBTextField();
+        resultFilter.setToolTipText("过滤路径/状态（只影响显示，反编译仍按表格模型原始行处理）");
+        resultFilter.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                applyResultFilter();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                applyResultFilter();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                applyResultFilter();
+            }
+        });
+        DialogForm.addControl(panel_main, new JBLabel("结果过滤:"), 0, row, 1);
+        DialogForm.addInput(panel_main, resultFilter, 1, row, 0);
+        row++;
+
+        Vector<String> heads = new Vector<>(Arrays.asList("选择", "路径", "状态"));
+        pathsTableModel = new DefaultTableModel(heads, 0) {
+            @Override
+            public Class<?> getColumnClass(int columnIndex) {
+                return columnIndex == 0 ? Boolean.class : String.class;
+            }
+        };
+        paths = new AutoFitJBTable(pathsTableModel);
+        paths.setRowSorter(new TableRowSorter<>(pathsTableModel));
+        paths.setBorder(LineBorder.createBlackLineBorder());
+        // 允许路径列吸收剩余宽度，避免表格只占左侧一小条。
+        paths.setAutoResizeMode(JTable.AUTO_RESIZE_SUBSEQUENT_COLUMNS);
+        TableColumn selectCol = paths.getColumnModel().getColumn(0);
+        selectCol.setMinWidth(55);
+        selectCol.setPreferredWidth(55);
+        selectCol.setMaxWidth(55);
+        TableColumn pathCol = paths.getColumnModel().getColumn(1);
+        pathCol.setPreferredWidth(520);
+        TableColumn statusCol = paths.getColumnModel().getColumn(2);
+        statusCol.setPreferredWidth(120);
+        statusCol.setMaxWidth(160);
+        paths.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this, paths));
+        MyTableRenderer cellRenderer = new MyTableRenderer();
+        cellRenderer.getSelectColorIndex().put(0, new Color(170, 200, 140));
+        cellRenderer.getUnSelectColorIndex().put(0, new Color(150, 50, 50));
+        cellRenderer.getColumn2ToolTipTextMap().put(0, "勾选的才会被反编译");
+        for (int i = 0; i < paths.getColumnCount(); i++) {
+            paths.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
         }
+        paths.getColumnModel().getColumn(0).setCellEditor(new MyTableCellEditor(this, new JBCheckBox()));
+        JBScrollPane tableScroll = new JBScrollPane(paths);
+        DialogForm.addContent(panel_main, tableScroll, row);
+        row++;
 
-        //设置点默认值
+        textFieldSerach = new JBTextArea();
+        textFieldSerach.setEditable(false);
+        textFieldSerach.setLineWrap(true);
+        textFieldSerach.setWrapStyleWord(true);
+        textFieldSerach.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1) return;
+                JPopupMenu popup = new JPopupMenu();
+                JMenuItem scroll = new JMenuItem(autoLogScr ? "关闭自动滚动" : "打开自动滚动");
+                scroll.addActionListener(ev -> {
+                    autoLogScr = !autoLogScr;
+                    saveConfig();
+                });
+                popup.add(scroll);
+
+                JMenuItem thread = new JMenuItem("设置反编译线程数量");
+                thread.addActionListener(ev -> {
+                    String input = Messages.showInputDialog(NCDecompilerDialog.this.getProject(),
+                            "请输入反编译并发线程数量：", "设置线程数", Messages.getQuestionIcon(),
+                            String.valueOf(threadNum.get()), null);
+                    if (input == null) return;
+                    int n = NumberUtil.parseInt(input);
+                    n = n < 1 ? threadNum.get() : n;
+                    if (n < 1) n = 1;
+                    if (n > 64) n = 64;
+                    threadNum.set(n);
+                    threadNumField.setText(String.valueOf(n));
+                    saveConfig();
+                    updateStatus("反编译线程数: " + n);
+                });
+                popup.add(thread);
+
+                JMenuItem dbl = new JMenuItem(doubleThread ? "关闭双重线程" : "打开双重线程(目录和文件都多线程)");
+                dbl.addActionListener(ev -> {
+                    doubleThread = !doubleThread;
+                    saveConfig();
+                    updateStatus(doubleThread ? "已打开双重线程" : "已关闭双重线程");
+                });
+                popup.add(dbl);
+
+                JMenuItem clear = new JMenuItem("清空日志");
+                clear.addActionListener(ev -> textFieldSerach.setText(""));
+                popup.add(menuSeparator());
+                popup.add(clear);
+
+                JMenuItem openLogDir = new JMenuItem("打开输出目录");
+                openLogDir.addActionListener(ev -> openOutputDir());
+                popup.add(openLogDir);
+
+                popup.show(e.getComponent(), e.getX(), e.getY());
+            }
+        });
+        JBScrollPane logScroll = new JBScrollPane(textFieldSerach);
+        DialogForm.addContent(panel_main, logScroll, row);
+
         initDefualtValues();
     }
 
-    public void loadPaths() {
-        out.setText(home.getText() + File.separatorChar + "decom");
-        clearTable();
-        Set<File> ps = null;
-        if (jarname.isSelected()) {
-            ps = loadAllChildDir(new File(home.getText()));
-        } else {
-            ps = DecompilerUtil.loadPaths(home.getText());
-        }
-
-        //   textFieldSerach.append("匹配到路径列表： \n");
-        for (File p : ps) {
-            //  textFieldSerach.append(p.getPath() + "\n");
-            Vector v = new Vector();
-            v.add(true);
-            v.add(p.getPath());
-            v.add("待处理");
-            pathsTableModel.addRow(v);
-        }
-
-        fitTableColumns(paths);
+    private void markOutEdited() {
+        if (!settingOut) outUserEdited = true;
     }
 
-    private Set<File> loadAllChildDir(File dir) {
-        LinkedHashSet<File> all = Sets.newLinkedHashSet();
-        if (dir == null) {
-            return all;
+    private void setOutText(String text) {
+        settingOut = true;
+        try {
+            out.setText(text);
+        } finally {
+            settingOut = false;
         }
+    }
 
-        File[] fs = dir.listFiles();
-        if (fs == null) {
-            return all;
+    private String cfg(String key, String def) {
+        try {
+            return ProjectNCConfigUtil.getConfigValue(project, key, def);
+        } catch (Throwable e) {
+            return def;
         }
+    }
+
+    private void saveConfig() {
+        try {
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_HOME, home.getText());
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_HOME_PROJECT,
+                    project == null || project.getBasePath() == null ? "" : project.getBasePath());
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_OUT, out.getText());
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_ENCODING, encoding.getText());
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_OUTLOG, String.valueOf(outlog.isSelected()));
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_JARNAME, String.valueOf(jarname.isSelected()));
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_THREADS, String.valueOf(threadNum.get()));
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_AUTO_SCROLL, String.valueOf(autoLogScr));
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_DOUBLE_THREAD, String.valueOf(doubleThread));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void chooseHome() {
+        VirtualFile dir = chooseDir("选择 NCHOME 目录", home.getText());
+        if (dir != null) {
+            home.setText(dir.getPath());
+            loadPathsAsync();
+        }
+    }
+
+    private void chooseOut() {
+        VirtualFile dir = chooseDir("选择反编译输出目录", out.getText());
+        if (dir != null) {
+            setOutText(dir.getPath());
+            outUserEdited = true;
+            saveConfig();
+        }
+    }
+
+    private VirtualFile chooseDir(String title, String current) {
+        FileChooserDescriptor descriptor = new FileChooserDescriptor(false, true, false, false, false, false);
+        descriptor.setTitle(title);
+        VirtualFile initial = null;
+        if (!StrUtil.isBlank(current)) {
+            try {
+                initial = LocalFileSystem.getInstance().findFileByIoFile(new File(current));
+            } catch (Throwable ignored) {
+            }
+        }
+        return FileChooser.chooseFile(descriptor, project, initial);
+    }
+
+    private void useProjectHome() {
+        String path = ProjectNCConfigUtil.getNCHomePath(project);
+        if (StrUtil.isBlank(path)) {
+            Messages.showWarningDialog(project, "当前工程未配置 NCHOME。", "反编译");
+            return;
+        }
+        home.setText(path);
+        loadPathsAsync();
+    }
+
+    private void openOutputDir() {
+        String path = out.getText();
+        File dir = StrUtil.isBlank(path) ? null : new File(path);
+        if (dir == null || !dir.isDirectory()) {
+            updateStatus("输出目录尚不存在: " + path);
+            return;
+        }
+        IoUtil.tryOpenFileExpolor(dir);
+    }
+
+    private void loadPathsAsync() {
+        final int generation = loadGeneration.incrementAndGet();
+        final String homeText = home.getText();
+        final boolean byJarName = jarname.isSelected();
+        updateStatus("正在扫描反编译目录…");
+        Task.Backgroundable task = new Task.Backgroundable(project, "扫描反编译目录", true) {
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
+                indicator.setText("扫描目录: " + homeText);
+                List<File> paths = collectPaths(homeText, byJarName);
+                if (generation != loadGeneration.get() || indicator.isCanceled()) return;
+                SwingUtilities.invokeLater(() -> applyPaths(paths, generation));
+            }
+        };
+        ProgressManager.getInstance().run(task);
+    }
+
+    private static List<File> collectPaths(String homeText, boolean byJarName) {
+        Set<File> found;
+        if (byJarName) {
+            found = loadAllChildDir(new File(homeText));
+        } else {
+            found = DecompilerUtil.loadPaths(homeText);
+        }
+        if (found == null) return new ArrayList<>();
+        List<File> result = new ArrayList<>();
+        for (File f : found) {
+            if (f != null && f.isDirectory()) result.add(f);
+        }
+        return result;
+    }
+
+    private void applyPaths(List<File> found, int generation) {
+        if (generation != loadGeneration.get()) return;
+        pathsTableModel.setRowCount(0);
+        for (File p : found) {
+            Vector<Object> row = new Vector<>();
+            row.add(true);
+            row.add(p.getPath());
+            row.add("待处理");
+            pathsTableModel.addRow(row);
+        }
+        if (!outUserEdited) setOutText(defaultOut(home.getText()));
+        updateStatus("已扫描 " + found.size() + " 个待反编译目录");
+        labelInfo.setText("共 " + found.size() + " 个目录可反编译，勾选后点启动；日志区右键可调线程数");
+    }
+
+    private static String defaultOut(String homeText) {
+        return StrUtil.isBlank(homeText) ? "" : homeText + File.separatorChar + "decom";
+    }
+
+    public void loadPaths() {
+        applyPaths(collectPaths(home.getText(), jarname.isSelected()), loadGeneration.incrementAndGet());
+    }
+
+    private static Set<File> loadAllChildDir(File dir) {
+        LinkedHashSet<File> all = Sets.newLinkedHashSet();
+        if (dir == null || !dir.isDirectory()) return all;
+        File[] fs = dir.listFiles();
+        if (fs == null) return all;
         for (File f : fs) {
             if (f.isDirectory()) {
                 all.addAll(loadAllChildDir(f));
                 continue;
             }
-
-            if (f.getName().toLowerCase().endsWith(".jar")
-                    || f.getName().toLowerCase().endsWith(".class")) {
-                all.add(f.getParentFile());
+            String name = f.getName().toLowerCase();
+            if (name.endsWith(".jar") || name.endsWith(".class")) {
+                if (f.getParentFile() != null) all.add(f.getParentFile());
             }
         }
-
         return all;
     }
 
     public void clearTable() {
-        while (pathsTableModel.getRowCount() > 0) {
-            pathsTableModel.removeRow(0);
-        }
+        pathsTableModel.setRowCount(0);
     }
 
-    /**
-     *
-     */
     @Override
     protected void doOKAction() {
-        try {
-            execute();
-        } finally {
-            close(1);
-        }
+        execute();
     }
 
     private void execute() {
+        if (running) {
+            stopTask();
+            return;
+        }
+        String homeText = StringUtilTrim(home.getText());
+        if (StrUtil.isBlank(homeText) || !new File(homeText).isDirectory()) {
+            Messages.showWarningDialog(project, "请先选择存在的 NCHOME 目录。", "反编译");
+            return;
+        }
+        String outText = StringUtilTrim(out.getText());
+        if (StrUtil.isBlank(outText)) {
+            Messages.showWarningDialog(project, "请填写反编译输出目录。", "反编译");
+            return;
+        }
+        File outDir = new File(outText);
+        if (!outDir.isDirectory() && !outDir.mkdirs()) {
+            Messages.showWarningDialog(project, "无法创建输出目录: " + outText, "反编译");
+            return;
+        }
+        if (pathsTableModel.getRowCount() == 0) {
+            Messages.showWarningDialog(project, "没有可反编译的目录，请检查 NCHOME 或切换扫描模式。", "反编译");
+            return;
+        }
+
+        int n = NumberUtil.parseInt(threadNumField.getText());
+        n = n < 1 ? threadNum.get() : n;
+        if (n < 1) n = 1;
+        if (n > 64) n = 64;
+        threadNum.set(n);
+        threadNumField.setText(String.valueOf(n));
+        saveConfig();
+
+        running = true;
+        buttonStart.setEnabled(false);
+        buttonStop.setEnabled(true);
+        progressBar.setIndeterminate(true);
+        updateStatus("正在准备反编译…");
         start = System.currentTimeMillis();
-        Task.Backgroundable backgroundable = new Task.Backgroundable(project, "正在生成...耗时会比较长...完成后会自动打开...请耐心等待") {
+
+        Task.Backgroundable task = new Task.Backgroundable(project, "正在反编译，耗时较长，完成后会自动打开", true) {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
                 try {
-                    //  getButtonStart().setEnabled(false);
-                    //  getOKAction().setEnabled(false);
-                    // getCancelAction().setEnabled(false);
-                    // getButtonStop().setEnabled(true);
-
                     startTask(indicator);
                 } catch (Throwable e) {
                     LogUtil.error(e.getMessage(), e);
                     decompilerUtil = null;
                 } finally {
-                    //  getButtonStart().setEnabled(true);
-                    //getOKAction().setEnabled(true);
-                    //   getCancelAction().setEnabled(true);
-                    //   getButtonStop().setEnabled(false);
+                    SwingUtilities.invokeLater(() -> {
+                        running = false;
+                        buttonStart.setEnabled(true);
+                        buttonStop.setEnabled(false);
+                        progressBar.setIndeterminate(false);
+                        progressBar.setValue(0);
+                        updateStatus("反编译任务结束，耗时 " + (System.currentTimeMillis() - start) + " ms");
+                    });
                 }
             }
         };
-        backgroundable.setCancelText("停止任务");
-        backgroundable.setCancelTooltipText("停止这个任务");
-        ProgressManager.getInstance().run(backgroundable);
+        task.setCancelText("停止任务");
+        task.setCancelTooltipText("停止这个任务");
+        ProgressManager.getInstance().run(task);
     }
 
-    DecompilerUtil decompilerUtil;
+    private static String StringUtilTrim(String text) {
+        return StrUtil.isBlank(text) ? "" : text.trim();
+    }
 
     private void startTask(ProgressIndicator indicator) {
         decompilerUtil = new DecompilerUtil()
@@ -355,34 +572,29 @@ public class NCDecompilerDialog extends DialogWrapper {
                 .setJarNameUseOut(jarname.isSelected())
                 .setIndicator(indicator)
                 .setTextArea(getTextFieldSerach())
-                .setAutoLogScr(isAutoLogScr())
-                .setDoubleThread(isDoubleThread())
-                .setThreadNum(getThreadNum().get());
+                .setAutoLogScr(autoLogScr)
+                .setDoubleThread(doubleThread)
+                .setThreadNum(threadNum.get());
 
         if (StrUtil.isBlank(decompilerUtil.getNchome())) {
-            textFieldSerach.append("请输入NCHOME文件夹路径");
+            appendLog("请输入NCHOME文件夹路径");
             indicator.setText("请输入NCHOME文件夹路径");
             return;
         }
         if (StrUtil.isBlank(decompilerUtil.getOut())) {
-            textFieldSerach.append("请输入输出文件夹路径");
+            appendLog("请输入输出文件夹路径");
             indicator.setText("请输入输出文件夹路径");
             return;
         }
-
-        if (decompilerUtil.run()) {
-            //  dispose();
-        }
+        decompilerUtil.run();
     }
 
     private void stopTask() {
-        if (decompilerUtil != null) {
+        if (decompilerUtil != null && decompilerUtil.getIndicator() != null) {
             decompilerUtil.getIndicator().cancel();
-
-            //getButtonStart().setEnabled(true);
-            //getOKAction().setEnabled(true);
-            // getCancelAction().setEnabled(true);
-            //  getButtonStop().setEnabled(false);
+            updateStatus("已请求停止，等待当前文件结束…");
+        } else {
+            updateStatus("当前没有运行中的反编译任务");
         }
     }
 
@@ -402,23 +614,83 @@ public class NCDecompilerDialog extends DialogWrapper {
                 LogUtil.error(e.getMessage(), e);
             }
         }
-
         return this.contentPane;
     }
 
     public void initDefualtValues() {
         try {
-            home.setText(ProjectNCConfigUtil.getNCHomePath(getProject()));
-            out.setText(home.getText() + File.separatorChar + "decom");
-            encoding.setText("GBK");
-            textFieldSerach.setText("");
-            labelInfo.setText("点击启动反编译按钮，开始执行(下面日志窗口内右键 有更多菜单哦)");
+            String projectBase = project == null || project.getBasePath() == null ? "" : project.getBasePath();
+            String savedHome = cfg(CFG_HOME, null);
+            String savedProject = cfg(CFG_HOME_PROJECT, null);
+            String defaultHome = ProjectNCConfigUtil.getNCHomePath(project);
+            String homeValue = savedHome != null && savedProject != null && savedProject.equals(projectBase)
+                    && StrUtil.isNotBlank(savedHome) ? savedHome : StrUtil.blankToDefault(defaultHome, "");
+            home.setText(homeValue);
 
+            jarname.setSelected(Boolean.parseBoolean(cfg(CFG_JARNAME, "false")));
+            encoding.setText(cfg(CFG_ENCODING, jarname.isSelected() ? "UTF8" : "GBK"));
+            setOutText(cfg(CFG_OUT, defaultOut(homeValue)));
+            outUserEdited = false;
+            outlog.setSelected(Boolean.parseBoolean(cfg(CFG_OUTLOG, "false")));
+            threadNumField.setText(cfg(CFG_THREADS, String.valueOf(threadNum.get())));
+            autoLogScr = Boolean.parseBoolean(cfg(CFG_AUTO_SCROLL, "false"));
+            doubleThread = Boolean.parseBoolean(cfg(CFG_DOUBLE_THREAD, "false"));
+            textFieldSerach.setText("");
+            labelInfo.setText("点击启动反编译按钮开始执行，日志窗口右键有更多菜单");
+            updateStatus("就绪");
             loadPaths();
         } catch (Throwable e) {
             e.printStackTrace();
             LogUtil.error(e.getMessage(), e);
         }
+    }
+
+    private void applyResultFilter() {
+        if (paths == null || resultFilter == null) return;
+        TableRowSorter<DefaultTableModel> sorter =
+                (TableRowSorter<DefaultTableModel>) paths.getRowSorter();
+        if (sorter == null) return;
+        String text = StrUtil.trim(resultFilter.getText());
+        if (StrUtil.isBlank(text)) {
+            sorter.setRowFilter(null);
+        } else {
+            sorter.setRowFilter(RowFilter.regexFilter(java.util.regex.Pattern.quote(text), 1, 2));
+        }
+    }
+
+    void updateStatus(String text) {
+        Runnable r = () -> {
+            if (statusLabel != null) statusLabel.setText(text);
+        };
+        if (SwingUtilities.isEventDispatchThread()) r.run();
+        else SwingUtilities.invokeLater(r);
+    }
+
+    void appendLog(String text) {
+        Runnable r = () -> {
+            if (textFieldSerach == null) return;
+            if (textFieldSerach.getDocument().getLength() > 40000) {
+                try {
+                    textFieldSerach.getDocument().remove(0, 20000);
+                } catch (Throwable ignored) {
+                    textFieldSerach.setText("");
+                }
+            }
+            textFieldSerach.append(text.endsWith("\n") ? text : text + "\n");
+            if (autoLogScr) textFieldSerach.setCaretPosition(textFieldSerach.getDocument().getLength());
+        };
+        if (SwingUtilities.isEventDispatchThread()) r.run();
+        else SwingUtilities.invokeLater(r);
+    }
+
+    // 显式分隔线 UI，规避 JBR/主题下 JPopupMenu$Separator 的 UIManager 缺项。
+    private static JSeparator menuSeparator() {
+        return new JSeparator(JSeparator.HORIZONTAL) {
+            @Override
+            public void updateUI() {
+                setUI(new javax.swing.plaf.basic.BasicPopupMenuSeparatorUI());
+            }
+        };
     }
 
     @Nullable
@@ -431,148 +703,108 @@ public class NCDecompilerDialog extends DialogWrapper {
         dispose();
     }
 
-    public void fitTableColumns(JTable myTable) {
-        if (myTable == null) {
-            return;
-        }
-        JTableHeader header = myTable.getTableHeader();
-        int rowCount = myTable.getRowCount();
-        Enumeration columns = myTable.getColumnModel().getColumns();
-        while (columns.hasMoreElements()) {
-            TableColumn column = (TableColumn) columns.nextElement();
-            int col = header.getColumnModel().getColumnIndex(column.getIdentifier());
-            int width = (int) myTable.getTableHeader().getDefaultRenderer()
-                    .getTableCellRendererComponent(myTable, column.getIdentifier()
-                            , false, false, -1, col).getPreferredSize().getWidth();
-            for (int row = 0; row < rowCount; row++) {
-                int preferedWidth = (int) myTable.getCellRenderer(row, col).getTableCellRendererComponent(myTable,
-                        myTable.getValueAt(row, col), false, false, row, col).getPreferredSize().getWidth();
-            }
-            header.setResizingColumn(column); // 此行很重要
-            column.setWidth(width + myTable.getIntercellSpacing().width + 5);
-        }
-    }
-
     @Data
     @AllArgsConstructor
     public static class MySelectFileTableMouseAdpaterImpl extends MouseAdapter {
-        NCDecompilerDialog patcherDialog;
-        JTable table;
+        private NCDecompilerDialog dialog;
+        private JTable table;
 
         @Override
         public void mousePressed(MouseEvent me) {
-            if (SwingUtilities.isRightMouseButton(me)) {
-                final int row = table.rowAtPoint(me.getPoint());
-                if (row < 0) {
-                    return;
+            if (!SwingUtilities.isRightMouseButton(me)) return;
+            int viewRow = table.rowAtPoint(me.getPoint());
+            if (viewRow < 0) return;
+            int column = table.columnAtPoint(me.getPoint());
+            final int row = table.convertRowIndexToModel(viewRow);
+
+            JPopupMenu popup = new JPopupMenu();
+            JMenuItem find = new JMenuItem("查找");
+            find.addActionListener(e -> new SearchTableFieldDialog(dialog.getProject(), table).show());
+            popup.add(find);
+
+            final int modelCount = dialog.pathsTableModel.getRowCount();
+            JMenuItem invert = new JMenuItem("反选");
+            invert.addActionListener(e -> {
+                for (int i = 0; i < modelCount; i++) {
+                    dialog.pathsTableModel.setValueAt(!Boolean.TRUE.equals(dialog.pathsTableModel.getValueAt(i, 0)),
+                            i, 0);
                 }
+            });
+            popup.add(invert);
 
-                final int column = table.columnAtPoint(me.getPoint());
-                boolean isCheckbox = false;
-                Component tableCellRendererComponent =
-                        table.getColumnModel().getColumn(column).getCellRenderer().getTableCellRendererComponent(table
-                                , table.getValueAt(row, column)
-                                , true
-                                , true
-                                , row
-                                , column);
-                if (tableCellRendererComponent != null) {
-                    if (JCheckBox.class.isAssignableFrom(tableCellRendererComponent.getClass())
-                            || Checkbox.class.isAssignableFrom(tableCellRendererComponent.getClass())) {
-                        isCheckbox = true;
+            JMenuItem selectAll = new JMenuItem("全选");
+            selectAll.addActionListener(e -> {
+                for (int i = 0; i < modelCount; i++) dialog.pathsTableModel.setValueAt(true, i, 0);
+            });
+            popup.add(selectAll);
+
+            JMenuItem selectNone = new JMenuItem("全消");
+            selectNone.addActionListener(e -> {
+                for (int i = 0; i < modelCount; i++) dialog.pathsTableModel.setValueAt(false, i, 0);
+            });
+            popup.add(selectNone);
+
+            JMenuItem invertSelected = new JMenuItem("选中行反选");
+            invertSelected.addActionListener(e -> {
+                int[] viewRows = table.getSelectedRows();
+                Set<Integer> set = new LinkedHashSet<>();
+                for (int r : viewRows) set.add(table.convertRowIndexToModel(r));
+                for (int i = 0; i < modelCount; i++) {
+                    if (set.contains(i)) {
+                        dialog.pathsTableModel.setValueAt(!Boolean.TRUE.equals(dialog.pathsTableModel.getValueAt(i,
+                                0)), i, 0);
                     }
                 }
+            });
+            popup.add(invertSelected);
+            popup.add(menuSeparator());
 
-                final JPopupMenu popup = new JPopupMenu();
-                JMenuItem item = new JMenuItem("查找");
-                popup.add(item);
-                item.addActionListener(event -> {
-                    new SearchTableFieldDialog(getPatcherDialog().getProject(), table).show();
-                });
-
-                JMenuItem selectAllOrNot = new JMenuItem("反选");
-                final boolean isCheckboxFinal = isCheckbox;
-                selectAllOrNot.addActionListener(new ActionListener() {
-                    public void actionPerformed(ActionEvent e) {
-                        //高亮选择指定的行
-                        DefaultTableModel tableModel = (DefaultTableModel) table.getModel();
-                        for (int i = 0; i < tableModel.getRowCount(); i++) {
-                            if ("true".equals(tableModel.getDataVector().get(i).get(column))
-                                    || Boolean.TRUE.equals(tableModel.getDataVector().get(i).get(column))) {
-                                table.setValueAt(false, i, isCheckboxFinal ? column : 0);
-                            } else {
-                                table.setValueAt(true, i, isCheckboxFinal ? column : 0);
-                            }
-                        }
-                        // table.setRowSelectionInterval(row, row);
+            JMenuItem copySelected = new JMenuItem("复制勾选目录");
+            copySelected.addActionListener(e -> {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < modelCount; i++) {
+                    if (Boolean.TRUE.equals(dialog.pathsTableModel.getValueAt(i, 0))) {
+                        sb.append(dialog.pathsTableModel.getValueAt(i, 1)).append('\n');
                     }
-                });
-                popup.add(selectAllOrNot);
-
-                selectAllOrNot = new JMenuItem("全选/全消");
-                selectAllOrNot.addActionListener(new ActionListener() {
-                    public void actionPerformed(ActionEvent e) {
-                        //高亮选择指定的行
-                        DefaultTableModel tableModel = (DefaultTableModel) table.getModel();
-                        boolean is = "true".equals(tableModel.getDataVector().get(0).get(column))
-                                || Boolean.TRUE.equals(tableModel.getDataVector().get(0).get(column));
-                        for (int i = 0; i < tableModel.getRowCount(); i++) {
-                            table.setValueAt(!is, i, isCheckboxFinal ? column : 0);
-                        }
-                        // table.setRowSelectionInterval(row, row);
-                    }
-                });
-                popup.add(selectAllOrNot);
-                popup.add(new JSeparator());
-
-                JMenuItem edit = new JMenuItem("编辑");
-                popup.add(edit);
-                edit.addActionListener(new ActionListener() {
-                    public void actionPerformed(ActionEvent e) {
-                        table.clearSelection(); //清除高亮选择状态
-                        table.editCellAt(row, column); //设置某列为可编辑
-                    }
-                });
-
-                JMenuItem calcel = new JMenuItem("删行");
-                calcel.addActionListener(new ActionListener() {
-                    public void actionPerformed(ActionEvent e) {
-                        ((DefaultTableModel) table.getModel()).removeRow(row);
-                    }
-                });
-                popup.add(new JSeparator());
-                popup.add(calcel);
-
-                final int[] selectedRows = table.getSelectedRows();
-                final HashSet<Integer> selectedRowSet = Sets.newHashSet();
-                for (int selectedRow : selectedRows) {
-                    selectedRowSet.add(selectedRow);
                 }
-                selectAllOrNot = new JMenuItem("选中行批量反选");
-                selectAllOrNot.addActionListener(new ActionListener() {
-                    public void actionPerformed(ActionEvent e) {
-                        //高亮选择指定的行
-                        DefaultTableModel tableModel = (DefaultTableModel) table.getModel();
-                        for (int i = 0; i < tableModel.getRowCount(); i++) {
-                            if (!selectedRowSet.contains(i)) {
-                                continue;
-                            }
+                copyToClipboard(sb.toString());
+                dialog.updateStatus("已复制勾选目录");
+            });
+            popup.add(copySelected);
 
-                            if ("true".equals(tableModel.getDataVector().get(i).get(column))
-                                    || Boolean.TRUE.equals(tableModel.getDataVector().get(i).get(column))) {
-                                table.setValueAt(false, i, isCheckboxFinal ? column : 0);
-                            } else {
-                                table.setValueAt(true, i, isCheckboxFinal ? column : 0);
-                            }
-                        }
-                        // table.setRowSelectionInterval(row, row);
-                    }
-                });
-                popup.add(selectAllOrNot);
+            JMenuItem copyRow = new JMenuItem("复制本行路径");
+            copyRow.addActionListener(e -> copyToClipboard(String.valueOf(dialog.pathsTableModel.getValueAt(row, 1))));
+            popup.add(copyRow);
+            popup.add(menuSeparator());
 
-                popup.show(me.getComponent(), me.getX(), me.getY());
+            JMenuItem edit = new JMenuItem("编辑");
+            edit.addActionListener(e -> {
+                table.clearSelection();
+                table.editCellAt(viewRow, column);
+            });
+            popup.add(edit);
+
+            JMenuItem delete = new JMenuItem("删行");
+            delete.addActionListener(e -> dialog.pathsTableModel.removeRow(row));
+            popup.add(delete);
+
+            JMenuItem openDir = new JMenuItem("打开此目录");
+            openDir.addActionListener(e -> {
+                File dir = new File(String.valueOf(dialog.pathsTableModel.getValueAt(row, 1)));
+                if (dir.isDirectory()) IoUtil.tryOpenFileExpolor(dir);
+            });
+            popup.add(openDir);
+
+            popup.show(me.getComponent(), me.getX(), me.getY());
+        }
+
+        private void copyToClipboard(String text) {
+            try {
+                Clipboard clip = Toolkit.getDefaultToolkit().getSystemClipboard();
+                Transferable t = new StringSelection(text);
+                clip.setContents(t, null);
+            } catch (Throwable ignored) {
             }
         }
     }
-
 }

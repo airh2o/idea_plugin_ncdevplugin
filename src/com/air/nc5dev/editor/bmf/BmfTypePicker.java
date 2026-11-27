@@ -61,7 +61,10 @@ final class BmfTypePicker extends DialogWrapper {
     private final JButton kind = new JButton(KINDS[0] + " ▾");
     private final JBLabel status = new JBLabel();
     private final DefaultTableModel model = new DefaultTableModel(new Object[]{"名称", "类型", "来源", "版本", "ID / 类名"}, 0) {
-        @Override public boolean isCellEditable(int row, int column) { return false; }
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
     };
     private final JBTable table = new AutoFitJBTable(model);
     private final Tree tree = new Tree();
@@ -80,10 +83,11 @@ final class BmfTypePicker extends DialogWrapper {
         for (Element node : document.nodes()) {
             String category = BmfCanvasDocument.isEntity(node) ? "实体" : BmfCanvasDocument.isEnum(node) ? "枚举"
                     : BmfCanvasDocument.isInterface(node)
-                        ? "业务接口" : null;
+                    ? "业务接口" : null;
             if (category != null) {
                 local.add(new Type(attr(node, "id"), BmfCanvasDocument.label(node), category, SOURCES[0],
-                        attr(document.root, "version"), bmf.getName(), attr(node, "name"), attr(node, "fullClassName"), attr(node, "dataType")));
+                        attr(document.root, "version"), bmf.getName(), attr(node, "name"), attr(node,
+                        "fullClassName"), attr(node, "dataType")));
             }
         }
         setTitle("选择 BMF 字段引用类型");
@@ -99,7 +103,10 @@ final class BmfTypePicker extends DialogWrapper {
         search.getTextEditor().getEmptyText().setText("输入名称、编码、类名或 ID");
         search.getTextEditor().addActionListener(event -> applySearch());
         search.addDocumentListener(new DocumentAdapter() {
-            @Override protected void textChanged(@NotNull DocumentEvent event) { filterTimer.restart(); }
+            @Override
+            protected void textChanged(@NotNull DocumentEvent event) {
+                filterTimer.restart();
+            }
         });
         // 类型过滤和元数据重载都独立于数据库与 Swing ComboBox 弹窗。
         // Keep type filtering and source reload available without the database or Swing combo popups.
@@ -136,26 +143,33 @@ final class BmfTypePicker extends DialogWrapper {
         table.getEmptyText().setText("展开左侧来源或输入关键词");
         table.getSelectionModel().addListSelectionListener(event -> getOKAction().setEnabled(table.getSelectedRow() >= 0));
         table.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent event) {
+            @Override
+            public void mouseClicked(MouseEvent event) {
                 if (event.getButton() == MouseEvent.BUTTON1 && event.getClickCount() == 2) doOKAction();
             }
         });
         tree.setRootVisible(true);
         tree.setShowsRootHandles(true);
         tree.setCellRenderer(new DefaultTreeCellRenderer() {
-            @Override public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected,
-                                                                    boolean expanded, boolean leaf, int row, boolean focus) {
+            @Override
+            public Component getTreeCellRendererComponent(JTree tree, Object value, boolean selected,
+                                                          boolean expanded, boolean leaf, int row, boolean focus) {
                 super.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, focus);
                 Object entry = ((DefaultMutableTreeNode) value).getUserObject();
                 if (entry instanceof Type) setIcon("枚举".equals(((Type) entry).kind) ? AllIcons.Nodes.Enum
                         : "业务接口".equals(((Type) entry).kind) ? AllIcons.Nodes.Interface : AllIcons.Nodes.Class);
-                else setIcon(entry.toString().toLowerCase(Locale.ROOT).endsWith(".bmf") ? AllIcons.FileTypes.Xml : AllIcons.Nodes.Folder);
+                else
+                    setIcon(entry.toString().toLowerCase(Locale.ROOT).endsWith(".bmf") ? AllIcons.FileTypes.Xml :
+                            AllIcons.Nodes.Folder);
                 return this;
             }
         });
-        tree.addTreeSelectionListener(event -> { if (!rebuilding) refreshTable(); });
+        tree.addTreeSelectionListener(event -> {
+            if (!rebuilding) refreshTable();
+        });
         tree.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent event) {
+            @Override
+            public void mouseClicked(MouseEvent event) {
                 TreePath path = tree.getPathForLocation(event.getX(), event.getY());
                 if (event.getButton() == MouseEvent.BUTTON1 && event.getClickCount() == 2 && path != null
                         && ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject() instanceof Type) {
@@ -195,7 +209,8 @@ final class BmfTypePicker extends DialogWrapper {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
                 try {
-                    result = BmfReferenceLookup.search(project, bmf, "", indicator, files -> SwingUtilities.invokeLater(() -> {
+                    result = BmfReferenceLookup.search(project, bmf, "", indicator,
+                            files -> SwingUtilities.invokeLater(() -> {
                         if (!isDisposed() && loading && revision == request) {
                             matches = files;
                             refresh();
@@ -242,7 +257,8 @@ final class BmfTypePicker extends DialogWrapper {
         if (matches != null) {
             for (String id : matches.ids()) {
                 for (BmfReferenceLookup.Match source : matches.matches(id)) {
-                    if ("工程".equals(source.source) && normalized(source.location).equalsIgnoreCase(normalized(bmf.getPath()))) continue;
+                    if ("工程".equals(source.source) && normalized(source.location).equalsIgnoreCase(normalized(bmf.getPath())))
+                        continue;
                     types.add(new Type(id, source.name, source.kind, source.source, source.version, source.location,
                             source.code, source.className, source.enumReturnType()));
                 }
@@ -305,7 +321,9 @@ final class BmfTypePicker extends DialogWrapper {
         return path.split("/");
     }
 
-    private static String normalized(String path) { return path.replace('\\', '/'); }
+    private static String normalized(String path) {
+        return path.replace('\\', '/');
+    }
 
     private void refreshTable() {
         Object selectedNode = tree.getLastSelectedPathComponent();
@@ -362,11 +380,13 @@ final class BmfTypePicker extends DialogWrapper {
         final boolean local;
         final String enumReturnType;
 
-        Type(String id, String name, String kind, String source, String version, String details, String code, String className) {
+        Type(String id, String name, String kind, String source, String version, String details, String code,
+             String className) {
             this(id, name, kind, source, version, details, code, className, "");
         }
 
-        Type(String id, String name, String kind, String source, String version, String details, String code, String className,
+        Type(String id, String name, String kind, String source, String version, String details, String code,
+             String className,
              String enumReturnType) {
             this.id = id;
             this.name = name;
@@ -380,7 +400,13 @@ final class BmfTypePicker extends DialogWrapper {
             this.enumReturnType = enumReturnType == null ? "" : enumReturnType;
         }
 
-        @Override public String toString() { return name; }
-        int score(NcSearchQuery query) { return query.score(name, code, className, id, details); }
+        @Override
+        public String toString() {
+            return name;
+        }
+
+        int score(NcSearchQuery query) {
+            return query.score(name, code, className, id, details);
+        }
     }
 }

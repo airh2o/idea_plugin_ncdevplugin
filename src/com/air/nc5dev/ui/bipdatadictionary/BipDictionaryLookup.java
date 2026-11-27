@@ -40,7 +40,8 @@ final class BipDictionaryLookup implements DictionaryBackend {
     }
 
     @Override
-    public ObjectRow findReferenceEntity(Connection connection, ObjectRow owner, String target, ProgressIndicator progress)
+    public ObjectRow findReferenceEntity(Connection connection, ObjectRow owner, String target,
+                                         ProgressIndicator progress)
             throws SQLException {
         // BIP 只用当前租户的实体 URI，枚举 URI 不进入展开逻辑。
         // Resolve only entity URIs in the current BIP tenant. Enum URIs are excluded.
@@ -50,7 +51,8 @@ final class BipDictionaryLookup implements DictionaryBackend {
             statement.setString(2, owner.scope);
             try (ResultSet result = statement.executeQuery()) {
                 progress.checkCanceled();
-                return result.next() ? new ObjectRow(result.getString(1), null, null, null, null, result.getString(2), 201) : null;
+                return result.next() ? new ObjectRow(result.getString(1), null, null, null, null, result.getString(2)
+                        , 201) : null;
             }
         }
     }

@@ -22,7 +22,8 @@ public class DisplayWarnings extends DumbAwareToggleAction {
             return false;
         }
 
-        Boolean displayingWarnings = getFromToolWindowPanel(toolWindow(project), CheckStyleToolWindowPanel::isDisplayingWarnings);
+        Boolean displayingWarnings = getFromToolWindowPanel(toolWindow(project),
+                CheckStyleToolWindowPanel::isDisplayingWarnings);
         return Objects.requireNonNullElse(displayingWarnings, false);
     }
 

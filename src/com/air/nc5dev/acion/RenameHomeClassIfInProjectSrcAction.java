@@ -60,14 +60,16 @@ public class RenameHomeClassIfInProjectSrcAction extends AbstractIdeaAction {
                     return;
                 }
                 indicator.setText("暂停客户端部署并等待当前复制完成");
-                try (NcHomeClientDeployment.Lease ignored = NcHomeClientDeployment.pause(home, indicator::checkCanceled)) {
+                try (NcHomeClientDeployment.Lease ignored = NcHomeClientDeployment.pause(home,
+                        indicator::checkCanceled)) {
                     Map<Path, String> roots = restore ? Map.of() : ReadAction.compute(() -> sourceRoots(project));
                     indicator.setText("扫描并检查待处理文件（最多 100,000 个）");
                     List<Path> plan = NcHomeClassRenames.plan(home.getCanonicalFile().toPath(), roots,
                             restore, indicator::checkCanceled);
                     indicator.setText(operation + " · " + plan.size() + " 项");
                     int changed = NcHomeClassRenames.apply(plan, restore, indicator::checkCanceled,
-                            file -> indicator.setText2(file.toString()), error -> LogUtil.error(error.getMessage(), error));
+                            file -> indicator.setText2(file.toString()), error -> LogUtil.error(error.getMessage(),
+                                    error));
                     LogUtil.info(operation + "完成 · 成功 " + changed + " 项 · 失败 " + (plan.size() - changed) + " 项");
                 } catch (IOException e) {
                     LogUtil.error(operation + "停止：" + e.getMessage(), e);

@@ -30,7 +30,9 @@ import java.util.List;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 
-/** 查看系统识别的 NC 进程，确认后可结束选中进程。 Inspect and explicitly terminate a selected NC process. */
+/**
+ * 查看系统识别的 NC 进程，确认后可结束选中进程。 Inspect and explicitly terminate a selected NC process.
+ */
 public final class LocalNcProcessDialog extends DialogWrapper {
     private final Project project;
     private final ProcessModel model = new ProcessModel();
@@ -51,9 +53,14 @@ public final class LocalNcProcessDialog extends DialogWrapper {
         reload();
     }
 
-    @NotNull @Override protected Action[] createActions() { return new Action[]{getCancelAction()}; }
+    @NotNull
+    @Override
+    protected Action[] createActions() {
+        return new Action[]{getCancelAction()};
+    }
 
-    @Override protected JComponent createCenterPanel() {
+    @Override
+    protected JComponent createCenterPanel() {
         processes.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         processes.setAutoCreateRowSorter(true);
         processes.getEmptyText().setText("没有发现本机 NC 进程");
@@ -129,7 +136,10 @@ public final class LocalNcProcessDialog extends DialogWrapper {
         if (Messages.showDialog(project, "强制结束 " + entry.type + "进程 PID " + entry.pid + "？正在处理的请求会中断。",
                 "结束 NC 进程", new String[]{"结束进程", "取消"}, 1, Messages.getWarningIcon()) != 0) return;
         setBusy(true, "正在结束 PID " + entry.pid + "…");
-        runOperation(() -> { NcLocalProcesses.terminate(entry); return null; }, ignored -> {
+        runOperation(() -> {
+            NcLocalProcesses.terminate(entry);
+            return null;
+        }, ignored -> {
             setBusy(false, "进程已退出");
             reload();
         }, error -> {
@@ -144,16 +154,23 @@ public final class LocalNcProcessDialog extends DialogWrapper {
         operation = ApplicationManager.getApplication().executeOnPooledThread(() -> {
             try {
                 T result = work.run();
-                SwingUtilities.invokeLater(() -> { if (!isDisposed()) success.accept(result); });
+                SwingUtilities.invokeLater(() -> {
+                    if (!isDisposed()) success.accept(result);
+                });
             } catch (ProcessCanceledException canceled) {
-                SwingUtilities.invokeLater(() -> { if (!isDisposed()) setBusy(false, "操作已取消"); });
+                SwingUtilities.invokeLater(() -> {
+                    if (!isDisposed()) setBusy(false, "操作已取消");
+                });
             } catch (IOException | RuntimeException error) {
-                SwingUtilities.invokeLater(() -> { if (!isDisposed()) failure.accept(error); });
+                SwingUtilities.invokeLater(() -> {
+                    if (!isDisposed()) failure.accept(error);
+                });
             }
         });
     }
 
-    @Override protected void dispose() {
+    @Override
+    protected void dispose() {
         if (operation != null) operation.cancel(true);
         super.dispose();
     }
@@ -165,19 +182,43 @@ public final class LocalNcProcessDialog extends DialogWrapper {
     private static final class ProcessModel extends AbstractTableModel {
         private final String[] columns = {"PID", "类型", "Java 程序路径", "NC HOME", "服务器", "端口"};
         List<NcLocalProcesses.Entry> rows = List.of();
-        @Override public int getRowCount() { return rows.size(); }
-        @Override public int getColumnCount() { return columns.length; }
-        @Override public String getColumnName(int column) { return columns[column]; }
-        @Override public Class<?> getColumnClass(int column) { return column == 0 ? Long.class : String.class; }
-        @Override public Object getValueAt(int row, int column) {
+
+        @Override
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return columns.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return columns[column];
+        }
+
+        @Override
+        public Class<?> getColumnClass(int column) {
+            return column == 0 ? Long.class : String.class;
+        }
+
+        @Override
+        public Object getValueAt(int row, int column) {
             NcLocalProcesses.Entry entry = rows.get(row);
             switch (column) {
-                case 0: return entry.pid;
-                case 1: return entry.type;
-                case 2: return entry.java;
-                case 3: return entry.home.isBlank() ? "未报告" : entry.home;
-                case 4: return entry.host;
-                default: return entry.port;
+                case 0:
+                    return entry.pid;
+                case 1:
+                    return entry.type;
+                case 2:
+                    return entry.java;
+                case 3:
+                    return entry.home.isBlank() ? "未报告" : entry.home;
+                case 4:
+                    return entry.host;
+                default:
+                    return entry.port;
             }
         }
     }

@@ -13,52 +13,52 @@ import java.util.Set;
 public class WhitespaceAroundImporter extends ModuleImporter {
 
     private static final Set<KnownTokenTypes> ASSIGNMENTS = EnumSet.of(
-                    KnownTokenTypes.ASSIGN,
-                    KnownTokenTypes.BAND_ASSIGN,
-                    KnownTokenTypes.BOR_ASSIGN,
-                    KnownTokenTypes.BSR_ASSIGN,
-                    KnownTokenTypes.BXOR_ASSIGN,
-                    KnownTokenTypes.DIV_ASSIGN,
-                    KnownTokenTypes.MOD_ASSIGN,
-                    KnownTokenTypes.MINUS_ASSIGN,
-                    KnownTokenTypes.PLUS_ASSIGN,
-                    KnownTokenTypes.SL_ASSIGN,
-                    KnownTokenTypes.SR_ASSIGN,
-                    KnownTokenTypes.STAR_ASSIGN
-            );
+            KnownTokenTypes.ASSIGN,
+            KnownTokenTypes.BAND_ASSIGN,
+            KnownTokenTypes.BOR_ASSIGN,
+            KnownTokenTypes.BSR_ASSIGN,
+            KnownTokenTypes.BXOR_ASSIGN,
+            KnownTokenTypes.DIV_ASSIGN,
+            KnownTokenTypes.MOD_ASSIGN,
+            KnownTokenTypes.MINUS_ASSIGN,
+            KnownTokenTypes.PLUS_ASSIGN,
+            KnownTokenTypes.SL_ASSIGN,
+            KnownTokenTypes.SR_ASSIGN,
+            KnownTokenTypes.STAR_ASSIGN
+    );
     private static final Set<KnownTokenTypes> LOGICAL_OPERATORS = EnumSet.of(
-                    KnownTokenTypes.LOR,
-                    KnownTokenTypes.LAND
-            );
+            KnownTokenTypes.LOR,
+            KnownTokenTypes.LAND
+    );
     private static final Set<KnownTokenTypes> EQUALITY_OPERATORS = EnumSet.of(
-                    KnownTokenTypes.EQUAL,
-                    KnownTokenTypes.NOT_EQUAL
-            );
+            KnownTokenTypes.EQUAL,
+            KnownTokenTypes.NOT_EQUAL
+    );
     private static final Set<KnownTokenTypes> RELATIONAL_OPERATORS = EnumSet.of(
-                    KnownTokenTypes.LT,
-                    KnownTokenTypes.LE,
-                    KnownTokenTypes.GT,
-                    KnownTokenTypes.GE
-            );
+            KnownTokenTypes.LT,
+            KnownTokenTypes.LE,
+            KnownTokenTypes.GT,
+            KnownTokenTypes.GE
+    );
     private static final Set<KnownTokenTypes> BITWISE_OPERATORS = EnumSet.of(
-                    KnownTokenTypes.BAND,
-                    KnownTokenTypes.BOR,
-                    KnownTokenTypes.BXOR
-            );
+            KnownTokenTypes.BAND,
+            KnownTokenTypes.BOR,
+            KnownTokenTypes.BXOR
+    );
     private static final Set<KnownTokenTypes> ADDITIVE_OPERATORS = EnumSet.of(
-                    KnownTokenTypes.PLUS,
-                    KnownTokenTypes.MINUS
-            );
+            KnownTokenTypes.PLUS,
+            KnownTokenTypes.MINUS
+    );
     private static final Set<KnownTokenTypes> MULTIPLICATIVE_OPERATORS = EnumSet.of(
-                    KnownTokenTypes.STAR,
-                    KnownTokenTypes.DIV,
-                    KnownTokenTypes.MOD
-            );
+            KnownTokenTypes.STAR,
+            KnownTokenTypes.DIV,
+            KnownTokenTypes.MOD
+    );
     private static final Set<KnownTokenTypes> SHIFT_OPERATORS = EnumSet.of(
-                    KnownTokenTypes.SR,
-                    KnownTokenTypes.SL,
-                    KnownTokenTypes.BSR
-            );
+            KnownTokenTypes.SR,
+            KnownTokenTypes.SL,
+            KnownTokenTypes.BSR
+    );
 
 
     @Override

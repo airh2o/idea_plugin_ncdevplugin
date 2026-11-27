@@ -85,7 +85,7 @@ public final class ModulePaths {
             } catch (Throwable e) {
                 LogUtil.tryInfo(file == null ? null : file.getPath() + " 读取出错1: " + ExceptionUtil.toString(e));
                 try {
-                    File mirroredFile = new File(StrUtil.removeSuffix(file.getPath(),"!/"));
+                    File mirroredFile = new File(StrUtil.removeSuffix(file.getPath(), "!/"));
                     if (mirroredFile != null) {
                         return Optional.of(mirroredFile.getPath());
                     }

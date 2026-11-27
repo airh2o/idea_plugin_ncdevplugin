@@ -12,7 +12,9 @@ import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.isEntity;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.isReference;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.label;
 
-/** 检查删除会留下的引用，确认后才改草稿。 Check remaining references before removing anything from the draft. */
+/**
+ * 检查删除会留下的引用，确认后才改草稿。 Check remaining references before removing anything from the draft.
+ */
 final class BmfObjectDeletion {
     final List<Element> links = new ArrayList<>();
     final Set<Element> relationshipFields = new LinkedHashSet<>();
@@ -38,11 +40,13 @@ final class BmfObjectDeletion {
             if (id.equals(sourceId) || attributeId.isBlank()) continue;
             for (Element other : document.nodes()) {
                 if (sourceId.equals(attr(other, "id"))) {
-                    for (Element field : document.items(other)) if (attributeId.equals(attr(field, "id"))) {
-                        if (semanticId.equals(attr(field, "dataType")) && !attributeId.equals(attr(other, "keyAttributeId"))) {
-                            relationshipFields.add(field);
+                    for (Element field : document.items(other))
+                        if (attributeId.equals(attr(field, "id"))) {
+                            if (semanticId.equals(attr(field, "dataType")) && !attributeId.equals(attr(other,
+                                    "keyAttributeId"))) {
+                                relationshipFields.add(field);
+                            }
                         }
-                    }
                 }
             }
         }
@@ -58,7 +62,8 @@ final class BmfObjectDeletion {
             }
             if (isEntity(other) || BmfCanvasDocument.isInterface(other)) {
                 for (Element field : document.items(other)) {
-                    if (!relationshipFields.contains(field) && !semanticId.isBlank() && semanticId.equals(attr(field, "dataType"))) {
+                    if (!relationshipFields.contains(field) && !semanticId.isBlank() && semanticId.equals(attr(field,
+                            "dataType"))) {
                         blockers.add(label(other) + " → 字段 " + label(field));
                     }
                 }

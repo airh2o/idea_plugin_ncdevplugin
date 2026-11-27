@@ -110,9 +110,11 @@ public class CheckstyleClassLoaderContainer {
         urls.addAll(thirdPartyClasspath);
 
         // The plugin classloader is the new classloader's parent classloader.
-        final ChildFirstURLClassLoader newClassLoader = new ChildFirstURLClassLoader(urls.toArray(new URL[0]), getClass().getClassLoader());
+        final ChildFirstURLClassLoader newClassLoader = new ChildFirstURLClassLoader(urls.toArray(new URL[0]),
+                getClass().getClassLoader());
         if (weAreDebuggingADifferentVersionOfIdea(newClassLoader)) {
-            // if we're debugging from another version of IDEA then child-first will do nasty things to the IDEA classpath
+            // if we're debugging from another version of IDEA then child-first will do nasty things to the IDEA
+            // classpath
             Notifications.showWarning(project, message("plugin.debugging"));
             return new URLClassLoader(urls.toArray(new URL[0]), getClass().getClassLoader());
         }
@@ -196,9 +198,11 @@ public class CheckstyleClassLoaderContainer {
         } else if (sourceClassLoader instanceof URLClassLoader) {   // happens in test cases
             result = Arrays.asList(((URLClassLoader) sourceClassLoader).getURLs());
         } else {
-            URL classResource = CheckstyleClassLoaderContainer.class.getResource("CheckstyleClassLoaderContainer.class");
+            URL classResource = CheckstyleClassLoaderContainer.class.getResource("CheckstyleClassLoaderContainer" +
+                    ".class");
             try {
-                URL trimmedUrl = new URL(Objects.requireNonNull(classResource).toString().replaceFirst("org[/\\\\]infernus.*", ""));
+                URL trimmedUrl = new URL(Objects.requireNonNull(classResource).toString().replaceFirst("org" +
+                        "[/\\\\]infernus.*", ""));
                 result = Collections.singletonList(trimmedUrl);
             } catch (MalformedURLException e) {
                 result = Collections.singletonList(classResource);

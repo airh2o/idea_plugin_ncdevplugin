@@ -85,7 +85,8 @@ public abstract class BaseAction extends DumbAwareAction {
         for (VirtualFile file : files) {
             VfsUtilCore.visitChildrenRecursively(file, new VirtualFileVisitor<>() {
                 @Override
-                public @NotNull Result visitFileEx(@NotNull final VirtualFile file) {
+                public @NotNull
+                Result visitFileEx(@NotNull final VirtualFile file) {
                     if (!file.isDirectory() && file.isValid()) {
                         result.set(true);
                         return SKIP_CHILDREN;

@@ -64,6 +64,11 @@ public class DecompilerUtil {
     volatile int threadNum = Runtime.getRuntime().availableProcessors() >> 2;
     volatile boolean doubleThread = false;
 
+    // 日志批量刷新，避免每个子进程输出都触发一次 EDT 事件。
+    private final StringBuilder logBuffer = new StringBuilder();
+    private final Object logLock = new Object();
+    private volatile long lastLogFlush = 0;
+
     public static void main(String[] args) {
         //   testColor();
         // System.setProperty("java.home", ".");
@@ -100,6 +105,7 @@ public class DecompilerUtil {
         } catch (Throwable e) {
             logerr(e.toString(), e);
         } finally {
+            flushLog();
             try {
                 if (logf != null
                         && JOptionPane.showConfirmDialog(null, "是否打开日志文件?"
@@ -197,20 +203,25 @@ public class DecompilerUtil {
                     return;
                 }
 
-                log(getColoredString(31, 40, "开始处理文件夹: 第" + (x) + "个 剩余:" + (fs.size() - x) + "个(共有文件" + fs.size() + "个)"));
+                log(getColoredString(31, 40, "开始处理文件夹: 第" + (x) + "个 剩余:" + (fs.size() - x) + "个(共有文件" + fs.size() +
+                        "个)"));
 
                 setRowResult(i, "处理中:" + x + "/" + fs.size());
 
                 if (file.getName().toLowerCase().endsWith(".jar")) {
-                    //反编译！   java -jar D:\develop\java逆向\cfr_0_122.jar "%%i" --caseinsensitivefs true  --outputdir "%%~di%%~pi%%~ni"
-                    excuteShell(String.format("%s -jar \"%s\" \"%s\" --caseinsensitivefs true --hideutf false --outputdir \"%s\""
+                    //反编译！   java -jar D:\develop\java逆向\cfr_0_122.jar "%%i" --caseinsensitivefs true  --outputdir
+                    // "%%~di%%~pi%%~ni"
+                    excuteShell(String.format("%s -jar \"%s\" \"%s\" --caseinsensitivefs true --hideutf false " +
+                                    "--outputdir \"%s\""
                             , javaExe.isFile() ? javaExe.getPath() : "java"
                             , cfr.getPath()
                             , file.getPath()
                             , outDir.getPath()));
                 } else {
-                    //class java -jar D:\develop\java逆向\cfr_0_122.jar %1 --caseinsensitivefs true  --outputdir "%~d1%~p1%~n1"
-                    excuteShell(String.format("%s -jar \"%s\" \"%s\" --caseinsensitivefs true --hideutf false --outputdir \"%s\""
+                    //class java -jar D:\develop\java逆向\cfr_0_122.jar %1 --caseinsensitivefs true  --outputdir
+                    // "%~d1%~p1%~n1"
+                    excuteShell(String.format("%s -jar \"%s\" \"%s\" --caseinsensitivefs true --hideutf false " +
+                                    "--outputdir \"%s\""
                             , javaExe.isFile() ? javaExe.getPath() : "java"
                             , cfr.getPath()
                             , file.getPath()
@@ -303,7 +314,8 @@ public class DecompilerUtil {
 
             List<List<File>> fileListList = CollUtil.split(fs, threadNum);
             CountDownLatch countDownLatch = new CountDownLatch(fileListList.size());
-            SwingUtilities.invokeLater(() -> getDialog().getLabelInfo().setText("正在启动" + fileListList.size() + "个线程执行任务: "));
+            SwingUtilities.invokeLater(() -> getDialog().getLabelInfo().setText("正在启动" + fileListList.size() +
+                    "个线程执行任务: "));
             AtomicInteger startI = new AtomicInteger();
             for (final List<File> files : fileListList) {
                 new Thread(() -> {
@@ -432,7 +444,8 @@ public class DecompilerUtil {
                 className = StrUtil.replace(filePath, nchome, out);
                 className = StrUtil.removeSuffixIgnoreCase(className, ".class") + ".java";
             }
-            File cls = new File(className);//new File(base, System.currentTimeMillis() + new Random().nextInt(1000) + ".java");
+            File cls = new File(className);//new File(base, System.currentTimeMillis() + new Random().nextInt(1000) +
+             ".java");
 
             FileUtil.writeString(source, cls, ENCODING);
 
@@ -522,12 +535,35 @@ public class DecompilerUtil {
     }
 
     private void append(String s) {
-        SwingUtilities.invokeLater(() -> {
-            if (textArea.getLineCount() > 4000) {
-                textArea.setText(null);
-            }
+        synchronized (logLock) {
+            logBuffer.append('\n').append(s);
+        }
+        if (System.currentTimeMillis() - lastLogFlush >= 200) {
+            flushLog();
+        }
+    }
 
-            textArea.append("\n" + s);
+    /**
+     * 把缓冲的日志一次性刷到界面，减少 EDT 事件数量。
+     */
+    private void flushLog() {
+        final String text;
+        synchronized (logLock) {
+            if (logBuffer.length() == 0) return;
+            text = logBuffer.toString();
+            logBuffer.setLength(0);
+            lastLogFlush = System.currentTimeMillis();
+        }
+        SwingUtilities.invokeLater(() -> {
+            if (textArea == null) return;
+            if (textArea.getDocument().getLength() > 40000) {
+                try {
+                    textArea.getDocument().remove(0, 20000);
+                } catch (Throwable ignored) {
+                    textArea.setText(null);
+                }
+            }
+            textArea.append(text);
             if (autoLogScr) {
                 textArea.setCaretPosition(textArea.getDocument().getLength());
             }

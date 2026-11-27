@@ -124,7 +124,7 @@ public class NCPassWordUtil {
             try {
                 password = aesDecode(key, str);
             } catch (Throwable e) {
-               // e.printStackTrace();
+                // e.printStackTrace();
             }
 
             if (StrUtil.isBlank(password)) {

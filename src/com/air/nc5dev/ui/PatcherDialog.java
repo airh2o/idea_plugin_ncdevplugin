@@ -218,7 +218,8 @@ public class PatcherDialog extends DialogWrapper {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
                 options.indicator = indicator;
-                ExportNCPatcherUtil.previewEntries(options, entry -> files.putIfAbsent(entry.path + "\u0000" + entry.source, entry));
+                ExportNCPatcherUtil.previewEntries(options,
+                        entry -> files.putIfAbsent(entry.path + "\u0000" + entry.source, entry));
             }
 
             @Override
@@ -230,7 +231,8 @@ public class PatcherDialog extends DialogWrapper {
                         Set<String> predicted = new LinkedHashSet<>();
                         boolean frontendSelected = false;
                         for (PatchPreviewEntry entry : entries) {
-                            if (!entry.isFrontendResource() || !entry.source.equals(selection.get(entry.path))) continue;
+                            if (!entry.isFrontendResource() || !entry.source.equals(selection.get(entry.path)))
+                                continue;
                             frontendSelected = true;
                             if (entry.predicted) predicted.add(entry.path);
                         }
@@ -349,7 +351,8 @@ public class PatcherDialog extends DialogWrapper {
         }
         defaultDataSourceIndex = dataSources.getSelectedIndex();
         JButton test = TemporaryDatabaseDialog.testButton(event.getProject(),
-                () -> TemporaryDatabaseDialog.selected(dataSourceIndex, index -> NCPropXmlUtil.getDataSource(event.getProject(), index)));
+                () -> TemporaryDatabaseDialog.selected(dataSourceIndex,
+                        index -> NCPropXmlUtil.getDataSource(event.getProject(), index)));
         form.addField("导出 SQL 使用的数据源", dataSources, test,
                 TemporaryDatabaseDialog.selectorButton(event.getProject(), dataSources));
 
@@ -949,7 +952,8 @@ public class PatcherDialog extends DialogWrapper {
     public static synchronized int addForceAddSelectFiles(Project project, List<PatcherSelectFileVO> additions) {
         List<PatcherSelectFileVO> entries = readSelectFiles(project);
         // 备注和优先级不参与去重。 File identity is based on its normalized path.
-        Set<String> existing = entries.stream().map(row -> patchSelectionKey(row.getPath())).collect(Collectors.toSet());
+        Set<String> existing =
+                entries.stream().map(row -> patchSelectionKey(row.getPath())).collect(Collectors.toSet());
         int added = 0;
         for (PatcherSelectFileVO entry : additions) {
             if (StringUtil.isNotBlank(entry.getPath()) && existing.add(patchSelectionKey(entry.getPath()))) {
@@ -977,7 +981,8 @@ public class PatcherDialog extends DialogWrapper {
 
     public static String patchSelectionKey(String path) {
         String normalized = com.intellij.openapi.util.io.FileUtil.toCanonicalPath(path);
-        return com.intellij.openapi.util.SystemInfo.isFileSystemCaseSensitive ? normalized : normalized.toLowerCase(Locale.ROOT);
+        return com.intellij.openapi.util.SystemInfo.isFileSystemCaseSensitive ? normalized :
+                normalized.toLowerCase(Locale.ROOT);
     }
 
     public static synchronized void setSelectFiles(Project project, List<PatcherSelectFileVO> files) {
@@ -1242,7 +1247,8 @@ public class PatcherDialog extends DialogWrapper {
 
                 @Override
                 public void onThrowable(@NotNull Throwable error) {
-                    Messages.showErrorDialog(event.getProject(), Objects.toString(error.getMessage(), error.toString()), "补丁导出失败");
+                    Messages.showErrorDialog(event.getProject(), Objects.toString(error.getMessage(),
+                            error.toString()), "补丁导出失败");
                 }
 
                 @Override

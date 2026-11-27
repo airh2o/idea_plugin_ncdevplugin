@@ -99,6 +99,11 @@ public class TableDao {
                 try {
                     if (allColumNames == null) {
                         allColumNames = new ArrayList<>(500);
+                        // 缓存无上限会持续增长；超过阈值清空一次，避免长时间使用内存膨胀。
+                        // Bound the metadata cache to avoid unbounded growth over long sessions.
+                        if (tableColumsMap.size() >= 5000) {
+                            tableColumsMap.clear();
+                        }
                         tableColumsMap.put(taskFather.getConfig().getDataSource().getDatabaseUrl()
                                 + ':' + taskFather.getConfig().getDataSource().getUser() + ':' + tab, allColumNames);
                         try {
@@ -186,7 +191,7 @@ public class TableDao {
                     searchResult.setRow(re.size() + 1);
                     re.add(searchResult);
                     taskFather.addSearchResult(searchResult);
-                }finally {
+                } finally {
                     IoUtil.close(rs);
                 }
             }
@@ -234,7 +239,17 @@ public class TableDao {
     }
 
     private String appendLimitSql(String sql) {
-        String type = taskFather.getConfig().getDataSource().getDatabaseType().toLowerCase();
+        // 临时连接不设置 databaseType，直接 toLowerCase() 会 NPE，导致每张表都变成“执行错误”。
+        // Temporary connections have no databaseType; fall back to the JDBC URL to avoid an NPE
+        // that would turn every table into an "execution error".
+        String type = taskFather.getConfig().getDataSource().getDatabaseType();
+        if (StringUtil.isBlank(type)) {
+            type = taskFather.getConfig().getDataSource().getDatabaseUrl();
+        }
+        if (StringUtil.isBlank(type)) {
+            return sql;
+        }
+        type = type.toLowerCase(java.util.Locale.ROOT);
         if (type.contains("oracle")) {
             //oracle
             return "select * from ( select rownum,1 " + sql + " ) where rownum =1 ";

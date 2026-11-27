@@ -31,7 +31,8 @@ final class BmfFieldEditing {
     static final String[] KEYS = {"name", "displayName", "dataTypeStyle", "dataType", "fieldName", "fieldType",
             "refModelName", "description", "isHide", "isNullable", "isReadOnly", "accessStrategy", "visibility",
             "defaultValue", "maxValue", "minValue", "length", "precise", "fixedLength", "calculation", "isActive",
-            "isAuthorization", "resid", "help", "notSerialize", "dynamic", "dynamicTable", "accesspower", "accesspowergroup", "forLocale"};
+            "isAuthorization", "resid", "help", "notSerialize", "dynamic", "dynamicTable", "accesspower",
+            "accesspowergroup", "forLocale"};
     static final String[] LABELS = {"名称", "显示名称", "类型样式", "类型", "字段名称", "字段类型", "参照名称", "描述",
             "隐藏", "空", "只读", "访问策略", "可视类型", "缺省值", "最大值", "最小值", "长度", "精度", "定长", "计算属性",
             "启用", "授权", "多语资源 ID", "扩展标签", "不可序列化", "动态属性", "扩展表", "使用权", "使用权组", "支持本地语言"};
@@ -41,11 +42,15 @@ final class BmfFieldEditing {
     private static final List<String> DB_TYPES = List.of("char", "varchar", "image", "decimal", "text");
     private static final List<String> VISIBILITIES = List.of("public", "protected", "default", "private");
     private static final String AGG_BODY_ACCESSOR = "nc.md.model.access.BodyOfAggVOAccessor";
-    enum Order { UP, DOWN, TOP, BOTTOM, CODE }
 
-    private BmfFieldEditing() {}
+    enum Order {UP, DOWN, TOP, BOTTOM, CODE}
 
-    static boolean isFlag(String key) { return FLAGS.contains(key); }
+    private BmfFieldEditing() {
+    }
+
+    static boolean isFlag(String key) {
+        return FLAGS.contains(key);
+    }
 
     static String enumDefaultLabel(String key, String name) {
         if (key.isEmpty()) return "未设置";
@@ -71,11 +76,16 @@ final class BmfFieldEditing {
 
     static List<String> choices(String key, List<String> strategies) {
         switch (key) {
-            case "dataTypeStyle": return STYLE_CHOICES;
-            case "fieldType": return DB_TYPES;
-            case "visibility": return VISIBILITIES;
-            case "accessStrategy": return strategies;
-            default: return List.of();
+            case "dataTypeStyle":
+                return STYLE_CHOICES;
+            case "fieldType":
+                return DB_TYPES;
+            case "visibility":
+                return VISIBILITIES;
+            case "accessStrategy":
+                return strategies;
+            default:
+                return List.of();
         }
     }
 
@@ -110,12 +120,14 @@ final class BmfFieldEditing {
         switch (order) {
             case UP:
                 for (int i = 1; i < rows.size(); i++) {
-                    if (selected.contains(rows.get(i)) && !selected.contains(rows.get(i - 1))) Collections.swap(rows, i, i - 1);
+                    if (selected.contains(rows.get(i)) && !selected.contains(rows.get(i - 1)))
+                        Collections.swap(rows, i, i - 1);
                 }
                 break;
             case DOWN:
                 for (int i = rows.size() - 2; i >= 0; i--) {
-                    if (selected.contains(rows.get(i)) && !selected.contains(rows.get(i + 1))) Collections.swap(rows, i, i + 1);
+                    if (selected.contains(rows.get(i)) && !selected.contains(rows.get(i + 1)))
+                        Collections.swap(rows, i, i + 1);
                 }
                 break;
             case TOP:
@@ -135,7 +147,8 @@ final class BmfFieldEditing {
 
     // 粘贴的是独立属性副本。编码及显示名同时去重，主键标记和 UUID 按新行处理。
     // Paste independent attributes with unique names and IDs, leaving the entity's primary key unchanged.
-    static List<Element> paste(BmfCanvasDocument document, Element entity, List<Element> clipboard, Set<Element> selection) {
+    static List<Element> paste(BmfCanvasDocument document, Element entity, List<Element> clipboard,
+                               Set<Element> selection) {
         if (clipboard.isEmpty()) return List.of();
         List<Element> order = document.items(entity);
         int insertAt = order.size();
@@ -179,10 +192,13 @@ final class BmfFieldEditing {
             try {
                 long previous = Long.parseLong(value.substring(base.length()));
                 if (previous < Long.MAX_VALUE - 10000) suffix = previous + 1;
-            } catch (NumberFormatException ignored) {}
+            } catch (NumberFormatException ignored) {
+            }
         }
         String result;
-        do { result = base + suffix++; } while (!used.add(result.toLowerCase(Locale.ROOT)));
+        do {
+            result = base + suffix++;
+        } while (!used.add(result.toLowerCase(Locale.ROOT)));
         return result;
     }
 
@@ -237,7 +253,8 @@ final class BmfFieldEditing {
                 if (length.isBlank()) continue;
                 try {
                     if (Integer.parseInt(length) >= 0) continue;
-                } catch (NumberFormatException ignored) {}
+                } catch (NumberFormatException ignored) {
+                }
                 throw new IllegalArgumentException(("length".equals(key) ? "长度" : "精度") + "必须是非负整数，或留空");
             }
         }
@@ -263,7 +280,8 @@ final class BmfFieldEditing {
     }
 
     private static boolean applyChildArrayDefaults(Element field) {
-        if (!"ARRAY".equals(attr(field, "dataTypeStyle")) || field.getDocument() == null || field.getParent() == null) return false;
+        if (!"ARRAY".equals(attr(field, "dataTypeStyle")) || field.getDocument() == null || field.getParent() == null)
+            return false;
         Element owner = field.getParent().getParent();
         if (owner == null || !BmfCanvasDocument.isEntity(owner)) return false;
         Element child = BmfAttributePath.childEntity(owner, field);
@@ -289,7 +307,8 @@ final class BmfFieldEditing {
     static boolean changeType(BmfCanvasDocument document, Element row, Object value) {
         if (value instanceof PropertyDataTypeEnum) {
             PropertyDataTypeEnum scalar = (PropertyDataTypeEnum) value;
-            if (scalar.getDataType().equals(attr(row, "dataType")) && "SINGLE".equals(attr(row, "dataTypeStyle"))) return false;
+            if (scalar.getDataType().equals(attr(row, "dataType")) && "SINGLE".equals(attr(row, "dataTypeStyle")))
+                return false;
             BmfCanvasDocument.setType(row, scalar);
             row.addAttribute("dataTypeStyle", "SINGLE");
             applyBaseStorage(row, scalar);
@@ -324,24 +343,44 @@ final class BmfFieldEditing {
         String length;
         String precision = "";
         switch (type) {
-            case BS000010000100001001: length = "50"; break;
-            case BS000010000100001051: length = "20"; break;
-            case BS000010000100001032: length = "1"; break;
+            case BS000010000100001001:
+                length = "50";
+                break;
+            case BS000010000100001051:
+                length = "20";
+                break;
+            case BS000010000100001032:
+                length = "1";
+                break;
             case BS000010000100001033:
             case BS000010000100001034:
             case BS000010000100001037:
-            case BS000010000100001038: length = "19"; break;
-            case BS000010000100001036: length = "8"; break;
-            case BS000010000100001039: length = "10"; break;
+            case BS000010000100001038:
+                length = "19";
+                break;
+            case BS000010000100001036:
+                length = "8";
+                break;
+            case BS000010000100001039:
+                length = "10";
+                break;
             case BS000010000100001031:
             case BS000010000100001040:
-            case BS000010000100001052: length = "28"; precision = "8"; break;
+            case BS000010000100001052:
+                length = "28";
+                precision = "8";
+                break;
             case BS000010000100001056:
-            case BS000010000100001059: length = "101"; break;
+            case BS000010000100001059:
+                length = "101";
+                break;
             case BS000010000100001030:
             case BS000010000100001058:
-            case BS000010000100001070: length = "200"; break;
-            default: length = "";
+            case BS000010000100001070:
+                length = "200";
+                break;
+            default:
+                length = "";
         }
         row.addAttribute("dbtype", type.getDbtype());
         row.addAttribute("fieldType", type.getFieldType());

@@ -75,7 +75,7 @@ public class LoadDataDictionaryAggVOUtil {
     static Cache<Object, Object> cache;
 
     static {
-    //    cache = CacheBuilder.newBuilder().expireAfterWrite(20, TimeUnit.MINUTES).build();
+        //    cache = CacheBuilder.newBuilder().expireAfterWrite(20, TimeUnit.MINUTES).build();
     }
 
     public LoadDataDictionaryAggVOUtil(Project project, NCDataSourceVO ncDataSourceVO) {
@@ -173,7 +173,8 @@ public class LoadDataDictionaryAggVOUtil {
             //读取元数据了
             indicatorShow(String.format("正在一次性查询元数据组件列表(2/11)...%s", compomentSql));
             rs = st.executeQuery(compomentSql);
-            md_componentList = new VOArrayListResultSetExtractor<SearchComponentVO2>(SearchComponentVO2.class).extractData(rs);
+            md_componentList =
+                    new VOArrayListResultSetExtractor<SearchComponentVO2>(SearchComponentVO2.class).extractData(rs);
             IoUtil.close(rs);
 
             if (NcVersionEnum.U8Cloud.equals(ncVersion)
@@ -204,13 +205,16 @@ public class LoadDataDictionaryAggVOUtil {
                     sql = "select b.pk_billtypecode,b.billtypename,b.nodecode,n.fun_name,np.paramvalue,component " +
                             "from bd_billtype b\n" +
                             "left join sm_funcregister n on n.funcode=b.nodecode\n" +
-                            "left join sm_paramregister np on np.parentid=n.cfunid and np .paramname='BeanConfigFilePath'\n" +
+                            "left join sm_paramregister np on np.parentid=n.cfunid and np " +
+                            ".paramname='BeanConfigFilePath'\n" +
                             "where istransaction='N'  " +
                             "union all\n" +
-                            "select b.pk_billtypecode,b.billtypename,b.nodecode,n.fun_name,np.paramvalue,component from" +
+                            "select b.pk_billtypecode,b.billtypename,b.nodecode,n.fun_name,np.paramvalue,component " +
+                            "from" +
                             " bd_billtype b\n" +
                             "left join sm_funcregister n on n.funcode=b.nodecode\n" +
-                            "left join sm_paramregister np on np.parentid=n.cfunid and np.paramname='BeanConfigFilePath'\n" +
+                            "left join sm_paramregister np on np.parentid=n.cfunid and np" +
+                            ".paramname='BeanConfigFilePath'\n" +
                             "where 1=1 ";
                 }
                 indicatorShow("正在一次性查询单据类型列表(4/11)..." + sql);

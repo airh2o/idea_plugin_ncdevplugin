@@ -16,6 +16,7 @@ import javax.xml.transform.OutputKeys;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.sax.SAXSource;
 import javax.xml.transform.stream.StreamResult;
+
 import org.xml.sax.InputSource;
 
 import java.io.ByteArrayInputStream;
@@ -59,7 +60,7 @@ final class NccOpenApiClient {
     private static final Charset UTF8 = StandardCharsets.UTF_8;
     private static final Pattern CHARSET = Pattern.compile("(?i)charset\\s*=\\s*['\"]?([\\w.-]+)");
 
-    enum Auth { NONE, BEARER, NCC_CLIENT, NCC_PASSWORD }
+    enum Auth {NONE, BEARER, NCC_CLIENT, NCC_PASSWORD}
 
     static final class Request {
         String base = "", path = "", method = "POST", type = "application/json; charset=UTF-8";
@@ -97,7 +98,10 @@ final class NccOpenApiClient {
             this.truncated = truncated;
         }
 
-        @Override public String toString() { return phase + " · HTTP " + status + " · " + durationMs + " ms"; }
+        @Override
+        public String toString() {
+            return phase + " · HTTP " + status + " · " + durationMs + " ms";
+        }
     }
 
     static void execute(Request options, boolean tokenOnly, ProgressIndicator progress, Consumer<Trace> log)
@@ -145,7 +149,8 @@ final class NccOpenApiClient {
             headers.put("Content-Type", options.type);
         }
         progress.setText("正在发送业务请求");
-        URI uri = withQuery(target(options.base, options.path, options.auth != Auth.NONE), parsePairs(options.query, '='));
+        URI uri = withQuery(target(options.base, options.path, options.auth != Auth.NONE), parsePairs(options.query,
+                '='));
         Trace response = send(client, "业务请求", options.method, uri, headers, body, options.body,
                 options.requestSeconds, false, progress);
         if (ncc && !"L0".equals(options.level) && response.status >= 200 && response.status < 300 && !response.truncated) {
@@ -174,7 +179,8 @@ final class NccOpenApiClient {
         if (!options.businessCenter.isBlank()) params.put("biz_center", options.businessCenter);
         String message = options.clientId + options.clientSecret;
         if (password) {
-            if (options.user.isBlank() || options.password.isBlank()) throw new IllegalArgumentException("请输入 NCC 用户和密码");
+            if (options.user.isBlank() || options.password.isBlank())
+                throw new IllegalArgumentException("请输入 NCC 用户和密码");
             params.put("username", options.user);
             params.put("password", rsa(options.publicKey, options.password));
             message += options.user + options.password;
@@ -188,7 +194,8 @@ final class NccOpenApiClient {
     private static Trace send(HttpClient client, String phase, String method, URI uri, Map<String, String> headers,
                               String body, String plainBody, int seconds, boolean token, ProgressIndicator progress) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(seconds))
-                .method(method, body.isEmpty() ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+                .method(method, body.isEmpty() ? HttpRequest.BodyPublishers.noBody() :
+                        HttpRequest.BodyPublishers.ofString(body));
         headers.forEach(builder::header);
         long start = System.nanoTime();
         CompletableFuture<HttpResponse<byte[]>> pending = client.sendAsync(builder.build(), info -> new BoundedBody());
@@ -224,7 +231,10 @@ final class NccOpenApiClient {
         Charset charset = UTF8;
         Matcher match = CHARSET.matcher(type);
         if (match.find()) {
-            try { charset = Charset.forName(match.group(1)); } catch (IllegalArgumentException ignored) { }
+            try {
+                charset = Charset.forName(match.group(1));
+            } catch (IllegalArgumentException ignored) {
+            }
         }
         String wire = new String(bytes, 0, Math.min(RESPONSE_LIMIT, bytes.length), charset);
         // 同时保留报文原样和业务明文，便于逐阶段排查加密和压缩配置。
@@ -238,7 +248,8 @@ final class NccOpenApiClient {
         String text = body.stripLeading();
         try {
             if (text.startsWith("{") || text.startsWith("[")) {
-                return JSON.toJSONString(JSON.parse(text, Feature.DisableSpecialKeyDetect), SerializerFeature.PrettyFormat);
+                return JSON.toJSONString(JSON.parse(text, Feature.DisableSpecialKeyDetect),
+                        SerializerFeature.PrettyFormat);
             }
             if (text.startsWith("<") && !text.contains("<!DOCTYPE")) {
                 // 禁用 DTD 和外部实体，格式化响应时只读取当前返回体。
@@ -252,7 +263,8 @@ final class NccOpenApiClient {
                 javax.xml.transform.Transformer transformer = transformers.newTransformer();
                 transformer.setOutputProperty(OutputKeys.INDENT, "yes");
                 StringWriter result = new StringWriter();
-                transformer.transform(new SAXSource(parser.newSAXParser().getXMLReader(), new InputSource(new StringReader(body))),
+                transformer.transform(new SAXSource(parser.newSAXParser().getXMLReader(),
+                                new InputSource(new StringReader(body))),
                         new StreamResult(result));
                 return result.toString();
             }
@@ -307,7 +319,8 @@ final class NccOpenApiClient {
         deterministic.setSeed(publicKey.getBytes(UTF8));
         byte[] salt = new byte[16];
         deterministic.nextBytes(salt);
-        byte[] hash = MessageDigest.getInstance("SHA-256").digest((message + Base64.getEncoder().encodeToString(salt)).getBytes(UTF8));
+        byte[] hash =
+                MessageDigest.getInstance("SHA-256").digest((message + Base64.getEncoder().encodeToString(salt)).getBytes(UTF8));
         StringBuilder hex = new StringBuilder(hash.length * 2);
         for (byte value : hash) hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
         return hex.toString();
@@ -332,21 +345,31 @@ final class NccOpenApiClient {
 
     static String encodeBody(String body, String level, String key) throws Exception {
         switch (level) {
-            case "L1": return aes(body, key, true);
-            case "L2": return gzip(body, true);
-            case "L3": return aes(gzip(body, true), key, true);
-            case "L4": return gzip(aes(body, key, true), true);
-            default: return body;
+            case "L1":
+                return aes(body, key, true);
+            case "L2":
+                return gzip(body, true);
+            case "L3":
+                return aes(gzip(body, true), key, true);
+            case "L4":
+                return gzip(aes(body, key, true), true);
+            default:
+                return body;
         }
     }
 
     static String decodeBody(String body, String level, String key) throws Exception {
         switch (level) {
-            case "L1": return aes(body, key, false);
-            case "L2": return gzip(body, false);
-            case "L3": return gzip(aes(body, key, false), false);
-            case "L4": return aes(gzip(body, false), key, false);
-            default: return body;
+            case "L1":
+                return aes(body, key, false);
+            case "L2":
+                return gzip(body, false);
+            case "L3":
+                return gzip(aes(body, key, false), false);
+            case "L4":
+                return aes(gzip(body, false), key, false);
+            default:
+                return body;
         }
     }
 
@@ -354,7 +377,8 @@ final class NccOpenApiClient {
         if (key == null || key.length() < 16) throw new IOException("令牌响应没有有效的 security_key");
         Cipher cipher = Cipher.getInstance("AES/CTR/NoPadding");
         cipher.init(encrypt ? Cipher.ENCRYPT_MODE : Cipher.DECRYPT_MODE,
-                new SecretKeySpec(Base64.getMimeDecoder().decode(key), "AES"), new IvParameterSpec(key.substring(0, 16).getBytes(UTF8)));
+                new SecretKeySpec(Base64.getMimeDecoder().decode(key), "AES"), new IvParameterSpec(key.substring(0,
+                        16).getBytes(UTF8)));
         if (encrypt) return Base64.getEncoder().encodeToString(cipher.doFinal(text.getBytes(UTF8)));
         return new String(cipher.doFinal(Base64.getMimeDecoder().decode(text)), UTF8);
     }
@@ -362,10 +386,13 @@ final class NccOpenApiClient {
     private static String gzip(String text, boolean compress) throws IOException {
         if (compress) {
             ByteArrayOutputStream output = new ByteArrayOutputStream();
-            try (GZIPOutputStream stream = new GZIPOutputStream(output)) { stream.write(text.getBytes(UTF8)); }
+            try (GZIPOutputStream stream = new GZIPOutputStream(output)) {
+                stream.write(text.getBytes(UTF8));
+            }
             return Base64.getEncoder().encodeToString(output.toByteArray());
         }
-        try (GZIPInputStream stream = new GZIPInputStream(new ByteArrayInputStream(Base64.getMimeDecoder().decode(text)))) {
+        try (GZIPInputStream stream =
+                     new GZIPInputStream(new ByteArrayInputStream(Base64.getMimeDecoder().decode(text)))) {
             byte[] decoded = stream.readNBytes(RESPONSE_LIMIT + 1);
             if (decoded.length > RESPONSE_LIMIT) throw new IOException("解压后的内容超过预览大小限制");
             return new String(decoded, UTF8);
@@ -377,9 +404,19 @@ final class NccOpenApiClient {
         private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         private Flow.Subscription subscription;
 
-        @Override public CompletionStage<byte[]> getBody() { return result; }
-        @Override public void onSubscribe(Flow.Subscription value) { subscription = value; subscription.request(1); }
-        @Override public void onNext(List<ByteBuffer> chunks) {
+        @Override
+        public CompletionStage<byte[]> getBody() {
+            return result;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription value) {
+            subscription = value;
+            subscription.request(1);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> chunks) {
             for (ByteBuffer chunk : chunks) {
                 byte[] data = new byte[Math.min(RESPONSE_LIMIT + 1 - bytes.size(), chunk.remaining())];
                 chunk.get(data);
@@ -392,7 +429,15 @@ final class NccOpenApiClient {
             }
             subscription.request(1);
         }
-        @Override public void onError(Throwable error) { result.completeExceptionally(error); }
-        @Override public void onComplete() { result.complete(bytes.toByteArray()); }
+
+        @Override
+        public void onError(Throwable error) {
+            result.completeExceptionally(error);
+        }
+
+        @Override
+        public void onComplete() {
+            result.complete(bytes.toByteArray());
+        }
     }
 }

@@ -31,8 +31,8 @@ import javax.swing.Icon;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- *
  * 按钮： 定位尾行 日志窗口
+ *
  * @Author 唐粟 Email: 209308343@qq.com
  * @Description
  * @Date 2020/11/8 11:06
@@ -43,6 +43,7 @@ public class LogMoveDownAction extends AbstractIdeaAction {
     public LogMoveDownAction(String name, String desc, Icon icon) {
         super(name, desc, icon);
     }
+
     public LogMoveDownAction() {
         super();
     }

@@ -69,7 +69,7 @@ final class PsiFileValidator {
             @Nullable final ConfigurationLocation overrideConfigLocation) {
         final boolean shouldBeScanned = pluginConfig.getCurrent().getScanScope() == ScanScope.Everything
                 || (psiFile.getVirtualFile() != null
-                        && ProjectFileIndex.getInstance(psiFile.getProject()).isInSourceContent(psiFile.getVirtualFile()));
+                && ProjectFileIndex.getInstance(psiFile.getProject()).isInSourceContent(psiFile.getVirtualFile()));
         return shouldBeScanned && isInNamedScopeIfPresent(
                 psiFile,
                 overrideConfigLocation != null

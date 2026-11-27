@@ -6,7 +6,7 @@ package com.air.nc5dev.acion.meta;
 public class MakeBmf4OneHeadOneBodyBillAction extends AbstractMakeBmfAction {
     @Override
     public String getBmfTemplateName() {
-      return "demo.bmf";
+        return "demo.bmf";
     }
 
     @Override

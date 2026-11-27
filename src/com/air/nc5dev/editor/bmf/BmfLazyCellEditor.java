@@ -85,7 +85,8 @@ final class BmfLazyCellEditor extends AbstractCellEditor implements TableCellEdi
         JBTextField field = new JBTextField();
         field.setEditable(allowText);
         setDelegate(new DefaultCellEditor(field) {
-            @Override public Object getCellEditorValue() {
+            @Override
+            public Object getCellEditorValue() {
                 return allowText ? super.getCellEditorValue() : null;
             }
         });
@@ -98,9 +99,28 @@ final class BmfLazyCellEditor extends AbstractCellEditor implements TableCellEdi
         delegate.addCellEditorListener(this);
     }
 
-    @Override public Object getCellEditorValue() { return delegate.getCellEditorValue(); }
-    @Override public boolean stopCellEditing() { return delegate.stopCellEditing(); }
-    @Override public void cancelCellEditing() { delegate.cancelCellEditing(); }
-    @Override public void editingStopped(ChangeEvent event) { fireEditingStopped(); }
-    @Override public void editingCanceled(ChangeEvent event) { fireEditingCanceled(); }
+    @Override
+    public Object getCellEditorValue() {
+        return delegate.getCellEditorValue();
+    }
+
+    @Override
+    public boolean stopCellEditing() {
+        return delegate.stopCellEditing();
+    }
+
+    @Override
+    public void cancelCellEditing() {
+        delegate.cancelCellEditing();
+    }
+
+    @Override
+    public void editingStopped(ChangeEvent event) {
+        fireEditingStopped();
+    }
+
+    @Override
+    public void editingCanceled(ChangeEvent event) {
+        fireEditingCanceled();
+    }
 }

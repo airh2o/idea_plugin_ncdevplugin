@@ -26,7 +26,7 @@ public interface Check {
     /**
      * Process a file.
      *
-     * @param file the file
+     * @param file             the file
      * @param pEventSourceName sourceName of the audit event
      * @return true to continue processing, false to cancel
      */

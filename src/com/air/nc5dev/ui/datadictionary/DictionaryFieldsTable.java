@@ -48,8 +48,9 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
         int[] widths = {190, 130, 140, 100, 65, 65, 120, 160, 200};
         for (int i = 0; i < widths.length; i++) getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
         getColumnModel().getColumn(0).setCellRenderer(new DefaultTableCellRenderer() {
-            @Override public Component getTableCellRendererComponent(javax.swing.JTable table, Object value,
-                    boolean selected, boolean focused, int row, int column) {
+            @Override
+            public Component getTableCellRendererComponent(javax.swing.JTable table, Object value,
+                                                           boolean selected, boolean focused, int row, int column) {
                 Node node = visible.get(row);
                 String marker = node.loading ? "…  " : !node.canExpand() ? "    " : node.expanded ? "▾  " : "▸  ";
                 super.getTableCellRendererComponent(table, marker + node.caption(), selected, focused, row, column);
@@ -59,7 +60,8 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
             }
         });
         addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent event) {
+            @Override
+            public void mouseClicked(MouseEvent event) {
                 int row = rowAtPoint(event.getPoint());
                 int column = columnAtPoint(event.getPoint());
                 if (row >= 0 && column >= 0 && convertColumnIndexToModel(column) == 0
@@ -70,7 +72,8 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
         });
         getInputMap().put(KeyStroke.getKeyStroke("ENTER"), "toggleReference");
         getActionMap().put("toggleReference", new AbstractAction() {
-            @Override public void actionPerformed(ActionEvent event) {
+            @Override
+            public void actionPerformed(ActionEvent event) {
                 if (getSelectedRow() >= 0) toggle(visible.get(getSelectedRow()), load);
             }
         });
@@ -81,7 +84,8 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
             return header.getTableCellRendererComponent(table, label, selected, focused, row, column);
         });
         getTableHeader().addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent event) {
+            @Override
+            public void mouseClicked(MouseEvent event) {
                 int column = columnAtPoint(event.getPoint());
                 if (column < 0 || !SwingUtilities.isLeftMouseButton(event)) return;
                 int next = convertColumnIndexToModel(column);
@@ -93,7 +97,8 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
         });
     }
 
-    @Override public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
+    @Override
+    public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
         Component cell = super.prepareRenderer(renderer, row, column);
         if (!isCellSelected(row, column)) {
             boolean odd = row % 2 != 0;
@@ -103,7 +108,8 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
         return cell;
     }
 
-    @Override public String getToolTipText(MouseEvent event) {
+    @Override
+    public String getToolTipText(MouseEvent event) {
         int row = rowAtPoint(event.getPoint());
         int column = columnAtPoint(event.getPoint());
         if (row >= 0 && column >= 0 && convertColumnIndexToModel(column) == DictionaryBackend.FieldRow.DESCRIPTION) {
@@ -193,10 +199,25 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
     }
 
     private final class FieldsModel extends AbstractTableModel {
-        @Override public int getRowCount() { return visible.size(); }
-        @Override public int getColumnCount() { return COLUMNS.length; }
-        @Override public String getColumnName(int column) { return COLUMNS[column]; }
-        @Override public Object getValueAt(int row, int column) { return visible.get(row).field.values[column]; }
+        @Override
+        public int getRowCount() {
+            return visible.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return COLUMNS.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return COLUMNS[column];
+        }
+
+        @Override
+        public Object getValueAt(int row, int column) {
+            return visible.get(row).field.values[column];
+        }
     }
 
     static final class Node {

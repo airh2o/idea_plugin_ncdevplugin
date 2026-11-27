@@ -16,10 +16,11 @@ public class ExtensionFileChooserDescriptor extends FileChooserDescriptor {
 
     /**
      * Construct a file chooser descriptor for the given file extension.
-     *  @param title          the dialog title.
-     * @param description    the dialog description.
+     *
+     * @param title            the dialog title.
+     * @param description      the dialog description.
      * @param allowFilesInJars may files within JARs be selected?
-     * @param fileExtensions the file extension(s).
+     * @param fileExtensions   the file extension(s).
      */
     public ExtensionFileChooserDescriptor(final String title,
                                           final String description,

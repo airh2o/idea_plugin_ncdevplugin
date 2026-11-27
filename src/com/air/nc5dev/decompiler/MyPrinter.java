@@ -61,7 +61,8 @@ public class MyPrinter implements Printer {
     }
 
     @Override
-    public void printReference(int type, String internalTypeName, String name, String descriptor, String ownerInternalName) {
+    public void printReference(int type, String internalTypeName, String name, String descriptor, String
+    ownerInternalName) {
         sb.append(name);
     }
 

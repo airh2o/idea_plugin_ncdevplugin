@@ -8,10 +8,12 @@ package com.air.org.infernus.idea.checkstyle.service.cmd;
 import com.intellij.openapi.project.Project;
 import com.puppycrawl.tools.checkstyle.api.CheckstyleException;
 import com.puppycrawl.tools.checkstyle.api.Configuration;
+
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+
 import com.air.org.infernus.idea.checkstyle.csapi.CheckstyleInternalObject;
 import com.air.org.infernus.idea.checkstyle.csapi.ConfigVisitor;
 import com.air.org.infernus.idea.checkstyle.csapi.ConfigurationModule;
@@ -30,7 +32,7 @@ public class OpPeruseConfiguration implements CheckstyleCommand<Void> {
         if (!(configuration instanceof HasCsConfig)) {
             throw new CheckstyleVersionMixException(HasCsConfig.class, configuration);
         } else {
-            this.configuration = ((HasCsConfig)configuration).getConfiguration();
+            this.configuration = ((HasCsConfig) configuration).getConfiguration();
             this.visitor = visitor;
         }
     }
@@ -50,7 +52,7 @@ public class OpPeruseConfiguration implements CheckstyleCommand<Void> {
             Configuration[] var3 = currentConfig.getChildren();
             int var4 = var3.length;
 
-            for(int var5 = 0; var5 < var4; ++var5) {
+            for (int var5 = 0; var5 < var4; ++var5) {
                 Configuration childConfig = var3[var5];
                 this.runVisitor(childConfig);
             }
@@ -67,7 +69,7 @@ public class OpPeruseConfiguration implements CheckstyleCommand<Void> {
         String[] var6 = currentConfig.getAttributeNames();
         int var7 = var6.length;
 
-        for(int var8 = 0; var8 < var7; ++var8) {
+        for (int var8 = 0; var8 < var7; ++var8) {
             String key = var6[var8];
             if (key != null) {
                 String value = currentConfig.getAttribute(key);
@@ -83,7 +85,7 @@ public class OpPeruseConfiguration implements CheckstyleCommand<Void> {
 
         ConfigurationModule result = null;
         if (name != null) {
-            result = new ConfigurationModule(name, properties, (Set)knownTokenTypes);
+            result = new ConfigurationModule(name, properties, (Set) knownTokenTypes);
         }
 
         return result;
@@ -95,7 +97,7 @@ public class OpPeruseConfiguration implements CheckstyleCommand<Void> {
         String[] var4 = tokenStrings;
         int var5 = tokenStrings.length;
 
-        for(int var6 = 0; var6 < var5; ++var6) {
+        for (int var6 = 0; var6 < var5; ++var6) {
             String tokenStr = var4[var6];
 
             KnownTokenTypes knownToken;

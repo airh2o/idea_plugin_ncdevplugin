@@ -60,7 +60,9 @@ public class SetingRemindDialog
         return null;
     }
 
-    private TimeUnit unit() { return UNITS[setingRemindPanel.comboBox_timeUnit.getSelectedIndex()]; }
+    private TimeUnit unit() {
+        return UNITS[setingRemindPanel.comboBox_timeUnit.getSelectedIndex()];
+    }
 
     // 按界面已提供的单位计算时长，防止周、月、季度和年越界。
     // Convert every listed duration unit so the week, month, quarter, and year options cannot fail by index.

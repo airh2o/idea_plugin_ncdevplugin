@@ -42,8 +42,10 @@ final class DictionaryLookup implements DictionaryBackend {
         NcSearchQuery query = new NcSearchQuery(keyword);
         if (query.isEmpty()) return List.of();
         String[] columns = {"q.tbl", "q.name", "q.label", "q.class_name"};
-        String sql = "select q.id, q.tbl, q.name, q.label, q.class_name, q.scope_id, q.classtype from (" + objects + ") q "
-                + "where " + query.sqlFilter(columns) + " order by " + query.sqlRank(columns) + "q.name, q.id, q.scope_id";
+        String sql = "select q.id, q.tbl, q.name, q.label, q.class_name, q.scope_id, q.classtype from (" + objects +
+                ") q "
+                + "where " + query.sqlFilter(columns) + " order by " + query.sqlRank(columns) + "q.name, q.id, q" +
+                ".scope_id";
         List<ObjectRow> rows = new ArrayList<>();
         try (PreparedStatement statement = prepare(connection, sql)) {
             statement.setMaxRows(RESULT_LIMIT + 1);
@@ -53,7 +55,8 @@ final class DictionaryLookup implements DictionaryBackend {
                     progress.checkCanceled();
                     int classType = result.getInt(7);
                     rows.add(new ObjectRow(result.getString(1), classType == 203 ? null : result.getString(2),
-                            result.getString(3), result.getString(4), result.getString(5), result.getString(6), classType));
+                            result.getString(3), result.getString(4), result.getString(5), result.getString(6),
+                            classType));
                 }
             }
         }
@@ -77,13 +80,16 @@ final class DictionaryLookup implements DictionaryBackend {
     }
 
     @Override
-    public ObjectRow findReferenceEntity(Connection connection, ObjectRow owner, String target, ProgressIndicator progress)
+    public ObjectRow findReferenceEntity(Connection connection, ObjectRow owner, String target,
+                                         ProgressIndicator progress)
             throws SQLException {
-        try (PreparedStatement statement = prepare(connection, "select id, componentid from md_class where id=? and classtype=201")) {
+        try (PreparedStatement statement = prepare(connection, "select id, componentid from md_class where id=? and " +
+                "classtype=201")) {
             statement.setString(1, target);
             try (ResultSet result = statement.executeQuery()) {
                 progress.checkCanceled();
-                return result.next() ? new ObjectRow(result.getString(1), null, null, null, null, result.getString(2), 201) : null;
+                return result.next() ? new ObjectRow(result.getString(1), null, null, null, null, result.getString(2)
+                        , 201) : null;
             }
         }
     }
@@ -100,7 +106,8 @@ final class DictionaryLookup implements DictionaryBackend {
         // NC 的枚举值在 md_enumvalue，实体属性和枚举值不能用同一张表查询。
         // NC enum values live in md_enumvalue, separate from entity attributes.
         List<FieldRow> rows = new ArrayList<>();
-        try (PreparedStatement statement = prepare(connection, "select value, name from md_enumvalue where id=? order by value")) {
+        try (PreparedStatement statement = prepare(connection, "select value, name from md_enumvalue where id=? order" +
+                " by value")) {
             statement.setString(1, classId);
             try (ResultSet result = statement.executeQuery()) {
                 while (result.next()) {
@@ -129,7 +136,8 @@ final class DictionaryLookup implements DictionaryBackend {
                 while (result.next()) {
                     progress.checkCanceled();
                     String name = value(result, columns, "name");
-                    String field = value(result, columns, "fieldname", "field_name", "columnname", "column_name", "name");
+                    String field = value(result, columns, "fieldname", "field_name", "columnname", "column_name",
+                            "name");
                     String type = value(result, columns, "datatype", "data_type");
                     PropertyDataTypeEnum knownType = PropertyDataTypeEnum.ofType(type);
                     FieldRow row = new FieldRow(field, name, value(result, columns, "displayname", "display_name"),
@@ -159,7 +167,8 @@ final class DictionaryLookup implements DictionaryBackend {
         return rows;
     }
 
-    private static void appendReferenceDescriptions(Connection connection, List<FieldRow> fields, ProgressIndicator progress) {
+    private static void appendReferenceDescriptions(Connection connection, List<FieldRow> fields,
+                                                    ProgressIndicator progress) {
         List<String> ids = fields.stream().map(field -> field.referenceTarget)
                 .filter(id -> id != null && !id.isBlank()).distinct().collect(Collectors.toList());
         if (ids.isEmpty()) return;

@@ -59,7 +59,7 @@ public final class DictionaryLookupPanel extends JPanel {
     }
 
     public DictionaryLookupPanel(Project project, Supplier<NCDataSourceVO> source,
-                                  Supplier<DictionaryBackend> backend, String scopeLabel) {
+                                 Supplier<DictionaryBackend> backend, String scopeLabel) {
         super(new BorderLayout(0, JBUI.scale(8)));
         this.project = project;
         this.source = source;
@@ -233,28 +233,33 @@ public final class DictionaryLookupPanel extends JPanel {
             private DictionaryBackend.ObjectRow target;
             private List<DictionaryBackend.FieldRow> children = List.of();
 
-            @Override public void run(@NotNull ProgressIndicator indicator) {
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
                 try (Connection connection = ConnectionUtil.getConn(dataSource)) {
                     target = lookup.findReferenceEntity(connection, node.owner, node.field.referenceTarget, indicator);
-                    if (target != null && !node.ancestorContains(target.id)) children = lookup.readFields(connection, target, indicator);
+                    if (target != null && !node.ancestorContains(target.id))
+                        children = lookup.readFields(connection, target, indicator);
                 } catch (java.sql.SQLException | ClassNotFoundException error) {
                     throw new IllegalStateException(error.getMessage(), error);
                 }
             }
 
-            @Override public void onSuccess() {
+            @Override
+            public void onSuccess() {
                 if (revision != fieldRevision) return;
                 fieldsTable.finishLoading(node, target, children);
                 fieldStatus.setText(children.isEmpty() ? "此引用没有可展开的实体字段" : "已展开引用实体 · " + children.size() + " 个字段");
             }
 
-            @Override public void onThrowable(@NotNull Throwable error) {
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
                 if (revision != fieldRevision) return;
                 fieldsTable.finishLoading(node, null, null);
                 showError(fieldStatus, "引用字段读取失败，可再次点击重试", error);
             }
 
-            @Override public void onCancel() {
+            @Override
+            public void onCancel() {
                 if (revision != fieldRevision) return;
                 fieldsTable.finishLoading(node, null, null);
                 fieldStatus.setText("已取消读取引用字段");

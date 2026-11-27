@@ -131,13 +131,15 @@ public class ScanCurrentFile extends BaseAction {
 
     /**
      * Returns the NamedScopes that are to be checked. If overrideIfExists is provided, only its Scope is returned.
-     * Otherwise, all {@link PluginConfiguration#getActiveLocationIds() activeLocations} of the provided pluginConfiguration
+     * Otherwise, all {@link PluginConfiguration#getActiveLocationIds() activeLocations} of the provided
+     * pluginConfiguration
      * are returned.
      */
     @NotNull
     private List<NamedScope> getNamedScopesToCheck(PluginConfiguration pluginConfiguration,
                                                    @Nullable ConfigurationLocation overrideIfExists) {
-        final Collection<ConfigurationLocation> getLocationsToCheck = overrideIfExists != null ? singletonList(overrideIfExists) : pluginConfiguration.getActiveLocations();
+        final Collection<ConfigurationLocation> getLocationsToCheck = overrideIfExists != null ?
+                singletonList(overrideIfExists) : pluginConfiguration.getActiveLocations();
         return getLocationsToCheck.stream()
                 .map(ConfigurationLocation::getNamedScope)
                 .flatMap(Optional::stream)

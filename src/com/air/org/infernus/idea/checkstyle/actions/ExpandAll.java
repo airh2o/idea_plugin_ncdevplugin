@@ -14,7 +14,8 @@ public class ExpandAll extends BaseAction {
 
     @Override
     public void actionPerformed(final @NotNull AnActionEvent event) {
-        project(event).ifPresent(project -> actOnToolWindowPanel(toolWindow(project), CheckStyleToolWindowPanel::expandTree));
+        project(event).ifPresent(project -> actOnToolWindowPanel(toolWindow(project),
+                CheckStyleToolWindowPanel::expandTree));
     }
 
 }

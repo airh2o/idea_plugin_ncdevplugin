@@ -38,6 +38,7 @@ public class LogCleanConsoleAction extends AbstractIdeaAction {
     public LogCleanConsoleAction(String name, String desc, Icon icon) {
         super(name, desc, icon);
     }
+
     public LogCleanConsoleAction() {
         super();
     }

@@ -28,9 +28,12 @@ import java.util.function.Consumer;
 
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
 
-/** 画板和字段列表共用引用跳转逻辑。 Share reference navigation between the canvas and field table. */
+/**
+ * 画板和字段列表共用引用跳转逻辑。 Share reference navigation between the canvas and field table.
+ */
 final class BmfReferenceNavigation {
-    private BmfReferenceNavigation() {}
+    private BmfReferenceNavigation() {
+    }
 
     static boolean jump(Project project, String id, Element reference, List<BmfReferenceLookup.Match> sources,
                         BooleanSupplier current, Consumer<String> status) {

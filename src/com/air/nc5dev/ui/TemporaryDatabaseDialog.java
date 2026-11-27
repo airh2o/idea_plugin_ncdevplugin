@@ -103,7 +103,8 @@ public final class TemporaryDatabaseDialog extends DialogWrapper {
     }
 
     // 在调用方下拉框中替换临时项，让选择即时生效并保留 NC HOME 项。
-    // Replace the temporary dropdown entry so the override takes effect immediately while NC HOME entries remain available.
+    // Replace the temporary dropdown entry so the override takes effect immediately while NC HOME entries remain
+    // available.
     public static JButton selectorButton(Project project, JComboBox<?> combo) {
         return button(project, connection -> {
             @SuppressWarnings("unchecked")
@@ -131,7 +132,8 @@ public final class TemporaryDatabaseDialog extends DialogWrapper {
     }
 
     // 将密码交给调用功能后清理临时字符数组，避免在输入控件内多保留一份。
-    // Clear the temporary character buffer after handing off the password so the input control does not retain another copy.
+    // Clear the temporary character buffer after handing off the password so the input control does not retain
+    // another copy.
     private NCDataSourceVO connection() {
         NCDataSourceVO ds = new NCDataSourceVO();
         ds.setDataSourceName("临时连接");

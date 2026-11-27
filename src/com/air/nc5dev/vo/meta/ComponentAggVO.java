@@ -263,7 +263,8 @@ public class ComponentAggVO implements Serializable, Cloneable {
             if (c != null) {
                 referenceDTO.setModuleName(c.getOwnModule());
                 // 按统一分隔符提取引用所需的目录和文件名，兼容 Windows、Unix 及缺失路径。
-                // Normalize separators before extracting the reference directory and file name, supporting Windows, Unix, and absent paths.
+                // Normalize separators before extracting the reference directory and file name, supporting Windows,
+                // Unix, and absent paths.
                 String filePath = c.getFilePath();
                 if (filePath != null && !filePath.trim().isEmpty()) {
                     String normalized = filePath.replace('\\', '/');

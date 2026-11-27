@@ -6,7 +6,9 @@ import com.intellij.openapi.module.Module;
 import com.intellij.psi.codeStyle.CodeStyleSettings;
 import com.puppycrawl.tools.checkstyle.api.CheckstyleException;
 import com.puppycrawl.tools.checkstyle.api.Configuration;
+
 import java.util.Optional;
+
 import com.air.org.infernus.idea.checkstyle.csapi.TabWidthAndBaseDirProvider;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -26,7 +28,7 @@ public class Configurations implements TabWidthAndBaseDirProvider {
         Configuration[] var1 = this.rootElement.getChildren();
         int var2 = var1.length;
 
-        for(int var3 = 0; var3 < var2; ++var3) {
+        for (int var3 = 0; var3 < var2; ++var3) {
             Configuration currentChild = var1[var3];
             if ("TreeWalker".equals(currentChild.getName())) {
                 return this.intValueOrDefault(this.getAttributeOrNull(currentChild, "tabWidth"), this.defaultTabSize());
@@ -53,7 +55,7 @@ public class Configurations implements TabWidthAndBaseDirProvider {
         String[] var1 = this.rootElement.getAttributeNames();
         int var2 = var1.length;
 
-        for(int var3 = 0; var3 < var2; ++var3) {
+        for (int var3 = 0; var3 < var2; ++var3) {
             String attributeName = var1[var3];
             if ("basedir".equals(attributeName)) {
                 return Optional.ofNullable(this.getAttributeOrNull(this.rootElement, "basedir"));

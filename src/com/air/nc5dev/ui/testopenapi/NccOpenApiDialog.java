@@ -49,9 +49,11 @@ public final class NccOpenApiDialog extends DialogWrapper {
     private final JComboBox<Profile> profiles = new JComboBox<>();
     private final JBTextField base = new JBTextField(34);
     private final JBTextField path = new JBTextField(36);
-    private final JComboBox<String> method = new JComboBox<>(new String[]{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"});
+    private final JComboBox<String> method = new JComboBox<>(new String[]{"GET", "POST", "PUT", "PATCH", "DELETE",
+            "HEAD", "OPTIONS"});
     private final JComboBox<String> contentType = new JComboBox<>(new String[]{"application/json; charset=UTF-8",
-            "application/xml; charset=UTF-8", "application/x-www-form-urlencoded; charset=UTF-8", "text/plain; charset=UTF-8", ""});
+            "application/xml; charset=UTF-8", "application/x-www-form-urlencoded; charset=UTF-8", "text/plain; " +
+            "charset=UTF-8", ""});
     private final JBTextArea requestBody = new JBTextArea(8, 40);
     private final JBTextArea requestHeaders = new JBTextArea(8, 40);
     private final JBTextArea requestQuery = new JBTextArea(8, 40);
@@ -234,7 +236,8 @@ public final class NccOpenApiDialog extends DialogWrapper {
                 } catch (com.intellij.openapi.progress.ProcessCanceledException stopped) {
                     throw stopped;
                 } catch (Exception error) {
-                    Throwable useful = error.getCause() != null && error instanceof java.util.concurrent.ExecutionException
+                    Throwable useful =
+                            error.getCause() != null && error instanceof java.util.concurrent.ExecutionException
                             ? error.getCause() : error;
                     throw new IllegalStateException(useful.getMessage(), useful);
                 } finally {
@@ -242,12 +245,23 @@ public final class NccOpenApiDialog extends DialogWrapper {
                 }
             }
 
-            @Override public void onSuccess() { setResult("请求结束 · 总耗时 " + total + " ms"); }
-            @Override public void onCancel() { setResult("已停止 · 总耗时 " + total + " ms"); }
-            @Override public void onThrowable(@NotNull Throwable error) {
+            @Override
+            public void onSuccess() {
+                setResult("请求结束 · 总耗时 " + total + " ms");
+            }
+
+            @Override
+            public void onCancel() {
+                setResult("已停止 · 总耗时 " + total + " ms");
+            }
+
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
                 setResult("请求失败 · 总耗时 " + total + " ms · " + error.getMessage());
             }
-            @Override public void onFinished() {
+
+            @Override
+            public void onFinished() {
                 running = null;
                 busy = false;
                 if (isDisposed()) return;
@@ -320,7 +334,11 @@ public final class NccOpenApiDialog extends DialogWrapper {
 
     private static String secret(JBPasswordField field) {
         char[] chars = field.getPassword();
-        try { return new String(chars); } finally { Arrays.fill(chars, '\0'); }
+        try {
+            return new String(chars);
+        } finally {
+            Arrays.fill(chars, '\0');
+        }
     }
 
     private void loadProfiles() {
@@ -491,13 +509,25 @@ public final class NccOpenApiDialog extends DialogWrapper {
         public String tokenPath = "/nccloud/opm/accesstoken";
         public int connectSeconds = 10, requestSeconds = 50;
         public boolean formToken;
-        @Override public String toString() { return name; }
+
+        @Override
+        public String toString() {
+            return name;
+        }
     }
 
     private static final class TraceView {
         final NccOpenApiClient.Trace trace;
         final String formatted;
-        TraceView(NccOpenApiClient.Trace trace, String formatted) { this.trace = trace; this.formatted = formatted; }
-        @Override public String toString() { return trace.toString(); }
+
+        TraceView(NccOpenApiClient.Trace trace, String formatted) {
+            this.trace = trace;
+            this.formatted = formatted;
+        }
+
+        @Override
+        public String toString() {
+            return trace.toString();
+        }
     }
 }

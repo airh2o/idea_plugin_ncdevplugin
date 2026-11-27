@@ -18,7 +18,7 @@ import java.security.cert.X509Certificate;
 public class InsecureHTTPURLConfigurationLocation extends HTTPURLConfigurationLocation {
 
     public InsecureHTTPURLConfigurationLocation(@NotNull final Project project,
-                                 @NotNull final String id) {
+                                                @NotNull final String id) {
         super(id, ConfigurationType.INSECURE_HTTP_URL, project);
     }
 
@@ -41,7 +41,7 @@ public class InsecureHTTPURLConfigurationLocation extends HTTPURLConfigurationLo
     private static class AllTrustingTrustManager implements X509TrustManager {
         @Override
         public X509Certificate[] getAcceptedIssuers() {
-            return new X509Certificate[] {};
+            return new X509Certificate[]{};
         }
 
         @Override

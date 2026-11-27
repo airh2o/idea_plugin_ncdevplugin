@@ -13,7 +13,8 @@ import java.sql.SQLException;
 import java.util.List;
 
 final class BmfDatabaseMetadata {
-    private BmfDatabaseMetadata() {}
+    private BmfDatabaseMetadata() {
+    }
 
     static NCDataSourceVO defaultSource(Project project) {
         List<NCDataSourceVO> sources = NCPropXmlUtil.readDataSources(project);
@@ -31,7 +32,8 @@ final class BmfDatabaseMetadata {
     }
 
     // 先检查组件版本，再沿用元数据导出器读取完整结构。此流程只查询数据库。
-    // Check the component version before loading its structure with the metadata exporter. This path only reads the database.
+    // Check the component version before loading its structure with the metadata exporter. This path only reads the
+    // database.
     static Snapshot newerSnapshot(Project project, NCDataSourceVO source, String id, long fileVersion) throws Exception {
         try (Connection connection = ConnectionUtil.getConn(source)) {
             MetaBFMReadFromDatabaseUtil reader = new MetaBFMReadFromDatabaseUtil(connection);

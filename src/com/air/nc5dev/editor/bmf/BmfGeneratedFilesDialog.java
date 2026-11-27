@@ -54,19 +54,22 @@ final class BmfGeneratedFilesDialog extends DialogWrapper {
         showCurrentFile();
     }
 
-    @Override protected Action[] createActions() {
+    @Override
+    protected Action[] createActions() {
         if (ddl == null) return super.createActions();
         // 建表预览添加单独的执行入口，仍保留原有导出和复制。
         // Add an execution action to DDL previews while keeping export and clipboard actions available.
         Action execute = new AbstractAction("直接执行") {
-            @Override public void actionPerformed(ActionEvent event) {
+            @Override
+            public void actionPerformed(ActionEvent event) {
                 BmfOracleDdlDialog.open(project, ddl, this);
             }
         };
         return new Action[]{getOKAction(), execute, getCancelAction()};
     }
 
-    @Override protected JComponent createCenterPanel() {
+    @Override
+    protected JComponent createCenterPanel() {
         preview.setFont(new Font(Font.MONOSPACED, Font.PLAIN, JBUI.scale(13)));
         preview.setEditable(false);
         if (names != null) names.addActionListener(event -> showCurrentFile());
@@ -91,7 +94,8 @@ final class BmfGeneratedFilesDialog extends DialogWrapper {
         return names == null ? files.keySet().stream().findFirst().orElse("") : (String) names.getSelectedItem();
     }
 
-    @Override protected void doOKAction() {
+    @Override
+    protected void doOKAction() {
         JFileChooser chooser = new JFileChooser(project.getBasePath());
         chooser.setDialogTitle("选择生成文件的目录");
         chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);

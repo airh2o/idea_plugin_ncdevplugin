@@ -4,7 +4,7 @@
 
 ## 标签 component > celllist 记录 bmf文件里画布里的对象，比如实体，引用的接口，枚举
 
- bpf文件的结构暂时不研究，不处理！ 标签 component > celllist > busioperation 记录 bmf文件里画布里的对象， 业务操作
+bpf文件的结构暂时不研究，不处理！ 标签 component > celllist > busioperation 记录 bmf文件里画布里的对象， 业务操作
 
 ## 标签 component > celllist > Reference 记录 bmf文件里画布里的对象，引用的接口或对象
 
@@ -56,9 +56,9 @@
 1. componentID 当前bmf文件组件id
 2. id 标签唯一随机id
 3. name="Aggregation Relation"
-4. realsource = source   被实现者的实体id
-5. realtarget = target   实现者的实体id
-6. srcAttributeid  =  被实现者的实体里的属性id
+4. realsource = source 被实现者的实体id
+5. realtarget = target 实现者的实体id
+6. srcAttributeid = 被实现者的实体里的属性id
 
 ## 标签 connectlist > busiitfconnection 记录 关联关系工具箱关系，和 celllist > Reference 标签 一对一！
 

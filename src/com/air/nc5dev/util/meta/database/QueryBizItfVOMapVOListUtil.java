@@ -49,7 +49,8 @@ public class QueryBizItfVOMapVOListUtil {
 
             rs = st.executeQuery();
 
-            ArrayList<BizItfMapDTO> bs = new VOArrayListResultSetExtractor<BizItfMapDTO>(BizItfMapDTO.class).extractData(rs);
+            ArrayList<BizItfMapDTO> bs =
+                    new VOArrayListResultSetExtractor<BizItfMapDTO>(BizItfMapDTO.class).extractData(rs);
 
             if (bs != null) {
                 for (BizItfMapDTO b : bs) {

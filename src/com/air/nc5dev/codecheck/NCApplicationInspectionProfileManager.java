@@ -3,7 +3,6 @@ package com.air.nc5dev.codecheck;
 import com.intellij.codeInspection.ex.ApplicationInspectionProfileManager;
 
 /**
- *
  * <br>
  * <br>
  * <br>

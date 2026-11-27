@@ -39,7 +39,7 @@ public class DbConnectionFactory {
         String url = ds.getDatabaseUrl();
         String user = ds.getUser();
         String pass = ds.getPassword();
-        this.indicator = indicator == null ? new EmptyProgressIndicatorImpl(): indicator;
+        this.indicator = indicator == null ? new EmptyProgressIndicatorImpl() : indicator;
         return getConnection(url, user, pass, driver);
     }
 
@@ -54,10 +54,10 @@ public class DbConnectionFactory {
                     , dbConnectionPool.size()
                     , url + user
                     , cs.size()));
-            if (cs.size() >= max) {
-                return cs.get(0);
-            }
-
+            // 池满时不能再返回共享的 cs.get(0)：多线程会共用一个 Connection 各自建
+            // Statement，存在 JDBC 线程安全隐患。改为新建独立连接并纳入池统一管理。
+            // Never hand out a shared Connection when the pool is full; multiple threads
+            // sharing one Connection to create Statements is not thread-safe. Create a new one.
             Connection con = null;
             try {
                 Class.forName(driver);

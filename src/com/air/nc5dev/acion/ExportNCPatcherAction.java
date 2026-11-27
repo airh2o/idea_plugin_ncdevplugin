@@ -8,7 +8,7 @@ public class ExportNCPatcherAction extends AbstractIdeaAction {
     @Override
     protected void doHandler(AnActionEvent e) {
         PatcherDialog dialog = new PatcherDialog(e);
-        if(dialog.showAndGet()){
+        if (dialog.showAndGet()) {
             dialog.onOK();
         }
     }

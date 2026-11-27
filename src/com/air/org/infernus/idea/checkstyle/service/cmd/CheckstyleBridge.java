@@ -6,9 +6,11 @@
 package com.air.org.infernus.idea.checkstyle.service.cmd;
 
 import com.puppycrawl.tools.checkstyle.api.Configuration;
+
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.Map;
+
 import org.jetbrains.annotations.NotNull;
 
 public final class CheckstyleBridge {
@@ -27,7 +29,7 @@ public final class CheckstyleBridge {
             throw new RuntimeException("Unable to find usable getMessages method on configuration");
         } else {
             try {
-                return (Map)getMessagesMethod.invoke(source);
+                return (Map) getMessagesMethod.invoke(source);
             } catch (InvocationTargetException | IllegalAccessException var3) {
                 throw new RuntimeException("Unable to invoke getMessages method on configuration", var3);
             }

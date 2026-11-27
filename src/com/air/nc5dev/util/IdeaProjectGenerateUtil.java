@@ -736,7 +736,8 @@ public class IdeaProjectGenerateUtil {
      *
      * @param module
      */
-    private static void copyModuleNccActionDir2NChome(ExportContentVO contentVO, @NotNull Module module, String ncHomePath) {
+    private static void copyModuleNccActionDir2NChome(ExportContentVO contentVO, @NotNull Module module,
+                                                      String ncHomePath) {
         if (null == ncHomePath || ncHomePath.trim().isEmpty()) {
             return;
         }
@@ -851,7 +852,8 @@ public class IdeaProjectGenerateUtil {
         }
 
         // 模块文件未出现在 VFS 时改用内容根或模块文件路径，让模块仍能参与补丁导出。
-        // Fall back to content roots or the module file path when the module file is absent from the VFS so the module can still be exported.
+        // Fall back to content roots or the module file path when the module file is absent from the VFS so the
+        // module can still be exported.
         VirtualFile moduleFile = module.getModuleFile();
         if (moduleFile == null || moduleFile.getParent() == null) {
             VirtualFile[] roots = ModuleRootManager.getInstance(module).getContentRoots();

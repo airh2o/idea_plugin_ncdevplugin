@@ -6,7 +6,6 @@ import com.intellij.profile.codeInspection.BaseInspectionProfileManager;
 import org.jetbrains.annotations.NotNull;
 
 /**
- *
  * <br>
  * <br>
  * <br>

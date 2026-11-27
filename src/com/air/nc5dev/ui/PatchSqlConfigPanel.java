@@ -34,23 +34,31 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-/** 数据库直连导出的本次配置选择。 Per-export XML selection for direct database script generation. */
+/**
+ * 数据库直连导出的本次配置选择。 Per-export XML selection for direct database script generation.
+ */
 final class PatchSqlConfigPanel extends JPanel {
     private final Project project;
     private final BooleanSupplier dialogDisposed;
     private final List<Config> configs = new ArrayList<>();
     private final DefaultTableModel configModel = new DefaultTableModel(
             new Object[]{"导出", "模块", "XML 配置文件", "表数", "状态"}, 0) {
-        @Override public Class<?> getColumnClass(int col) {
+        @Override
+        public Class<?> getColumnClass(int col) {
             return col == 0 ? Boolean.class : col == 3 ? Integer.class : String.class;
         }
-        @Override public boolean isCellEditable(int row, int col) {
+
+        @Override
+        public boolean isCellEditable(int row, int col) {
             return col == 0 && configs.get(row).isValid();
         }
     };
     private final DefaultTableModel detailModel = new DefaultTableModel(
             new Object[]{"表名（itemKey）", "说明", "WHERE 条件（fixedWhere）", "自定义查询（sql）"}, 0) {
-        @Override public boolean isCellEditable(int row, int col) { return false; }
+        @Override
+        public boolean isCellEditable(int row, int col) {
+            return false;
+        }
     };
     private final JBTable configTable = table(configModel, new int[]{56, 108, 470, 62, 150});
     private final JBTable detailTable = table(detailModel, new int[]{175, 160, 280, 280});
@@ -99,7 +107,9 @@ final class PatchSqlConfigPanel extends JPanel {
         configTable.setEnabled(false);
         ProgressManager.getInstance().run(new Task.Backgroundable(project, "扫描模块数据库脚本配置", true) {
             private final List<Config> found = new ArrayList<>();
-            @Override public void run(@NotNull ProgressIndicator indicator) {
+
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
                 for (Module module : modules) {
                     indicator.checkCanceled();
                     if (module.isDisposed()) continue;
@@ -107,14 +117,18 @@ final class PatchSqlConfigPanel extends JPanel {
                         indicator.checkCanceled();
                         indicator.setText2(xml.getPath());
                         try {
-                            found.add(new Config(module.getName(), SqlExportConfigFiles.key(xml), ItemsItemVO.readDeclared(xml), ""));
+                            found.add(new Config(module.getName(), SqlExportConfigFiles.key(xml),
+                                    ItemsItemVO.readDeclared(xml), ""));
                         } catch (IOException | RuntimeException error) {
-                            found.add(new Config(module.getName(), SqlExportConfigFiles.key(xml), List.of(), error.getMessage()));
+                            found.add(new Config(module.getName(), SqlExportConfigFiles.key(xml), List.of(),
+                                    error.getMessage()));
                         }
                     }
                 }
             }
-            @Override public void onSuccess() {
+
+            @Override
+            public void onSuccess() {
                 if (dialogDisposed.getAsBoolean()) return;
                 configTable.clearSelection();
                 detailModel.setRowCount(0);
@@ -123,16 +137,22 @@ final class PatchSqlConfigPanel extends JPanel {
                 configs.addAll(found);
                 for (Config config : configs) {
                     String key = config.selectionKey();
-                    boolean enabled = config.isValid() && (checked == null || !known.contains(key) || checked.contains(key));
-                    configModel.addRow(new Object[]{enabled, config.module, config.path, config.items.size(), config.status()});
+                    boolean enabled =
+                            config.isValid() && (checked == null || !known.contains(key) || checked.contains(key));
+                    configModel.addRow(new Object[]{enabled, config.module, config.path, config.items.size(),
+                            config.status()});
                 }
                 loaded = true;
                 if (configTable.getRowCount() > 0) configTable.setRowSelectionInterval(0, 0);
             }
-            @Override public void onThrowable(@NotNull Throwable error) {
+
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
                 LogUtil.error("扫描模块数据库脚本配置失败", error);
             }
-            @Override public void onFinished() {
+
+            @Override
+            public void onFinished() {
                 loading = false;
                 if (dialogDisposed.getAsBoolean()) return;
                 configTable.setEnabled(true);
@@ -151,7 +171,9 @@ final class PatchSqlConfigPanel extends JPanel {
         return paths;
     }
 
-    boolean isLoading() { return loading; }
+    boolean isLoading() {
+        return loading;
+    }
 
     private void setChecked(boolean checked) {
         if (loading) return;
@@ -167,7 +189,8 @@ final class PatchSqlConfigPanel extends JPanel {
         if (row < 0) return;
         Config config = configs.get(configTable.convertRowIndexToModel(row));
         for (ItemsItemVO item : config.items) {
-            detailModel.addRow(new Object[]{item.getItemKey(), item.getItemName(), item.getFixedWhere(), item.getSql()});
+            detailModel.addRow(new Object[]{item.getItemKey(), item.getItemName(), item.getFixedWhere(),
+                    item.getSql()});
         }
     }
 
@@ -178,7 +201,8 @@ final class PatchSqlConfigPanel extends JPanel {
             return;
         }
         int checked = 0;
-        for (int i = 0; i < configModel.getRowCount(); i++) if (Boolean.TRUE.equals(configModel.getValueAt(i, 0))) checked++;
+        for (int i = 0; i < configModel.getRowCount(); i++)
+            if (Boolean.TRUE.equals(configModel.getValueAt(i, 0))) checked++;
         status.setText("已勾选 " + checked + " / " + configs.size() + " 个 XML · 变量在实际导出时解析");
     }
 
@@ -190,7 +214,8 @@ final class PatchSqlConfigPanel extends JPanel {
 
     private static JBTable table(DefaultTableModel model, int[] widths) {
         JBTable table = new AutoFitJBTable(model) {
-            @Override public String getToolTipText(MouseEvent event) {
+            @Override
+            public String getToolTipText(MouseEvent event) {
                 int row = rowAtPoint(event.getPoint());
                 int col = columnAtPoint(event.getPoint());
                 if (row < 0 || col < 0) return null;
@@ -199,7 +224,8 @@ final class PatchSqlConfigPanel extends JPanel {
             }
         };
         table.setAutoCreateRowSorter(true);
-        for (int col = 0; col < widths.length; col++) table.getColumnModel().getColumn(col).setPreferredWidth(JBUI.scale(widths[col]));
+        for (int col = 0; col < widths.length; col++)
+            table.getColumnModel().getColumn(col).setPreferredWidth(JBUI.scale(widths[col]));
         table.getColumnModel().getColumn(0).setMinWidth(JBUI.scale(widths[0]));
         return table;
     }
@@ -217,10 +243,16 @@ final class PatchSqlConfigPanel extends JPanel {
             this.error = error == null ? "读取失败" : error;
         }
 
-        boolean isValid() { return error.isEmpty() && !items.isEmpty(); }
+        boolean isValid() {
+            return error.isEmpty() && !items.isEmpty();
+        }
 
-        String selectionKey() { return SqlExportConfigFiles.selectionKey(module, path); }
+        String selectionKey() {
+            return SqlExportConfigFiles.selectionKey(module, path);
+        }
 
-        String status() { return !error.isEmpty() ? error : items.isEmpty() ? "无表配置" : "可导出"; }
+        String status() {
+            return !error.isEmpty() ? error : items.isEmpty() ? "无表配置" : "可导出";
+        }
     }
 }

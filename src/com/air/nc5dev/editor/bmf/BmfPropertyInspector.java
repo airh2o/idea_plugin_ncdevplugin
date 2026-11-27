@@ -25,7 +25,9 @@ import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.isEntity;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.label;
 
-/** IDEA 表单绑定 YonBuilder MDP 2021.11 图元属性。 Bind the YonBuilder MDP 2021.11 model properties to IDEA controls. */
+/**
+ * IDEA 表单绑定 YonBuilder MDP 2021.11 图元属性。 Bind the YonBuilder MDP 2021.11 model properties to IDEA controls.
+ */
 final class BmfPropertyInspector {
     private static final List<String> BOOLEANS = List.of("true", "false");
     private static final List<String> MULTIPLICITIES = List.of("0", "1", "n", "1..n", "0..n", "0..1");
@@ -143,7 +145,8 @@ final class BmfPropertyInspector {
             // Legacy BMFs may omit the wrapper parameter. Create its standard node on the first edit.
             text(form, "包装类名", defaultWrapper(attr(entity, "fullClassName")), value -> {
                 Element targetAccessor = entity.element("accessor");
-                if (targetAccessor == null) targetAccessor = createAccessor(entity, "AggVO", attr(entity, "accessorClassName"));
+                if (targetAccessor == null)
+                    targetAccessor = createAccessor(entity, "AggVO", attr(entity, "accessorClassName"));
                 Element properties = targetAccessor.element("properties");
                 if (properties == null) properties = targetAccessor.addElement("properties");
                 Element wrapper = properties.elements("property").stream()
@@ -195,7 +198,8 @@ final class BmfPropertyInspector {
     private void categories(DialogForm form, Element node) {
         Set<String> selected = new LinkedHashSet<>();
         for (String code : attr(node, "stereoType").split(",")) if (!code.isBlank()) selected.add(code.trim());
-        String caption = selected.stream().map(BmfPropertyInspector::categoryLabel).collect(java.util.stream.Collectors.joining("、"));
+        String caption =
+                selected.stream().map(BmfPropertyInspector::categoryLabel).collect(java.util.stream.Collectors.joining("、"));
         if (!writable) {
             read(form, "类别", caption);
             return;
@@ -323,7 +327,8 @@ final class BmfPropertyInspector {
     private void text(DialogForm form, String caption, String value, Consumer<String> update) {
         JBTextField input = field(value, writable);
         if (writable) input.getDocument().addDocumentListener(new DocumentAdapter() {
-            @Override protected void textChanged(@NotNull DocumentEvent event) {
+            @Override
+            protected void textChanged(@NotNull DocumentEvent event) {
                 update.accept(input.getText().trim());
             }
         });

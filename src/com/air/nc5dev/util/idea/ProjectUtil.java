@@ -466,7 +466,8 @@ public class ProjectUtil {
         return psiClasses;
     }
 
-    public static Collection<PsiClass> findClassByFullName0(String className, Project project, GlobalSearchScope scope) {
+    public static Collection<PsiClass> findClassByFullName0(String className, Project project,
+                                                            GlobalSearchScope scope) {
         if (scope == null) {
             scope = getGlobalSearchScope(project);
         }

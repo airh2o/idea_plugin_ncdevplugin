@@ -304,6 +304,7 @@ public class OpLoadConfiguration implements CheckstyleCommand<HasCsConfig> {
 
     @FunctionalInterface
     public static interface ConfigurationLoaderWrapper {
-        Configuration loadConfiguration(InputStream var1) throws NoSuchMethodException, IllegalAccessException, InvocationTargetException;
+        Configuration loadConfiguration(InputStream var1) throws NoSuchMethodException, IllegalAccessException,
+                InvocationTargetException;
     }
 }

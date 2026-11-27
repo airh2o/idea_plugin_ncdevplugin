@@ -8,11 +8,26 @@ public final class Logger {
     private static final com.intellij.openapi.diagnostic.Logger LOG =
             com.intellij.openapi.diagnostic.Logger.getInstance("NC.MDP.Database");
 
-    private Logger() {}
+    private Logger() {
+    }
 
-    public static void info(String message) { LOG.debug(message); }
-    public static void warning(String message) { LOG.debug(message); }
-    public static void error(String message) { LOG.debug(message); }
-    public static void error(String message, Throwable cause) { LOG.debug(message, cause); }
-    public static void setThreadState(String message) { LOG.debug(message); }
+    public static void info(String message) {
+        LOG.debug(message);
+    }
+
+    public static void warning(String message) {
+        LOG.debug(message);
+    }
+
+    public static void error(String message) {
+        LOG.debug(message);
+    }
+
+    public static void error(String message, Throwable cause) {
+        LOG.debug(message, cause);
+    }
+
+    public static void setThreadState(String message) {
+        LOG.debug(message);
+    }
 }

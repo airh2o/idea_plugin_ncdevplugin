@@ -34,7 +34,8 @@ public class LegacyProjectConfigurationStateDeserialiser {
                                                   @NotNull final ProjectSettings projectSettings) {
         final Map<String, String> projectConfiguration = projectSettings.legacyConfiguration();
         convertSettingsFormat(projectConfiguration);
-        final TreeSet<ConfigurationLocation> locations = new TreeSet<>(readConfigurationLocations(projectConfiguration));
+        final TreeSet<ConfigurationLocation> locations =
+                new TreeSet<>(readConfigurationLocations(projectConfiguration));
         return builder
                 .withCheckstyleVersion(readCheckstyleVersion(projectConfiguration))
                 .withScanScope(scopeValueOf(projectConfiguration))
@@ -149,7 +150,8 @@ public class LegacyProjectConfigurationStateDeserialiser {
                                                       @NotNull final String key) {
         final Object serialisedLocation = configuration.get(key);
         try {
-            ConfigurationLocation location = Descriptor.parse(serialisedLocation.toString(), getProject()).toConfigurationLocation(getProject());
+            ConfigurationLocation location =
+                    Descriptor.parse(serialisedLocation.toString(), getProject()).toConfigurationLocation(getProject());
             location.setProperties(propertiesFor(configuration, key));
             return location;
 
@@ -217,8 +219,10 @@ public class LegacyProjectConfigurationStateDeserialiser {
 
     private void ensureBundledConfigs(@NotNull final List<ConfigurationLocation> configurationLocations) {
         final ConfigurationLocation ncChecks = configurationLocationFactory().create(BundledConfig.NC_CHECKS, project);
-      //  final ConfigurationLocation sunChecks = configurationLocationFactory().create(BundledConfig.SUN_CHECKS, project);
-    //    final ConfigurationLocation googleChecks = configurationLocationFactory().create(BundledConfig.GOOGLE_CHECKS, project);
+        //  final ConfigurationLocation sunChecks = configurationLocationFactory().create(BundledConfig.SUN_CHECKS,
+        //  project);
+        //    final ConfigurationLocation googleChecks = configurationLocationFactory().create(BundledConfig
+        //    .GOOGLE_CHECKS, project);
         if (!configurationLocations.contains(ncChecks)) {
             configurationLocations.add(ncChecks);
         }

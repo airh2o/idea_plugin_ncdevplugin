@@ -57,7 +57,7 @@ public class MethodJavaDocGenerator extends AbstractJavaDocGenerator<PsiMethod> 
             }
         } else {
             PsiPrimitiveType psiPrimitiveType = (PsiPrimitiveType) resultType;
-            if(!"void".equals(psiPrimitiveType.getName())) {
+            if (!"void".equals(psiPrimitiveType.getName())) {
                 javaDoc.setRturn(psiPrimitiveType.getName());
             }
         }

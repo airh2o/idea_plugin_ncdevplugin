@@ -11,14 +11,16 @@ import java.util.Objects;
  * The configuration files bundled with Checkstyle-IDEA as provided by Checkstyle.
  */
 public enum BundledConfig {
-    /** NC代码规范检查 */
+    /**
+     * NC代码规范检查
+     */
     NC_CHECKS("bundled-nc-checks", "(bundled)", "NC代码规范检查", "/nc_checks.xml")
 
     /** the Sun checks */
-  //,  SUN_CHECKS("bundled-sun-checks", "(bundled)", "Sun Checks", "/sun_checks.xml"),
+    //,  SUN_CHECKS("bundled-sun-checks", "(bundled)", "Sun Checks", "/sun_checks.xml"),
 
     /** the Google checks */
-  //  GOOGLE_CHECKS("bundled-google-checks", "(bundled)", "Google Checks", "/google_checks.xml")
+    //  GOOGLE_CHECKS("bundled-google-checks", "(bundled)", "Google Checks", "/google_checks.xml")
 
     ;
     private final String id;

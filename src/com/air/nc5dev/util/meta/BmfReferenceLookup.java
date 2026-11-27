@@ -48,7 +48,8 @@ public final class BmfReferenceLookup {
 
     public static Result load(Project project, VirtualFile current, Set<String> ids, ProgressIndicator indicator)
             throws Exception {
-        return load(project, current, ids, indicator, files -> {});
+        return load(project, current, ids, indicator, files -> {
+        });
     }
 
     public static Result load(Project project, VirtualFile current, Set<String> ids, ProgressIndicator indicator,
@@ -77,7 +78,7 @@ public final class BmfReferenceLookup {
         scanProject(project, current, parser, filter, result, indicator, true);
         scanHome(project, parser, filter, result, indicator, current.toNioPath().toAbsolutePath().normalize());
         Set<String> missing = ids.stream().filter(id -> result.matches(id).stream()
-                .noneMatch(match -> !interfaces.contains(id) || "业务接口".equals(match.kind)))
+                        .noneMatch(match -> !interfaces.contains(id) || "业务接口".equals(match.kind)))
                 .collect(Collectors.toSet());
         // 工程和 HOME 都已找到的对象无需连接数据库。 Only query the database for references still unresolved.
         if (!missing.isEmpty()) {
@@ -89,7 +90,8 @@ public final class BmfReferenceLookup {
 
     public static Result search(Project project, VirtualFile current, String keyword, ProgressIndicator indicator)
             throws Exception {
-        return search(project, current, keyword, indicator, files -> {});
+        return search(project, current, keyword, indicator, files -> {
+        });
     }
 
     public static Result search(Project project, VirtualFile current, String keyword, ProgressIndicator indicator,
@@ -235,24 +237,27 @@ public final class BmfReferenceLookup {
                         int classType = rows.getInt(4);
                         String kind = classType == 201 ? "实体" : classType == 203 ? "枚举" : "业务接口";
                         result.add(rows.getString(1), new Match("数据库", rows.getString(6), location, kind,
-                                displayName(rows.getString(3), rows.getString(2), rows.getString(1)), rows.getString(2), null));
+                                displayName(rows.getString(3), rows.getString(2), rows.getString(1)),
+                                rows.getString(2), null));
                     }
                 }
             }
             // 接口映射表需要显示属性名。部分旧库元数据列不同，读取失败时仍保留接口和来源。
-            // Resolve interface property labels for the mapping view, keeping the interface and origin on legacy schema errors.
+            // Resolve interface property labels for the mapping view, keeping the interface and origin on legacy
+            // schema errors.
             List<String> interfaces = batch.stream().filter(id -> result.matches(id).stream()
-                    .anyMatch(match -> "数据库".equals(match.source) && "业务接口".equals(match.kind)))
+                            .anyMatch(match -> "数据库".equals(match.source) && "业务接口".equals(match.kind)))
                     .collect(Collectors.toList());
             if (!interfaces.isEmpty()) readInterfaceProperties(connection, interfaces, result, indicator);
             List<String> enumerations = batch.stream().filter(id -> result.matches(id).stream()
-                    .anyMatch(match -> "数据库".equals(match.source) && "枚举".equals(match.kind)))
+                            .anyMatch(match -> "数据库".equals(match.source) && "枚举".equals(match.kind)))
                     .collect(Collectors.toList());
             if (!enumerations.isEmpty()) readEnumValues(connection, enumerations, result, indicator);
         }
     }
 
-    private static void readEnumValues(Connection connection, List<String> ids, Result result, ProgressIndicator indicator) {
+    private static void readEnumValues(Connection connection, List<String> ids, Result result,
+                                       ProgressIndicator indicator) {
         String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
         try (PreparedStatement statement = connection.prepareStatement(
                 "select id,value,name from md_enumvalue where id in (" + placeholders + ") order by value")) {
@@ -263,7 +268,8 @@ public final class BmfReferenceLookup {
                     String value = rows.getString(2);
                     if (value == null) continue;
                     for (Match match : result.matches(rows.getString(1))) {
-                        if ("数据库".equals(match.source)) match.enumValues.put(value, displayName(rows.getString(3), value, value));
+                        if ("数据库".equals(match.source))
+                            match.enumValues.put(value, displayName(rows.getString(3), value, value));
                     }
                 }
             }
@@ -284,7 +290,8 @@ public final class BmfReferenceLookup {
                     for (Match match : result.matches(rows.getString(1))) {
                         if ("数据库".equals(match.source)) {
                             match.properties.put(rows.getString(2), new InterfaceProperty(
-                                    rows.getString(3), displayName(rows.getString(4), rows.getString(3), rows.getString(2))));
+                                    rows.getString(3), displayName(rows.getString(4), rows.getString(3),
+                                    rows.getString(2))));
                         }
                     }
                 }
@@ -308,8 +315,10 @@ public final class BmfReferenceLookup {
             String[] columns = {"c.id", "c.name", "c.displayname", "c.fullclassname"};
             // 空查询构建完整组件树；关键词查询保留旧的行数上限。
             // An empty query builds the complete component tree; keyword queries retain their existing row limit.
-            String sql = "select c.id, c.name, c.displayname, c.classtype, p.name, p.version, c.fullclassname, c.returntype "
-                    + "from md_class c left join md_component p on c.componentid=p.id where c.classtype in (201,203,206)"
+            String sql = "select c.id, c.name, c.displayname, c.classtype, p.name, p.version, c.fullclassname, c" +
+                    ".returntype "
+                    + "from md_class c left join md_component p on c.componentid=p.id where c.classtype in (201,203," +
+                    "206)"
                     + (query.isEmpty() ? " order by c.name" : " and " + query.sqlFilter(columns)
                     + " order by " + query.sqlRank(columns) + "c.name");
             try (Connection connection = ConnectionUtil.getConn(source);
@@ -326,28 +335,32 @@ public final class BmfReferenceLookup {
                         String module = rows.getString(5);
                         int kind = rows.getInt(4);
                         Match match = new Match("数据库", rows.getString(6),
-                                module == null ? source.getDataSourceName() : source.getDataSourceName() + " / " + module,
+                                module == null ? source.getDataSourceName() :
+                                        source.getDataSourceName() + " / " + module,
                                 kind == 201 ? "实体" : kind == 203 ? "枚举" : "业务接口",
-                                displayName(rows.getString(3), rows.getString(2), id), rows.getString(2), rows.getString(7));
+                                displayName(rows.getString(3), rows.getString(2), id), rows.getString(2),
+                                rows.getString(7));
                         if (kind == 203) match.enumReturnType = rows.getString(8);
                         result.add(id, match);
                     }
                 }
                 // 全量刷新仍要补齐当前组件实际引用的接口属性。 Full reload must retain the current model's interface property labels.
                 List<String> interfaces = interfaceCandidates.stream().filter(id -> result.matches(id).stream()
-                        .anyMatch(match -> "数据库".equals(match.source) && "业务接口".equals(match.kind)))
+                                .anyMatch(match -> "数据库".equals(match.source) && "业务接口".equals(match.kind)))
                         .collect(Collectors.toList());
                 for (int start = 0; start < interfaces.size(); start += QUERY_BATCH_SIZE) {
                     indicator.checkCanceled();
-                    readInterfaceProperties(connection, interfaces.subList(start, Math.min(start + QUERY_BATCH_SIZE, interfaces.size())),
+                    readInterfaceProperties(connection, interfaces.subList(start, Math.min(start + QUERY_BATCH_SIZE,
+                                    interfaces.size())),
                             result, indicator);
                 }
                 List<String> enums = interfaceCandidates.stream().filter(id -> result.matches(id).stream()
-                        .anyMatch(match -> "数据库".equals(match.source) && "枚举".equals(match.kind)))
+                                .anyMatch(match -> "数据库".equals(match.source) && "枚举".equals(match.kind)))
                         .collect(Collectors.toList());
                 for (int start = 0; start < enums.size(); start += QUERY_BATCH_SIZE) {
                     indicator.checkCanceled();
-                    readEnumValues(connection, enums.subList(start, Math.min(start + QUERY_BATCH_SIZE, enums.size())), result, indicator);
+                    readEnumValues(connection, enums.subList(start, Math.min(start + QUERY_BATCH_SIZE, enums.size()))
+                            , result, indicator);
                 }
             }
         } catch (ProcessCanceledException error) {
@@ -407,19 +420,27 @@ public final class BmfReferenceLookup {
                 }
                 if (activeEnum != null && "enumitem".equalsIgnoreCase(tag)) {
                     String value = values.getValue("enumValue");
-                    if (value != null) activeEnum.enumValues.put(value, displayName(values.getValue("enumDisplay"), value, value));
+                    if (value != null)
+                        activeEnum.enumValues.put(value, displayName(values.getValue("enumDisplay"), value, value));
                 }
                 String id = values.getValue("id");
                 if (cellsAt < 0 || depth != cellsAt + 1 || id == null || !include.test(id, values)) return;
                 String kind;
                 switch (tag.toLowerCase(Locale.ROOT)) {
-                    case "entity": kind = "实体"; break;
-                    case "enumerate": kind = "枚举"; break;
+                    case "entity":
+                        kind = "实体";
+                        break;
+                    case "enumerate":
+                        kind = "枚举";
+                        break;
                     case "busiitf":
                     case "busiiterface":
                     case "busininterface":
-                    case "businessinterface": kind = "业务接口"; break;
-                    default: return;
+                    case "businessinterface":
+                        kind = "业务接口";
+                        break;
+                    default:
+                        return;
                 }
                 Match match = new Match(source, version, location, kind,
                         displayName(values.getValue("displayName"), values.getValue("name"), id),
@@ -466,7 +487,9 @@ public final class BmfReferenceLookup {
 
         private boolean databaseChecked;
 
-        boolean databaseChecked() { return databaseChecked; }
+        boolean databaseChecked() {
+            return databaseChecked;
+        }
 
         private Result copy() {
             Result copy = new Result();
@@ -497,7 +520,8 @@ public final class BmfReferenceLookup {
         private final Map<String, String> enumValues = new LinkedHashMap<>();
         private String enumReturnType;
 
-        private Match(String source, String version, String location, String kind, String name, String code, String className) {
+        private Match(String source, String version, String location, String kind, String name, String code,
+                      String className) {
             this.source = source;
             this.version = version;
             this.location = location;
@@ -507,10 +531,21 @@ public final class BmfReferenceLookup {
             this.className = className;
         }
 
-        public Map<String, InterfaceProperty> properties() { return Collections.unmodifiableMap(properties); }
-        public Set<String> referenceNames() { return Collections.unmodifiableSet(referenceNames); }
-        public Map<String, String> enumValues() { return Collections.unmodifiableMap(enumValues); }
-        public String enumReturnType() { return enumReturnType; }
+        public Map<String, InterfaceProperty> properties() {
+            return Collections.unmodifiableMap(properties);
+        }
+
+        public Set<String> referenceNames() {
+            return Collections.unmodifiableSet(referenceNames);
+        }
+
+        public Map<String, String> enumValues() {
+            return Collections.unmodifiableMap(enumValues);
+        }
+
+        public String enumReturnType() {
+            return enumReturnType;
+        }
     }
 
     public static final class InterfaceProperty {

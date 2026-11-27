@@ -31,7 +31,8 @@ final class BmfCanvasRelations {
         }
     }
 
-    private BmfCanvasRelations() {}
+    private BmfCanvasRelations() {
+    }
 
     static boolean hasCardinality(Element link) {
         return Tool.AGGREGATE.tag.equalsIgnoreCase(link.getName()) || Tool.ASSOCIATION.tag.equalsIgnoreCase(link.getName());
@@ -50,7 +51,8 @@ final class BmfCanvasRelations {
     static boolean canBindField(BmfCanvasDocument document, Element link, Element source, Element field) {
         String id = attr(field, "id");
         return !id.isBlank() && !id.equals(attr(source, "keyAttributeId"))
-                && document.relations().stream().noneMatch(other -> other != link && id.equals(attr(other, "srcAttributeid")));
+                && document.relations().stream().noneMatch(other -> other != link && id.equals(attr(other,
+                "srcAttributeid")));
     }
 
     static boolean bindField(BmfCanvasDocument document, Element link, Element source, Element target, Element field) {

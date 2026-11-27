@@ -6,11 +6,14 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 同一 NC HOME 的部署和重命名共用互斥范围。 Coordinate deployment and renaming for each NC HOME. */
+/**
+ * 同一 NC HOME 的部署和重命名共用互斥范围。 Coordinate deployment and renaming for each NC HOME.
+ */
 public final class NcHomeClientDeployment {
     private static final Map<Path, State> ACTIVE = new HashMap<>();
 
-    private NcHomeClientDeployment() {}
+    private NcHomeClientDeployment() {
+    }
 
     public static Lease tryDeploy(File home) throws IOException {
         Path key = home.getCanonicalFile().toPath();
@@ -58,7 +61,8 @@ public final class NcHomeClientDeployment {
     }
 
     public interface Lease extends AutoCloseable {
-        @Override void close();
+        @Override
+        void close();
     }
 
     private static final class State {

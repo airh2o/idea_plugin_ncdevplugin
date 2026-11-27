@@ -26,7 +26,7 @@ import java.util.Set;
  * List every validation issue and limit a forced save to this local file write.
  */
 public final class BmfSaveValidationDialog extends DialogWrapper {
-    public enum Decision { VALID, CANCEL, FORCE }
+    public enum Decision {VALID, CANCEL, FORCE}
 
     private final List<String> errors;
 
@@ -41,7 +41,8 @@ public final class BmfSaveValidationDialog extends DialogWrapper {
         init();
     }
 
-    public static Decision confirm(Project project, VirtualFile file, String xml, Set<String> externalTypes, List<String> extraErrors) {
+    public static Decision confirm(Project project, VirtualFile file, String xml, Set<String> externalTypes,
+                                   List<String> extraErrors) {
         LinkedHashSet<String> errors = new LinkedHashSet<>(extraErrors);
         try {
             var candidate = BmfValidationUtil.readXml(xml);
@@ -64,7 +65,8 @@ public final class BmfSaveValidationDialog extends DialogWrapper {
             errors.add("BMF XML 无法解析：" + error.getMessage());
         }
         if (errors.isEmpty()) return Decision.VALID;
-        return new BmfSaveValidationDialog(project, new ArrayList<>(errors)).showAndGet() ? Decision.FORCE : Decision.CANCEL;
+        return new BmfSaveValidationDialog(project, new ArrayList<>(errors)).showAndGet() ? Decision.FORCE :
+                Decision.CANCEL;
     }
 
     @Override
@@ -85,5 +87,7 @@ public final class BmfSaveValidationDialog extends DialogWrapper {
 
     @Nullable
     @Override
-    public JComponent getPreferredFocusedComponent() { return getButton(getCancelAction()); }
+    public JComponent getPreferredFocusedComponent() {
+        return getButton(getCancelAction());
+    }
 }

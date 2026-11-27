@@ -47,9 +47,11 @@ public class ApplicationLibraryUtil {
      * @param files
      * @return
      */
-    public static LibraryEx addApplicationLibrary(@Nullable Project theProject, @NotNull String libraryName, @NotNull List<File> files) {
+    public static LibraryEx addApplicationLibrary(@Nullable Project theProject, @NotNull String libraryName,
+                                                  @NotNull List<File> files) {
         Project project = null == theProject ? ProjectUtil.getDefaultProject() : theProject;
-        LibraryTable.ModifiableModel model = LibraryTablesRegistrar.getInstance().getLibraryTable(project).getModifiableModel();
+        LibraryTable.ModifiableModel model =
+                LibraryTablesRegistrar.getInstance().getLibraryTable(project).getModifiableModel();
 
         LibraryEx library = (LibraryEx) model.getLibraryByName(libraryName);
         if (library != null) {
@@ -154,7 +156,8 @@ public class ApplicationLibraryUtil {
      */
     public static void addLibs2Module(Module module) {
         //添加依赖！
-        final LibraryTable.ModifiableModel model = LibraryTablesRegistrar.getInstance().getLibraryTable(module.getProject()).getModifiableModel();
+        final LibraryTable.ModifiableModel model =
+                LibraryTablesRegistrar.getInstance().getLibraryTable(module.getProject()).getModifiableModel();
         ArrayList<LibraryEx> LibraryExList = new ArrayList<>();
         LibraryExList.add((LibraryEx) model.getLibraryByName(ProjectNCConfigUtil.LIB_Ant_Library));
         LibraryExList.add((LibraryEx) model.getLibraryByName(ProjectNCConfigUtil.LIB_Middleware_Library));

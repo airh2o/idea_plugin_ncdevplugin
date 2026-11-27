@@ -19,7 +19,8 @@ import java.util.Map;
 import java.util.Set;
 
 public final class BmfValidationUtil {
-    private BmfValidationUtil() {}
+    private BmfValidationUtil() {
+    }
 
     // 校验实体、枚举和关系的持久标识及引用完整性。允许原文件已有的外部类型由 NC 运行时解析。
     // Validate persistent identities and local references while allowing existing external types to resolve at runtime.
@@ -47,7 +48,8 @@ public final class BmfValidationUtil {
             if ("Reference".equalsIgnoreCase(node.getName())) supportedTypes.add(attr(node, "refId"));
         });
         Element dependencies = root.element("refdepends");
-        if (dependencies != null) dependencies.elements("dependfile").forEach(dep -> supportedTypes.add(attr(dep, "entityid")));
+        if (dependencies != null)
+            dependencies.elements("dependfile").forEach(dep -> supportedTypes.add(attr(dep, "entityid")));
         for (Element node : cells.elements()) {
             String id = attr(node, "id");
             String name = attr(node, "name").trim();
@@ -125,7 +127,8 @@ public final class BmfValidationUtil {
             for (Element field : fields) {
                 String type = attr(field, "dataType");
                 if (!type.isBlank() && PropertyDataTypeEnum.ofType(type) == null) {
-                    externalReference(aliases.getOrDefault(type, type), context + " 的字段 " + attr(field, "name") + " 引用类型",
+                    externalReference(aliases.getOrDefault(type, type), context + " 的字段 " + attr(field, "name") + " " +
+                                    "引用类型",
                             false, local, external, issues);
                 }
             }
@@ -165,7 +168,8 @@ public final class BmfValidationUtil {
     }
 
     private static void externalReference(String id, String context, boolean interfaceRequired,
-                                          Map<String, Element> local, List<ReferenceUse> external, List<String> issues) {
+                                          Map<String, Element> local, List<ReferenceUse> external,
+                                          List<String> issues) {
         if (id.isBlank()) issues.add(context + "缺少引用 ID");
         else if (!local.containsKey(id)) external.add(new ReferenceUse(id, context, interfaceRequired));
         else if (interfaceRequired && !isInterface(local.get(id))) issues.add(context + "（" + id + "）指向的本地对象不是业务接口");
@@ -193,7 +197,8 @@ public final class BmfValidationUtil {
             String type = attr(field, "dataType");
             require(!id.isBlank() && memberIds.add(id), context + " 的字段 " + name + " ID 为空或重复", errors);
             owned.add(id);
-            require(!name.isBlank() && names.add(name.toLowerCase(Locale.ROOT)), context + " 的字段名为空或重复：" + name, errors);
+            require(!name.isBlank() && names.add(name.toLowerCase(Locale.ROOT)), context + " 的字段名为空或重复：" + name,
+                    errors);
             require(attr(field, "classID").isBlank() || entityId.equals(attr(field, "classID")),
                     context + " 的字段归属错误：" + name, errors);
             require(!type.isBlank() && (types.contains(type) || PropertyDataTypeEnum.ofType(type) != null),
@@ -259,7 +264,8 @@ public final class BmfValidationUtil {
             String tag = link.getName().toLowerCase(Locale.ROOT);
             require(!id.isBlank() && ids.add(id), "关系 ID 为空或重复：" + id, errors);
             // NC 的组织和模块模型允许关联指向自身；继承、组合等仍须连接不同节点。
-            // NC organization and module models may have self-associations; other relation types require distinct nodes.
+            // NC organization and module models may have self-associations; other relation types require distinct
+            // nodes.
             require(!source.isBlank() && !target.isBlank() && (!source.equals(target) || "relation".equals(tag))
                     && nodes.containsKey(source) && nodes.containsKey(target), "关系指向不存在的节点或节点本身：" + id, errors);
             if (("aggregationrelation".equals(tag) || "relation".equals(tag)) && nodes.containsKey(source)) {
@@ -286,8 +292,14 @@ public final class BmfValidationUtil {
         return value.isBlank() ? attr(element, "name") : value;
     }
 
-    private static boolean isEntity(Element node) { return "entity".equalsIgnoreCase(node.getName()); }
-    private static boolean isEnum(Element node) { return "enumerate".equalsIgnoreCase(node.getName()); }
+    private static boolean isEntity(Element node) {
+        return "entity".equalsIgnoreCase(node.getName());
+    }
+
+    private static boolean isEnum(Element node) {
+        return "enumerate".equalsIgnoreCase(node.getName());
+    }
+
     private static boolean isInterface(Element node) {
         return Set.of("busiiterface", "busininterface", "busiitf", "businessinterface").contains(node.getName().toLowerCase(Locale.ROOT));
     }

@@ -54,6 +54,4 @@ public class UpmFileVO implements Serializable, Cloneable {
     String supportAlias;
 
 
-
-
 }

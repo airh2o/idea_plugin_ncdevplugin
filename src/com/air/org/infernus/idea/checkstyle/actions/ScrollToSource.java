@@ -20,7 +20,8 @@ public final class ScrollToSource extends DumbAwareToggleAction {
             return false;
         }
 
-        Boolean scrollToSource = getFromToolWindowPanel(toolWindow(project), CheckStyleToolWindowPanel::isScrollToSource);
+        Boolean scrollToSource = getFromToolWindowPanel(toolWindow(project),
+                CheckStyleToolWindowPanel::isScrollToSource);
         if (scrollToSource != null) {
             return scrollToSource;
         }

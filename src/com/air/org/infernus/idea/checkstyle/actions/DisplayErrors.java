@@ -22,7 +22,8 @@ public class DisplayErrors extends DumbAwareToggleAction {
             return false;
         }
 
-        Boolean displayingErrors = getFromToolWindowPanel(toolWindow(project), CheckStyleToolWindowPanel::isDisplayingErrors);
+        Boolean displayingErrors = getFromToolWindowPanel(toolWindow(project),
+                CheckStyleToolWindowPanel::isDisplayingErrors);
         return Objects.requireNonNullElse(displayingErrors, false);
     }
 

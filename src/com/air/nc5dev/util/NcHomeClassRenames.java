@@ -16,12 +16,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/** 先建立重命名计划，超出限制时不会写文件。 Plan the operation before writing any filenames. */
+/**
+ * 先建立重命名计划，超出限制时不会写文件。 Plan the operation before writing any filenames.
+ */
 public final class NcHomeClassRenames {
     public static final int LIMIT = 100_000;
     private static final String SUFFIX = ".idea_plugin_rename";
 
-    private NcHomeClassRenames() {}
+    private NcHomeClassRenames() {
+    }
 
     public static List<Path> plan(Path home, Map<Path, String> sourceRoots, boolean restore, Runnable checkCanceled)
             throws IOException {
@@ -93,7 +96,8 @@ public final class NcHomeClassRenames {
             checkCanceled.run();
             progress.accept(file);
             String name = file.getFileName().toString();
-            Path target = file.resolveSibling(restore ? name.substring(0, name.length() - SUFFIX.length()) : name + SUFFIX);
+            Path target = file.resolveSibling(restore ? name.substring(0, name.length() - SUFFIX.length()) :
+                    name + SUFFIX);
             try {
                 // 不覆盖原文件或备份。 Never overwrite an original file or a previous backup.
                 Files.move(file, target);
@@ -107,11 +111,14 @@ public final class NcHomeClassRenames {
 
     private static void visit(Path root, Runnable checkCanceled, FileVisitor visit) throws IOException {
         Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
-            @Override public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                 checkCanceled.run();
                 return FileVisitResult.CONTINUE;
             }
-            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 checkCanceled.run();
                 if (attrs.isRegularFile()) visit.accept(file);
                 return FileVisitResult.CONTINUE;
@@ -119,5 +126,7 @@ public final class NcHomeClassRenames {
         });
     }
 
-    private interface FileVisitor { void accept(Path file) throws IOException; }
+    private interface FileVisitor {
+        void accept(Path file) throws IOException;
+    }
 }

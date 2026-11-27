@@ -63,13 +63,15 @@ public class HotwebNccloudFrontCopyOutPutFileImpl extends SimpleCopyOutPutFileIm
         if (!Files.exists(dist)) return;
         if (!Files.isDirectory(dist)) throw new IOException("hotwebs/dist 不是目录");
         Files.walkFileTree(dist, new SimpleFileVisitor<Path>() {
-            @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
                 indicator.checkCanceled();
                 Files.delete(file);
                 return FileVisitResult.CONTINUE;
             }
 
-            @Override public FileVisitResult postVisitDirectory(Path directory, IOException error) throws IOException {
+            @Override
+            public FileVisitResult postVisitDirectory(Path directory, IOException error) throws IOException {
                 if (error != null) throw error;
                 indicator.checkCanceled();
                 if (!directory.equals(dist)) Files.delete(directory);

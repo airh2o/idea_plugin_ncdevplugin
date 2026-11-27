@@ -20,19 +20,24 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** 从系统进程表发现本机 NC 进程。 Discover local NC processes from the operating system. */
+/**
+ * 从系统进程表发现本机 NC 进程。 Discover local NC processes from the operating system.
+ */
 public final class NcLocalProcesses {
     private static final String SERVER = "ufmiddle.start.tomcat.StartDirectServer";
     private static final String CLIENT = "nc.starter.test.JStarter";
     private static final String WINDOWS_QUERY = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"
-            + "$rows=@(Get-CimInstance Win32_Process -Filter \"Name='java.exe' OR Name='javaw.exe'\" -ErrorAction Stop |"
+            + "$rows=@(Get-CimInstance Win32_Process -Filter \"Name='java.exe' OR Name='javaw.exe'\" -ErrorAction " +
+            "Stop |"
             + " ForEach-Object { [PSCustomObject]@{ pid=$_.ProcessId; exe=$_.ExecutablePath; cmd=$_.CommandLine;"
             + " start=if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('o')} } });"
             + "ConvertTo-Json -InputObject $rows -Compress";
     private static final Pattern PS_PROCESS = Pattern.compile("^\\s*(\\d+)\\s+(.+)$");
-    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("windows");
+    private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains(
+            "windows");
 
-    private NcLocalProcesses() {}
+    private NcLocalProcesses() {
+    }
 
     public static List<Entry> list(Runnable checkCanceled) throws IOException {
         List<Entry> entries;
@@ -49,7 +54,8 @@ public final class NcLocalProcesses {
 
     private static List<Entry> windowsProcesses(Runnable checkCanceled) throws IOException {
         String script = Base64.getEncoder().encodeToString(WINDOWS_QUERY.getBytes(StandardCharsets.UTF_16LE));
-        String output = query(List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", script), checkCanceled);
+        String output = query(List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", script),
+                checkCanceled);
         List<Entry> entries = new ArrayList<>();
         try {
             JSONArray processes = JSON.parseArray(output.strip());
@@ -64,7 +70,8 @@ public final class NcLocalProcesses {
                 String start = row.getString("start");
                 if (identity != null && start != null
                         && Math.abs(identity.toEpochMilli() - Instant.parse(start).toEpochMilli()) > 5) continue;
-                Entry entry = parse(pid, row.getString("exe"), command, ParametersListUtil.parse(command), true, identity, "");
+                Entry entry = parse(pid, row.getString("exe"), command, ParametersListUtil.parse(command), true,
+                        identity, "");
                 if (entry != null) entries.add(entry);
             }
         } catch (com.alibaba.fastjson.JSONException | java.time.format.DateTimeParseException e) {
@@ -90,7 +97,8 @@ public final class NcLocalProcesses {
         return entries;
     }
 
-    private static Entry fromHandle(ProcessHandle handle, String displayCommand, String cwdHome, Runnable checkCanceled) {
+    private static Entry fromHandle(ProcessHandle handle, String displayCommand, String cwdHome,
+                                    Runnable checkCanceled) {
         checkCanceled.run();
         ProcessHandle.Info info = handle.info();
         String command = displayCommand != null ? displayCommand : info.commandLine().orElse("");
@@ -98,19 +106,22 @@ public final class NcLocalProcesses {
         String executable = info.command().orElse("");
         String[] nativeArgs = info.arguments().orElse(null);
         List<String> arguments = nativeArgs == null ? ParametersListUtil.parse(command) : List.of(nativeArgs);
-        return parse(handle.pid(), executable, command, arguments, nativeArgs == null, info.startInstant().orElse(null), cwdHome);
+        return parse(handle.pid(), executable, command, arguments, nativeArgs == null,
+                info.startInstant().orElse(null), cwdHome);
     }
 
     static Entry parse(long pid, String executable, String command, List<String> arguments, boolean includesExecutable,
                        Instant started, String cwdHome) {
         if (arguments.isEmpty()) return null;
         String java = executable == null || executable.isBlank() ? arguments.get(0) : executable;
-        String name = java.replace('\\', '/').substring(java.replace('\\', '/').lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        String name =
+                java.replace('\\', '/').substring(java.replace('\\', '/').lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
         if (!List.of("java", "javaw", "java.exe", "javaw.exe").contains(name)) return null;
         String launcher = launcher(arguments, includesExecutable ? 1 : 0);
         if (!SERVER.equals(launcher) && !CLIENT.equals(launcher)) return null;
         boolean server = SERVER.equals(launcher);
-        String home = property(arguments, "nc.server.location", property(arguments, "nc.home", cwdHome == null ? "" : cwdHome));
+        String home = property(arguments, "nc.server.location", property(arguments, "nc.home", cwdHome == null ? "" :
+                cwdHome));
         String host = server ? "" : property(arguments, "nc.jstart.server", "127.0.0.1");
         String port = server ? property(arguments, "nc.http.port", "") : property(arguments, "nc.jstart.port", "80");
         return new Entry(pid, server ? "服务端" : "重量端", java, home, host, port, command, started);
@@ -138,7 +149,8 @@ public final class NcLocalProcesses {
     private static String cwdHome(long pid) {
         try {
             Path cwd = Path.of("/proc", Long.toString(pid), "cwd").toRealPath();
-            if (Files.isDirectory(cwd.resolve("modules")) || Files.isDirectory(cwd.resolve("hotwebs"))) return cwd.toString();
+            if (Files.isDirectory(cwd.resolve("modules")) || Files.isDirectory(cwd.resolve("hotwebs")))
+                return cwd.toString();
         } catch (IOException | SecurityException ignored) {
             // macOS 等平台没有 /proc。 Some platforms, including macOS, have no /proc.
         }
@@ -199,7 +211,8 @@ public final class NcLocalProcesses {
         public final String command;
         public final Instant started;
 
-        Entry(long pid, String type, String java, String home, String host, String port, String command, Instant started) {
+        Entry(long pid, String type, String java, String home, String host, String port, String command,
+              Instant started) {
             this.pid = pid;
             this.type = type;
             this.java = java;

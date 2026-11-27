@@ -8,9 +8,11 @@ public class BiyingTranslateResponse {
 
     /**
      * detectedLanguage
-     */ /**
+     */
+    /**
      * detectedLanguage : {"language":"en","score":1}
-     * translations : [{"text":"房子","transliteration":{"text":"fáng zi","script":"Latn"},"to":"zh-Hans","sentLen":{"srcSentLen":[5],"transSentLen":[2]}}]
+     * translations : [{"text":"房子","transliteration":{"text":"fáng zi","script":"Latn"},"to":"zh-Hans","sentLen":{
+     * "srcSentLen":[5],"transSentLen":[2]}}]
      */
 
     @JsonProperty("detectedLanguage")

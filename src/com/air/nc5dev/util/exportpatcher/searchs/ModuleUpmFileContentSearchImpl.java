@@ -65,7 +65,8 @@ public class ModuleUpmFileContentSearchImpl extends AbstractContentSearchImpl {
                         .setFileTo(new File(contentVO.outPath + File.separatorChar + module.getConfigName()
                                 + File.separatorChar + libDir.getName()).getPath())
                         .setFilter(
-                                configVO.notExportModelueXml ? f -> !"module.xml".equalsIgnoreCase(f.getName()) : f -> true
+                                configVO.notExportModelueXml ? f -> !"module.xml".equalsIgnoreCase(f.getName()) :
+                                        f -> true
                         )
                         .setName(FileContentVO.NAME_MODULE_LIB)
                 );

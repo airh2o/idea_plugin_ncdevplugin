@@ -85,7 +85,8 @@ public class LocationTableModel extends AbstractTableModel {
         }
 
         if (!activeLocations.isEmpty()) {
-            activeLocations.forEach(activeLocation -> updateActiveLocation(activeLocation, locations.indexOf(activeLocation), false));
+            activeLocations.forEach(activeLocation -> updateActiveLocation(activeLocation,
+                    locations.indexOf(activeLocation), false));
         } else {
             this.activeLocations.clear();
         }

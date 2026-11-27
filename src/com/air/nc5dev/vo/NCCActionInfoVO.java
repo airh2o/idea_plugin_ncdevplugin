@@ -109,7 +109,7 @@ public class NCCActionInfoVO implements Serializable, Cloneable {
         getSimplename();
     }
 
-    public String getSimplename(){
+    public String getSimplename() {
         if (simplename != null) {
             return simplename;
         }

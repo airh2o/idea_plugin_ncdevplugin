@@ -24,14 +24,19 @@ import java.util.zip.ZipFile;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** 使用用户安装的 2021.11 MDP 发布服务生成计划，不在预览时提交数据库。
- * Run the installed 2021.11 MDP publication service to plan writes without committing during preview. */
+/**
+ * 使用用户安装的 2021.11 MDP 发布服务生成计划，不在预览时提交数据库。
+ * Run the installed 2021.11 MDP publication service to plan writes without committing during preview.
+ */
 final class BmfOfficialOperations {
     enum Operation {
         PUBLISH("发布元数据"), FORCE("强制发布元数据"), DELETE("删除数据库组件");
 
         final String label;
-        Operation(String label) { this.label = label; }
+
+        Operation(String label) {
+            this.label = label;
+        }
     }
 
     static final String VENDOR_HOME = "E:/softs/YonBuilder Premium_windows_2022.11.14/eclipse";
@@ -40,7 +45,8 @@ final class BmfOfficialOperations {
     private static final Set<String> EMBEDDED = Set.of(
             "lib/commons-beanutils-core.jar", "lib/commons-logging.jar", "lib/dom4j-1.6.1.jar",
             "lib/com.yonyou.mdp.middleware.jar");
-    private static final Set<String> SQL_IDENTITIES = Set.of("id", "refid", "entityid", "name", "namespace", "ownmodule",
+    private static final Set<String> SQL_IDENTITIES = Set.of("id", "refid", "entityid", "name", "namespace",
+            "ownmodule",
             "industry", "programcode", "fullclassname", "tablename", "fieldname", "datatype", "componentid");
 
     Prepared prepare(Connection connection, Path eclipse, String fileName, byte[] bytes, Operation operation,
@@ -64,7 +70,9 @@ final class BmfOfficialOperations {
         try {
             // Oracle 数据库层也强制只读，预演不能修改元数据库。
             // The Oracle transaction itself is read only, independently of the JDBC recorder.
-            try (var statement = connection.createStatement()) { statement.execute("SET TRANSACTION READ ONLY"); }
+            try (var statement = connection.createStatement()) {
+                statement.execute("SET TRANSACTION READ ONLY");
+            }
             var snapshot = snapshot(connection, id, false);
             if (operation == Operation.DELETE && snapshot.isEmpty()) throw new IllegalArgumentException("目标数据库没有此组件");
             if (operation != Operation.DELETE) checkDependencies(connection, root, progress);
@@ -100,7 +108,11 @@ final class BmfOfficialOperations {
                 }
             }
         } finally {
-            try { connection.rollback(); } finally { FileUtil.delete(temp.toFile()); }
+            try {
+                connection.rollback();
+            } finally {
+                FileUtil.delete(temp.toFile());
+            }
         }
     }
 
@@ -135,13 +147,15 @@ final class BmfOfficialOperations {
             }
         }
         // 目标库需要已有依赖。当前单组件预览不模拟首次发布的依赖链。
-        // The single-component preview requires existing dependencies and does not simulate multi-component first publication.
+        // The single-component preview requires existing dependencies and does not simulate multi-component first
+        // publication.
         if (!missing.isEmpty()) throw new IllegalArgumentException("目标数据库缺少已发布的依赖元数据：\n" + String.join("\n", missing));
     }
 
     private static URLClassLoader engine(Path eclipse, Path temp) throws IOException {
         Path vendor = eclipse.resolve("dropins/Yonyou/plugins");
-        if (!Files.isRegularFile(vendor.resolve(PUBLISH_JAR))) throw new IOException("请选择含 MDP 2021.11 的 YonBuilder eclipse 目录");
+        if (!Files.isRegularFile(vendor.resolve(PUBLISH_JAR)))
+            throw new IOException("请选择含 MDP 2021.11 的 YonBuilder eclipse 目录");
         List<URL> urls = new ArrayList<>();
         for (Path directory : List.of(vendor, eclipse.resolve("plugins"))) {
             try (Stream<Path> files = Files.list(directory)) {
@@ -155,7 +169,9 @@ final class BmfOfficialOperations {
                             if (entry == null) continue;
                             Path target = temp.resolve(Path.of(name).getFileName());
                             if (Files.exists(target)) continue;
-                            try (var input = zip.getInputStream(entry)) { Files.copy(input, target); }
+                            try (var input = zip.getInputStream(entry)) {
+                                Files.copy(input, target);
+                            }
                             urls.add(target.toUri().toURL());
                         }
                     }
@@ -166,14 +182,17 @@ final class BmfOfficialOperations {
     }
 
     private static List<List<String>> snapshot(Connection connection, String id, boolean lock) throws SQLException {
-        String sql = "select version, versiontype, industry, ts from md_component where id=? order by versiontype, industry"
+        String sql = "select version, versiontype, industry, ts from md_component where id=? order by versiontype, " +
+                "industry"
                 + (lock ? " for update" : "");
         try (var statement = connection.prepareStatement(sql)) {
             statement.setQueryTimeout(20);
             statement.setString(1, id);
             try (var result = statement.executeQuery()) {
                 List<List<String>> rows = new ArrayList<>();
-                while (result.next()) rows.add(Arrays.asList(result.getString(1), result.getString(2), result.getString(3), result.getString(4)));
+                while (result.next())
+                    rows.add(Arrays.asList(result.getString(1), result.getString(2), result.getString(3),
+                            result.getString(4)));
                 return rows;
             }
         }
@@ -187,7 +206,8 @@ final class BmfOfficialOperations {
         final BmfPublishSqlPlan plan;
         final String script;
 
-        Prepared(String id, String name, String version, List<List<String>> snapshot, BmfPublishSqlPlan plan, String script) {
+        Prepared(String id, String name, String version, List<List<String>> snapshot, BmfPublishSqlPlan plan,
+                 String script) {
             this.id = id;
             this.name = name;
             this.version = version;
@@ -205,7 +225,11 @@ final class BmfOfficialOperations {
                 indicator.checkCanceled();
                 connection.commit();
             } catch (Exception | Error error) {
-                try { connection.rollback(); } catch (SQLException rollback) { error.addSuppressed(rollback); }
+                try {
+                    connection.rollback();
+                } catch (SQLException rollback) {
+                    error.addSuppressed(rollback);
+                }
                 throw error;
             }
         }

@@ -55,7 +55,8 @@ public class ModuleClassPathBuilder {
                 effectiveClasspath = new ClasspathStabilizer(baseModuleProject, t).stabilize(outputPaths);
             }
         }
-        return new ResourceFilteringURLClassLoader(effectiveClasspath, getClass().getClassLoader(), "commons-logging.properties");
+        return new ResourceFilteringURLClassLoader(effectiveClasspath, getClass().getClassLoader(), "commons-logging" +
+                ".properties");
     }
 
     private PluginConfigurationManager pluginConfigurationManager() {

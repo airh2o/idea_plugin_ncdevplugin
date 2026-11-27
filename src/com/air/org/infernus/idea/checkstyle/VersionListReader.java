@@ -58,7 +58,7 @@ public class VersionListReader {
      * Read the supported Checkstyle versions from the config properties file.
      *
      * @param propertyFile file name of the property file to be passed to {@link ClassLoader#getResourceAsStream}
-     * @param props the properties read from the property file
+     * @param props        the properties read from the property file
      * @return the supported versions which match the Java level of the current JVM
      */
     @NotNull

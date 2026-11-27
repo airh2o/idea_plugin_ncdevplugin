@@ -103,7 +103,8 @@ public class BmfTableInfo2ExcelUtil {
                 ew.getCell(c + 2, r + x, true).setCellValue(a.getAttribute("fieldType"));
                 ew.getCell(c + 3, r + x, true).setCellValue(a.getAttribute("length"));
                 ew.getCell(c + 4, r + x, true).setCellValue(a.getAttribute("refModelName"));
-                ew.getCell(c + 5, r + x, true).setCellValue(StrUtil.isBlank(a.getAttribute("refModelName")) ? "" : a.getAttribute("typeDisplayName"));
+                ew.getCell(c + 5, r + x, true).setCellValue(StrUtil.isBlank(a.getAttribute("refModelName")) ? "" :
+                        a.getAttribute("typeDisplayName"));
 
                 ew.getCell(c + 0, r + x, true).setCellStyle(setBorder);
                 ew.getCell(c + 1, r + x, true).setCellStyle(setBorder);

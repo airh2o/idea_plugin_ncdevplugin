@@ -34,7 +34,8 @@ public interface DictionaryBackend {
         final String className;
         final int classType;
 
-        public ObjectRow(String id, String table, String name, String label, String className, String scope, int classType) {
+        public ObjectRow(String id, String table, String name, String label, String className, String scope,
+                         int classType) {
             this.id = id;
             this.table = table;
             this.name = name;

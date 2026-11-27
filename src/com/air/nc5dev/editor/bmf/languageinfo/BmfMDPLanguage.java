@@ -3,7 +3,7 @@ package com.air.nc5dev.editor.bmf.languageinfo;
 import com.intellij.lang.Language;
 
 /**
- *  NC 元数据语言， bmf文件 <br>
+ * NC 元数据语言， bmf文件 <br>
  * <br>
  * <br>
  * <br>
@@ -13,7 +13,7 @@ import com.intellij.lang.Language;
  * @date 2020/1/17 0017 19:23
  * @project
  */
-public class BmfMDPLanguage extends Language{
+public class BmfMDPLanguage extends Language {
     public static final BmfMDPLanguage INSTANCE = new BmfMDPLanguage();
 
     private BmfMDPLanguage() {
