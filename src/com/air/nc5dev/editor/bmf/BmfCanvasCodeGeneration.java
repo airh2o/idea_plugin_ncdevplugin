@@ -6,6 +6,8 @@ import org.dom4j.Element;
 import javax.lang.model.SourceVersion;
 import java.math.BigDecimal;
 import java.util.HashSet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -166,7 +168,11 @@ final class BmfCanvasCodeGeneration {
     // 只生成物理列，跳过动态、计算和聚合属性，映射 Oracle 数据类型并保留主键及列说明。
     // Generate physical columns with Oracle types, keys and comments, omitting dynamic, computed and aggregate fields.
     static String oracleDdl(BmfCanvasDocument model) {
-        StringBuilder script = new StringBuilder();
+        return oracleDdlPlan(model).script();
+    }
+
+    static BmfOracleDdl oracleDdlPlan(BmfCanvasDocument model) {
+        Map<String, List<String>> statements = new LinkedHashMap<>();
         Set<String> tables = new HashSet<>();
         for (Element node : model.nodes()) {
             if (!isEntity(node) || "false".equalsIgnoreCase(attr(node, "isCreateSQL"))) continue;
@@ -192,16 +198,17 @@ final class BmfCanvasCodeGeneration {
             if (!attr(node, "keyAttributeId").isBlank() && primary.isBlank()) {
                 throw new IllegalArgumentException("主键未对应物理字段：" + table);
             }
-            script.append("CREATE TABLE ").append(table).append(" (\n").append(String.join(",\n", definitions.values()));
-            if (!primary.isBlank()) script.append(",\n    PRIMARY KEY (").append(primary).append(')');
-            script.append("\n);\n");
-            if (!label(node).isBlank()) script.append("COMMENT ON TABLE ").append(table).append(" IS ").append(sqlString(label(node))).append(";\n");
-            comments.forEach((field, text) -> script.append("COMMENT ON COLUMN ").append(table).append('.').append(field)
-                    .append(" IS ").append(sqlString(text)).append(";\n"));
-            script.append('\n');
+            StringBuilder create = new StringBuilder("CREATE TABLE ").append(table).append(" (\n")
+                    .append(String.join(",\n", definitions.values()));
+            if (!primary.isBlank()) create.append(",\n    PRIMARY KEY (").append(primary).append(')');
+            List<String> ddl = new ArrayList<>();
+            ddl.add(create.append("\n)").toString());
+            if (!label(node).isBlank()) ddl.add("COMMENT ON TABLE " + table + " IS " + sqlString(label(node)));
+            comments.forEach((field, text) -> ddl.add("COMMENT ON COLUMN " + table + "." + field + " IS " + sqlString(text)));
+            statements.put(table, ddl);
         }
-        if (script.length() == 0) throw new IllegalArgumentException("当前组件没有启用建表的实体");
-        return script.toString();
+        if (statements.isEmpty()) throw new IllegalArgumentException("当前组件没有启用建表的实体");
+        return new BmfOracleDdl(statements);
     }
 
     private static boolean isLogical(Element field) {

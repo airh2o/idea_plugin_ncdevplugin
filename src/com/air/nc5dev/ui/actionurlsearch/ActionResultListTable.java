@@ -47,7 +47,7 @@ import com.intellij.psi.impl.java.stubs.impl.PsiJavaFileStubImpl;
 import com.intellij.psi.impl.source.PsiClassImpl;
 import com.intellij.psi.impl.source.PsiJavaFileImpl;
 import com.intellij.psi.search.GlobalSearchScope;
-import com.intellij.ui.table.JBTable;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.Getter;
@@ -75,7 +75,7 @@ import java.util.*;
 
 @Getter
 @Setter
-public class ActionResultListTable extends JBTable {
+public class ActionResultListTable extends AutoFitJBTable {
     NCCActionURLSearchUI nccActionURLSearchUI;
     DefaultTableModel tableModel;
     List<ActionResultDTO> datas;

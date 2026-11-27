@@ -57,18 +57,18 @@ public class NCDefualtLocalInspectionTool extends AbstractBaseJavaLocalInspectio
                         && !name.startsWith("java.") && !name.startsWith("javax.")
                         && !name.startsWith("lombok.") && !name.startsWith("sun.")) {
                     holder.registerProblem(statement, "请导入具体类，让 NC 检查能判断所属代码目录",
-                            ProblemHighlightType.GENERIC_ERROR_OR_WARNING);
+                            ProblemHighlightType.WARNING);
                     return;
                 }
                 if (CLOUD_LOCATOR.equals(name) && from != SourceScope.CLIENT) {
                     holder.registerProblem(statement, from.label + " 目录中请使用服务端 NCLocator",
-                            ProblemHighlightType.GENERIC_ERROR_OR_WARNING);
+                            ProblemHighlightType.WARNING);
                     return;
                 }
                 if (NC_LOCATOR.equals(name) && from == SourceScope.CLIENT
                         && NcVersionEnum.isNCCOrBIP(ProjectNCConfigUtil.getNCVersion(holder.getProject()))) {
                     holder.registerProblem(statement, "NCC/BIP 轻量端 client 目录通常使用 ServiceLocator",
-                            ProblemHighlightType.GENERIC_ERROR_OR_WARNING);
+                            ProblemHighlightType.WARNING);
                     return;
                 }
 
@@ -78,8 +78,9 @@ public class NCDefualtLocalInspectionTool extends AbstractBaseJavaLocalInspectio
                         ? null : imported.getContainingFile().getVirtualFile();
                 SourceScope target = SourceScope.forFile(targetFile);
                 if (target != null && target != from && target != SourceScope.PUBLIC) {
+                    // 目录依赖禁用规则是错误，编辑器用原生红色标记。 Forbidden source dependencies use IDEA's native error marker.
                     holder.registerProblem(statement, from.label + " 目录不能导入 " + target.label + " 目录中的类",
-                            ProblemHighlightType.GENERIC_ERROR_OR_WARNING);
+                            ProblemHighlightType.GENERIC_ERROR);
                 }
             }
         };

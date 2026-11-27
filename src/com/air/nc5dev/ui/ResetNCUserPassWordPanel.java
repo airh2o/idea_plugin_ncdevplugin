@@ -1,5 +1,7 @@
 package com.air.nc5dev.ui;
 
+import com.air.nc5dev.ui.compoment.TableColumnWidths;
+
 import com.air.nc5dev.ui.listener.Nc5xRootUserAddLineListener;
 import com.air.nc5dev.ui.listener.Nc5xRootUserDelLineListener;
 import com.air.nc5dev.ui.listener.Nc5xRootUserSaveListener;
@@ -276,6 +278,7 @@ public class ResetNCUserPassWordPanel extends JPanel {
         DialogForm.addControl(this.jPanel_rootUser_nc6, this.btn_nc6x_selectRootXmlPath, 2, 0, 0);
 
         this.table_nc6x_rootuser = new JTable(this.tableModel_nc6x_rootuser);
+        TableColumnWidths.install(this.table_nc6x_rootuser);
         JScrollPane jScrollPane_16 = new JScrollPane(table_nc6x_rootuser);
         DialogForm.addContent(this.jPanel_rootUser_nc6, jScrollPane_16, 1);
 
@@ -305,6 +308,7 @@ public class ResetNCUserPassWordPanel extends JPanel {
 
         DialogForm.addControl(this.jPanel_rootUser_nc5x, this.btn_nc5x_selectRootXmlPath, 2, 0, 0);
         this.table_nc5x_rootuser = new JTable(this.tableModel_nc5x_rootuser);
+        TableColumnWidths.install(this.table_nc5x_rootuser);
         JScrollPane jScrollPane_15 = new JScrollPane(table_nc5x_rootuser);
         DialogForm.addContent(this.jPanel_rootUser_nc5x, jScrollPane_15, 1);
 

@@ -1,5 +1,6 @@
 package com.air.nc5dev.ui.adddeffiled;
 
+import com.air.nc5dev.editor.bmf.BmfSaveValidationDialog;
 import com.air.nc5dev.ui.DialogForm;
 import com.air.nc5dev.ui.ImportTableFieldsDialog;
 import com.air.nc5dev.util.meta.BmfReferenceLookup;
@@ -784,17 +785,17 @@ public class AddDefField2BmfDialog extends DialogWrapper {
 
         addReferencedTypes(root);
         String xml = doc.asXML();
-        // 快速编辑沿用统一校验，序列化结果合法后才进入写命令。
-        // Use the shared validation gate and enter the write command only after the serialized BMF passes.
-        try {
-            BmfValidationUtil.requireValidXml(xml, legacyTypes);
-        } catch (IllegalArgumentException error) {
-            Messages.showErrorDialog(project, error.getMessage(), "BMF 校验失败 · 文件未保存");
-            return;
-        }
+        // 快速编辑同样确认本地保存，确认期间若文件变更则中止写入。
+        // Confirm local quick-edit saves too, and reject any file changes made while the prompt was open.
+        if (BmfSaveValidationDialog.confirm(project, xml, legacyTypes, List.of()) == BmfSaveValidationDialog.Decision.CANCEL) return;
         IOException[] failure = new IOException[1];
         WriteCommandAction.runWriteCommandAction(project, () -> {
             try {
+                Document current = FileDocumentManager.getInstance().getCachedDocument(bmf);
+                if (!bmf.isValid() || !bmf.isWritable() || !Objects.equals(loadedXml, FileUtil.readUtf8String(bmf.toNioPath().toFile()))
+                        || (current != null && FileDocumentManager.getInstance().isDocumentUnsaved(current))) {
+                    throw new IOException("源文件已修改或不可写，请重新打开元数据编辑器");
+                }
                 bmf.setBinaryContent(xml.getBytes(StandardCharsets.UTF_8));
             } catch (IOException error) {
                 failure[0] = error;

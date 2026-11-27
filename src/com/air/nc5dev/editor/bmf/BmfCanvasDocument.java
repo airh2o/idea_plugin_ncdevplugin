@@ -54,6 +54,18 @@ final class BmfCanvasDocument {
         return links == null ? List.of() : links.elements();
     }
 
+    void detachNode(Element node) {
+        changedProperties.remove(node);
+        node.detach();
+    }
+
+    void setMainEntity(Element selected) {
+        // 文件同时保留组件主实体 ID 和实体标记。 Keep the component pointer and entity flags in sync.
+        root.addAttribute("mainEntity", selected == null ? "" : attr(selected, "id"));
+        nodes().stream().filter(BmfCanvasDocument::isEntity)
+                .forEach(node -> node.addAttribute("isPrimary", Boolean.toString(node == selected)));
+    }
+
     // 属性即时更新画板模型；只校验本次改过的字段，避免旧模型的其他属性阻塞保存。
     // Update the canvas in place and validate only touched properties so legacy data does not block unrelated saves.
     boolean editNodeProperty(Element node, String key, String value) {
@@ -63,20 +75,21 @@ final class BmfCanvasDocument {
         return true;
     }
 
-    String validateNodeProperties() {
+    List<String> validateNodeProperties() {
+        List<String> errors = new ArrayList<>();
         for (Map.Entry<Element, Set<String>> entry : changedProperties.entrySet()) {
             Element node = entry.getKey();
             Set<String> keys = entry.getValue();
             String name = attr(node, "name");
             if (keys.contains("name")) {
-                if (name.isBlank()) return "对象名称不能为空";
-                if (nodes().stream().anyMatch(other -> other != node && other.getName().equals(node.getName())
-                        && attr(other, "name").equalsIgnoreCase(name))) return "当前组件已存在同名对象：" + name;
+                if (name.isBlank()) errors.add("对象名称不能为空：" + attr(node, "id"));
+                else if (nodes().stream().anyMatch(other -> other != node && other.getName().equals(node.getName())
+                        && attr(other, "name").equalsIgnoreCase(name))) errors.add("当前组件已存在同名对象：" + name);
             }
-            if (keys.contains("displayName") && attr(node, "displayName").isBlank()) return "请输入对象显示名：" + name;
-            if (keys.contains("tableName") && attr(node, "tableName").isBlank()) return "请输入实体表名：" + name;
+            if (keys.contains("displayName") && attr(node, "displayName").isBlank()) errors.add("请输入对象显示名：" + name);
+            if (keys.contains("tableName") && attr(node, "tableName").isBlank()) errors.add("请输入实体表名：" + name);
         }
-        return null;
+        return errors;
     }
 
     void markSaved() {
@@ -85,7 +98,9 @@ final class BmfCanvasDocument {
     }
 
     long nextVersion() {
-        return Math.max(importedDatabaseVersion, BmfDatabaseMetadata.versionNumber(attr(root, "version"), "文件") + 1);
+        // 保存的是新版草稿，采用文件和已合并数据库版本中的较大值后再递增。
+        // Each save advances the newer of the file and the database version already merged into the draft.
+        return Math.addExact(Math.max(importedDatabaseVersion, BmfDatabaseMetadata.versionNumber(attr(root, "version"), "文件")), 1);
     }
 
     // 用持久标识和业务编码识别同一对象，只补新增节点和成员，保留本地定义、顺序及编辑草稿。

@@ -13,19 +13,30 @@ public final class PatchPreviewEntry {
     public final String jarEntry;
     public final File manifest;
     public final String defaultManifestName;
+    public final boolean predicted;
 
     public PatchPreviewEntry(String source, String path, File destination, String jarEntry,
                              File manifest, String defaultManifestName) {
+        this(source, path, destination, jarEntry, manifest, defaultManifestName, false);
+    }
+
+    private PatchPreviewEntry(String source, String path, File destination, String jarEntry,
+                              File manifest, String defaultManifestName, boolean predicted) {
         this.source = source;
         this.path = path;
         this.destination = destination;
         this.jarEntry = jarEntry;
         this.manifest = manifest;
         this.defaultManifestName = defaultManifestName;
+        this.predicted = predicted;
     }
 
     public static PatchPreviewEntry generated(String description, String path) {
         return new PatchPreviewEntry(description, path, null, null, null, null);
+    }
+
+    public static PatchPreviewEntry predictedFrontend(File source, String path, File destination) {
+        return new PatchPreviewEntry(source.getAbsolutePath(), path, destination, null, null, null, true);
     }
 
     public boolean isSelectable() {

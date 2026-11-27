@@ -2,7 +2,7 @@ package com.air.nc5dev.ui.adddeffiled;
 
 import com.air.nc5dev.util.StringUtil;
 import com.air.nc5dev.vo.meta.PropertyDTO;
-import com.intellij.ui.table.JBTable;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.JBColor;
 import com.intellij.util.ui.JBUI;
 import lombok.AllArgsConstructor;
@@ -22,7 +22,7 @@ import java.awt.event.MouseEvent;
 
 @Getter
 @Setter
-public class ProperteListTable extends JBTable {
+public class ProperteListTable extends AutoFitJBTable {
     MyDefaultTableCellRenderer myDefaultTableCellRenderer;
     AddDefField2BmfDialog addDefField2BmfDialog;
 

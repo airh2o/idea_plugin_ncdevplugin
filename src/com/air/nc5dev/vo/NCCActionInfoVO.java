@@ -23,7 +23,7 @@ import java.util.ArrayList;
  * @Version
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 @AllArgsConstructor
 @NoArgsConstructor
 public class NCCActionInfoVO implements Serializable, Cloneable {

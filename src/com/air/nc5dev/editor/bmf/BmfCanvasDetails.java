@@ -5,6 +5,7 @@ import com.air.nc5dev.util.meta.BmfAttributePath;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
 import org.dom4j.Element;
 
@@ -30,9 +31,9 @@ import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.label;
 final class BmfCanvasDetails {
     private final BmfCanvasDocument document;
     private final JButtonPanel mappings;
-    private final JBTable mapTable = new JBTable();
-    private final JBTable references = new JBTable();
-    private final JBTable objects = new JBTable();
+    private final JBTable mapTable = new AutoFitJBTable();
+    private final JBTable references = new AutoFitJBTable();
+    private final JBTable objects = new AutoFitJBTable();
     private final JBTextArea source = new JBTextArea();
     private final Runnable changed;
     private final Consumer<String> status;

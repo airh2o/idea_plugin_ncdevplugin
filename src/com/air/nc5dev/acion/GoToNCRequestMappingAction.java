@@ -2,6 +2,10 @@ package com.air.nc5dev.acion;
 
 import com.air.nc5dev.nccrequstsearch.RequestMappingItemProvider;
 import com.air.nc5dev.nccrequstsearch.RequestMappingModel;
+import com.air.nc5dev.ui.actionurlsearch.ActionResultDTO;
+import com.air.nc5dev.ui.actionurlsearch.ActionResultListTable;
+import com.air.nc5dev.util.ReflectUtil;
+import com.air.nc5dev.vo.NCCActionInfoVO;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
 import com.air.nc5dev.util.idea.LogUtil;
 import com.air.nc5dev.util.idea.ProjectUtil;
@@ -67,7 +71,11 @@ public class GoToNCRequestMappingAction
     class MyGotoActionCallback extends GotoActionBase.GotoActionCallback{
         @Override
         public void elementChosen(ChooseByNamePopup chooseByNamePopup, Object element) {
-
+            // 只在确认结果后跳转。 Navigate only when the user confirms a result.
+            if (element instanceof NCCActionInfoVO) {
+                ActionResultListTable.openClass(null, chooseByNamePopup.getProject(),
+                        ReflectUtil.copy2VO(element, ActionResultDTO.class));
+            }
         }
     }
 

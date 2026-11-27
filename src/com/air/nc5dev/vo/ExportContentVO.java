@@ -76,6 +76,9 @@ public class ExportContentVO {
      * 是否强制链接数据库抽取脚本
      */
     public boolean rebuildsql = false;
+    // null 沿用全部配置；空集合表示本次没有选中 XML。 Null keeps the legacy scope; an empty set selects no XML.
+    @com.alibaba.fastjson.annotation.JSONField(serialize = false, deserialize = false)
+    public transient java.util.Set<String> selectedSqlConfigFiles;
     /**
      * 是否混淆源码内容
      */

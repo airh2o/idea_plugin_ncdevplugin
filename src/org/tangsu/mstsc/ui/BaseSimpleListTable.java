@@ -1,7 +1,7 @@
 package org.tangsu.mstsc.ui;
 
 import com.air.nc5dev.util.StringUtil;
-import com.intellij.ui.table.JBTable;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -19,7 +19,7 @@ import java.util.Enumeration;
 
 @Getter
 @Setter
-public class BaseSimpleListTable extends JBTable {
+public class BaseSimpleListTable extends AutoFitJBTable {
     public BaseSimpleListTable() {
         super();
     }

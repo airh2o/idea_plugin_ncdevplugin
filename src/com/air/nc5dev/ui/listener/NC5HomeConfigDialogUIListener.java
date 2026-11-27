@@ -193,6 +193,7 @@ public class NC5HomeConfigDialogUIListener {
             ProjectNCConfigUtil.setNCConfigPropertice(project, ProjectNCConfigUtil.KEY_DEFAULT_DATA_SOURCE, selected.toString());
         }
         ProjectNCConfigUtil.saveConfig2File(project);
+        com.air.nc5dev.listeners.NcHomeProjectTreeProvider.refresh(project);
     }
 
     /**

@@ -2,7 +2,7 @@ package com.air.nc5dev.ui.datadictionary;
 
 import com.air.nc5dev.util.NcSearchQuery;
 import com.intellij.ui.JBColor;
-import com.intellij.ui.table.JBTable;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.util.ui.JBUI;
 
 import javax.swing.AbstractAction;
@@ -28,7 +28,7 @@ import java.util.function.Consumer;
  * 实时字典的字段树表，排序只在同级进行，展开的字段始终紧跟引用行。
  * Field tree for live lookup. Sort siblings together and keep expanded fields below their reference.
  */
-final class DictionaryFieldsTable extends JBTable {
+final class DictionaryFieldsTable extends AutoFitJBTable {
     private static final String[] COLUMNS = {"字段", "属性", "显示名称", "类型", "长度", "可空", "默认值", "参照", "说明"};
     private static final Color ROOT_STRIPE = new JBColor(0xf5f7fa, 0x393c41);
     private static final Color CHILD_BASE = new JBColor(0xf0f7fb, 0x303d45);

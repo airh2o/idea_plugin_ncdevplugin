@@ -59,7 +59,7 @@ public class GoToNCRequestMappingFastActionSearchEverywhereContributor extends C
                             , rawPattern
                             , true
                             , progressIndicator
-                            , consumer);
+                            , (action, score) -> consumer.process(new FoundItemDescriptor<>(action, score)));
                 }
             }
         };
@@ -84,6 +84,7 @@ public class GoToNCRequestMappingFastActionSearchEverywhereContributor extends C
         if (selected instanceof NCCActionInfoVO) {
             NCCActionInfoVO v = (NCCActionInfoVO) selected;
             ActionResultListTable.openClassDirc(null, myProject, ReflectUtil.copy2VO(v, ActionResultDTO.class));
+            return true;
         } else if (selected instanceof com.intellij.navigation.NavigationItem) {
             return super.processSelectedItem(selected, modifiers, searchText);
         }

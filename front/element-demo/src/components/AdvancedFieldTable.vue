@@ -28,7 +28,7 @@
               size="small" stripe border highlight-current-row empty-text="没有符合筛选条件的字段">
       <el-table-column type="index" fixed="left" width="48" align="center"/>
       <el-table-column v-for="(column, index) in activeColumns" :key="column.key" :prop="column.key"
-                       :label="column.label" :min-width="column.width" :fixed="index === 0 ? 'left' : false"
+                       :label="column.label" :min-width="widths[column.key] || column.width" :fixed="index === 0 ? 'left' : false"
                        sortable :show-overflow-tooltip="column.key !== 'description'">
         <template slot-scope="{ row }">
           <span v-if="index === 0 && row.hasReferenceFields" :data-reference-parent="row.treeKey" hidden/>
@@ -78,6 +78,7 @@ export default {
   props: {
     rows: { type: Array, required: true },
     columns: { type: Object, required: true },
+    widths: { type: Object, default: () => ({}) },
     rootId: { type: String, required: true },
     height: Number,
     hasReference: { type: Function, required: true },

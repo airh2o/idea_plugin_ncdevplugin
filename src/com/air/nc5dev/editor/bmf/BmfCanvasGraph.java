@@ -4,6 +4,7 @@ import com.intellij.ui.JBColor;
 import org.dom4j.Element;
 
 import javax.swing.JComponent;
+import javax.swing.JPopupMenu;
 import javax.swing.ToolTipManager;
 import javax.swing.UIManager;
 import java.awt.BasicStroke;
@@ -47,6 +48,7 @@ final class BmfCanvasGraph extends JComponent {
     private double scale = 1;
     private Consumer<Element> connect;
     private Element connectionStart;
+    private Function<Element, JPopupMenu> contextMenu;
 
     BmfCanvasGraph(BmfCanvasDocument model, Consumer<Element> select, Runnable changed, Function<Element, String> tooltip) {
         this.model = model;
@@ -58,13 +60,15 @@ final class BmfCanvasGraph extends JComponent {
         MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent event) {
+                if (showContextMenu(event)) return;
                 if (event.getButton() != MouseEvent.BUTTON1) return;
-                Element hit = hit(toModel(event.getPoint()));
+                Point point = toModel(event.getPoint());
+                Element hit = hit(point);
                 if (connect != null) {
                     if (hit != null) connect.accept(hit);
                     return;
                 }
-                select.accept(hit);
+                select.accept(hit == null ? hitRelation(point) : hit);
                 if (hit == null) return;
                 Rectangle bounds = positions().get(hit);
                 Point mouse = toModel(event.getPoint());
@@ -82,6 +86,7 @@ final class BmfCanvasGraph extends JComponent {
 
             @Override
             public void mouseReleased(MouseEvent event) {
+                if (showContextMenu(event)) return;
                 if (dragging != null && dragAt != null) {
                     BmfCanvasDocument.move(dragging, dragAt);
                     changed.run();
@@ -94,6 +99,20 @@ final class BmfCanvasGraph extends JComponent {
         };
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
+    }
+
+    void setContextMenu(Function<Element, JPopupMenu> contextMenu) {
+        this.contextMenu = contextMenu;
+    }
+
+    private boolean showContextMenu(MouseEvent event) {
+        if (!event.isPopupTrigger() || contextMenu == null) return false;
+        // 使用右键所在节点，避免误操作此前选中的对象。 Target the clicked node rather than the prior selection.
+        Point point = toModel(event.getPoint());
+        Element node = hit(point);
+        JPopupMenu menu = contextMenu.apply(node == null ? hitRelation(point) : node);
+        if (menu != null) menu.show(this, event.getX(), event.getY());
+        return true;
     }
 
     void setConnectionTool(Consumer<Element> handler, Element start) {
@@ -143,23 +162,35 @@ final class BmfCanvasGraph extends JComponent {
         Point point = toModel(event.getPoint());
         Element node = hit(point);
         if (node != null) return tooltip.apply(node);
+        Element relation = hitRelation(point);
+        if (relation != null) {
+            for (BmfCanvasRelations.Tool tool : BmfCanvasRelations.Tool.values()) {
+                if (tool.tag.equalsIgnoreCase(relation.getName())) return tool.label + " · "
+                        + attr(relation, "sourceConstraint") + " → " + attr(relation, "targetConstraint");
+            }
+        }
+        return null;
+    }
+
+    private Element hitRelation(Point point) {
         Map<Element, Rectangle> boxes = positions();
         Map<String, Rectangle> byId = new LinkedHashMap<>();
         boxes.forEach((element, box) -> byId.put(attr(element, "id"), box));
+        double nearest = 6 / scale;
+        Element result = null;
         for (Element link : model.relations()) {
             Rectangle a = byId.get(attr(link, "source"));
             Rectangle b = byId.get(attr(link, "target"));
             if (a == null || b == null) continue;
-            Point start = edge(a, b);
-            Point end = edge(b, a);
-            if (Line2D.ptSegDist(start.x, start.y, end.x, end.y, point.x, point.y) < 6 / scale) {
-                for (BmfCanvasRelations.Tool tool : BmfCanvasRelations.Tool.values()) {
-                    if (tool.tag.equalsIgnoreCase(link.getName())) return tool.label + " · "
-                            + attr(link, "sourceConstraint") + " → " + attr(link, "targetConstraint");
-                }
+            double distance = a == b ? Math.abs(Math.hypot((point.x - (a.getMaxX() + 10)) / 16.0,
+                    (point.y - a.getCenterY()) / 15.0) - 1) * 15
+                    : relationDistance(link, edge(a, b), edge(b, a), point);
+            if (distance < nearest) {
+                nearest = distance;
+                result = link;
             }
         }
-        return null;
+        return result;
     }
 
     @Override
@@ -189,8 +220,8 @@ final class BmfCanvasGraph extends JComponent {
                 Element from = nodes.get(attr(relation, "source"));
                 Element to = nodes.get(attr(relation, "target"));
                 if (from != null && to != null) {
-                    if (from == to) drawSelfAssociation(canvas, boxes.get(from), from == active);
-                    else drawRelation(canvas, relation, boxes.get(from), boxes.get(to), from == active || to == active);
+                    if (from == to) drawSelfAssociation(canvas, boxes.get(from), from == active || relation == active);
+                    else drawRelation(canvas, relation, boxes.get(from), boxes.get(to), from == active || to == active || relation == active);
                 }
             }
             boxes.forEach((node, box) -> drawNode(canvas, node, box));
@@ -218,8 +249,14 @@ final class BmfCanvasGraph extends JComponent {
         canvas.setStroke(interfaceLink
                 ? new BasicStroke(highlighted ? 2.2f : 1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND, 1, new float[]{5, 4}, 0)
                 : new BasicStroke(highlighted ? 2.2f : 1.3f));
-        canvas.drawLine(start.x, start.y, end.x, end.y);
-        double angle = Math.atan2(end.y - start.y, end.x - start.x);
+        List<Point> points = route(relation, start, end);
+        for (int i = 1; i < points.size(); i++) {
+            Point previous = points.get(i - 1);
+            Point next = points.get(i);
+            canvas.drawLine(previous.x, previous.y, next.x, next.y);
+        }
+        Point last = points.get(points.size() - 2);
+        double angle = Math.atan2(end.y - last.y, end.x - last.x);
         for (double delta : new double[]{-0.47, 0.47}) {
             canvas.drawLine(end.x, end.y, (int) (end.x - 10 * Math.cos(angle + delta)),
                     (int) (end.y - 10 * Math.sin(angle + delta)));
@@ -233,6 +270,36 @@ final class BmfCanvasGraph extends JComponent {
         if (!multiplicity.isBlank()) {
             canvas.drawString(multiplicity, (start.x + 2 * end.x) / 3, (start.y + 2 * end.y) / 3 - 4);
         }
+    }
+
+    private double relationDistance(Element link, Point start, Point end, Point hit) {
+        List<Point> points = route(link, start, end);
+        double distance = Double.POSITIVE_INFINITY;
+        for (int i = 1; i < points.size(); i++) {
+            Point previous = points.get(i - 1);
+            Point next = points.get(i);
+            distance = Math.min(distance, Line2D.ptSegDist(previous.x, previous.y, next.x, next.y, hit.x, hit.y));
+        }
+        return distance;
+    }
+
+    private List<Point> route(Element link, Point start, Point end) {
+        String router = attr(model.root, "conRouterType");
+        if ("曼哈顿直角".equals(router)) {
+            int middle = (start.x + end.x) / 2;
+            return List.of(start, new Point(middle, start.y), new Point(middle, end.y), end);
+        }
+        Element bendPoints = "手动".equals(router) ? link.element("points") : null;
+        if (bendPoints == null || bendPoints.elements().isEmpty()) return List.of(start, end);
+        List<Point> points = new ArrayList<>();
+        points.add(start);
+        for (Element point : bendPoints.elements()) {
+            int x = integer(point, "x", -1);
+            int y = integer(point, "y", -1);
+            if (x >= 0 && y >= 0) points.add(new Point(x, y));
+        }
+        points.add(end);
+        return points;
     }
 
     private void drawNode(Graphics2D canvas, Element node, Rectangle box) {

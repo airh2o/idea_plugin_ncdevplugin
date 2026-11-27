@@ -1,5 +1,6 @@
 package com.air.nc5dev.editor.bmf;
 
+import com.air.nc5dev.util.meta.BmfAttributePath;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import org.dom4j.Element;
 
@@ -31,6 +32,45 @@ final class BmfCanvasRelations {
     }
 
     private BmfCanvasRelations() {}
+
+    static boolean hasCardinality(Element link) {
+        return Tool.AGGREGATE.tag.equalsIgnoreCase(link.getName()) || Tool.ASSOCIATION.tag.equalsIgnoreCase(link.getName());
+    }
+
+    static boolean updateTargetConstraint(BmfCanvasDocument document, Element link, Element source, String value) {
+        if (!document.editNodeProperty(link, "targetConstraint", value)) return false;
+        Element field = BmfAttributePath.fieldById(source, attr(link, "srcAttributeid"));
+        if (field != null && !attr(field, "id").equals(attr(source, "keyAttributeId"))) {
+            field.addAttribute("dataTypeStyle", value.contains("n") ? "ARRAY" : "REF");
+        }
+        return true;
+    }
+
+    static boolean canBindField(BmfCanvasDocument document, Element link, Element source, Element field) {
+        String id = attr(field, "id");
+        return !id.isBlank() && !id.equals(attr(source, "keyAttributeId"))
+                && document.relations().stream().noneMatch(other -> other != link && id.equals(attr(other, "srcAttributeid")));
+    }
+
+    static boolean bindField(BmfCanvasDocument document, Element link, Element source, Element target, Element field) {
+        if (!canBindField(document, link, source, field)) return false;
+        String type = BmfCanvasDocument.isReference(target) ? attr(target, "refId") : attr(target, "id");
+        if (type.isBlank() || !document.editNodeProperty(link, "srcAttributeid", attr(field, "id"))) return false;
+        // 官方关系的源字段会同步类型、基数和主键列。 Synchronize the backing field with the relationship's type and cardinality.
+        document.applyReference(field, type, !BmfCanvasDocument.isReference(target));
+        field.addAttribute("typeName", attr(target, "name"));
+        field.addAttribute("typeDisplayName", BmfCanvasDocument.label(target));
+        field.addAttribute("dataTypeStyle", attr(link, "targetConstraint").contains("n") ? "ARRAY" : "REF");
+        field.addAttribute("length", "");
+        Element key = BmfAttributePath.fieldById(source, attr(source, "keyAttributeId"));
+        if (key != null) field.addAttribute("fieldName", attr(key, "fieldName"));
+        if (Tool.AGGREGATE.tag.equalsIgnoreCase(link.getName())) {
+            field.addAttribute("accessStrategy", "nc.md.model.access.BodyOfAggVOAccessor");
+            field.addAttribute("dbtype", "");
+            field.addAttribute("dynamic", "true");
+        }
+        return true;
+    }
 
     // 保留官方关系标签和图元／实际目标双重 ID。关联字段与连线一同创建，避免存出脱节的 UML 连线。
     // Keep the standard relation tags and graphical/semantic IDs, and create the backing field with the link.

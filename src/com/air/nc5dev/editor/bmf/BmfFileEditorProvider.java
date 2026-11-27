@@ -223,53 +223,51 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         private void save() {
             if (canvas == null || !canvas.commitCell()) return;
             if (!modified || model == null) return;
-            String validation = model.validateNodeProperties();
-            if (validation != null) {
-                Messages.showErrorDialog(project, validation, "BMF 校验失败 · 文件未保存");
-                return;
-            }
             try {
-                var cached = FileDocumentManager.getInstance().getCachedDocument(file);
-                if (!file.isValid() || !file.isWritable() || !Arrays.equals(snapshot, file.contentsToByteArray())
-                        || (cached != null && FileDocumentManager.getInstance().isDocumentUnsaved(cached))) {
-                    Messages.showErrorDialog(project, "BMF 已变化或不可写，请先处理文本编辑器中的改动并重新打开画板", "保存 BMF");
-                    return;
-                }
-                String priorVersion = model.root.attributeValue("version");
-                long version = model.nextVersion();
-                model.root.addAttribute("version", Long.toString(version));
-                String xml = model.xml.asXML();
+                checkUnchanged();
+                var errors = model.validateNodeProperties();
+                // 在副本上生成候选版本，用户取消后草稿的版本和内容保持原样。
+                // Generate the candidate version on a copy so cancel leaves the draft unchanged.
+                var candidate = (org.dom4j.Document) model.xml.clone();
                 try {
-                    // 按实际序列化结果重新解析，确保控制字符或 XML 写出错误不会污染磁盘上的 BMF。
-                    // Reparse the serialized result to catch invalid XML or control characters before any disk write.
-                    BmfValidationUtil.requireValidXml(xml, loadedExternalTypes);
-                } catch (IllegalArgumentException error) {
-                    model.root.addAttribute("version", priorVersion);
-                    Messages.showErrorDialog(project, error.getMessage(), "BMF 序列化校验失败 · 文件未保存");
-                    return;
+                    candidate.getRootElement().addAttribute("version", Long.toString(model.nextVersion()));
+                } catch (IllegalArgumentException | ArithmeticException error) {
+                    errors.add("无法生成下一版本：" + error.getMessage());
                 }
+                String xml = candidate.asXML();
+                var decision = BmfSaveValidationDialog.confirm(project, xml, loadedExternalTypes, errors);
+                if (decision == BmfSaveValidationDialog.Decision.CANCEL) return;
                 byte[] bytes = xml.getBytes(StandardCharsets.UTF_8);
                 IOException[] failure = new IOException[1];
                 // 通过 IDE 写命令通知 VFS 和文本编辑器，避免画板保存后其它视图仍看到旧内容。
                 // Write through the IDE command model so the VFS and text editor observe the saved canvas changes.
                 WriteCommandAction.runWriteCommandAction(project, () -> {
                     try {
+                        checkUnchanged();
                         file.setBinaryContent(bytes);
                     } catch (IOException error) {
                         failure[0] = error;
                     }
                 });
-                if (failure[0] != null) {
-                    model.root.addAttribute("version", priorVersion);
-                    throw failure[0];
-                }
+                if (failure[0] != null) throw failure[0];
+                String version = candidate.getRootElement().attributeValue("version");
+                model.root.addAttribute("version", version);
                 snapshot = bytes;
-                loadedExternalTypes = BmfValidationUtil.existingFieldTypes(model.xml);
+                if (decision == BmfSaveValidationDialog.Decision.VALID) loadedExternalTypes = BmfValidationUtil.existingFieldTypes(model.xml);
                 model.markSaved();
                 setModified(false);
                 canvas.markSaved(version);
             } catch (IOException | IllegalArgumentException error) {
                 Messages.showErrorDialog(project, error.getMessage(), "保存 BMF");
+            }
+        }
+
+        private void checkUnchanged() throws IOException {
+            var manager = FileDocumentManager.getInstance();
+            var cached = manager.getCachedDocument(file);
+            if (disposed || !file.isValid() || !file.isWritable() || !Arrays.equals(snapshot, file.contentsToByteArray())
+                    || (cached != null && manager.isDocumentUnsaved(cached))) {
+                throw new IOException("BMF 已变化或不可写，请先处理文本编辑器中的改动并重新打开画板");
             }
         }
 

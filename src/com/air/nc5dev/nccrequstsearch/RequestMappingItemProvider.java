@@ -9,7 +9,6 @@ import com.air.nc5dev.util.idea.LogUtil;
 import com.air.nc5dev.util.idea.ProjectUtil;
 import com.air.nc5dev.vo.NCCActionInfoVO;
 import com.google.common.base.Joiner;
-import com.intellij.ide.actions.searcheverywhere.FoundItemDescriptor;
 import com.intellij.ide.util.gotoByName.ChooseByNameBase;
 import com.intellij.ide.util.gotoByName.ChooseByNameItemProvider;
 import com.intellij.ide.util.gotoByName.ChooseByNamePopup;
@@ -36,6 +35,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiPredicate;
 
 
 /**
@@ -64,7 +64,6 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
 
     public RequestMappingItemProvider(RequestMappingModel requestMappingModel) {
         this.requestMappingModel = requestMappingModel;
-        me = this;
     }
 
     public RequestMappingItemProvider() {
@@ -112,13 +111,15 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
        everywhere);
         FindSymbolParameters parameters = new FindSymbolParameters(inputStr, inputStr, searchScope, null);*/
 
-        List<NCCActionInfoVO> vos = search(chooseByNameBase, inputStr, everywhere, cancelled, processor);
+        // The popup consumes raw objects; only Search Everywhere wraps weights.
+        // 独立弹窗接收业务对象，权重包装由全局搜索入口执行。
+        List<NCCActionInfoVO> vos = search(chooseByNameBase.getProject(), inputStr, everywhere, cancelled, null);
         cancelled.checkCanceled();
         if (!com.intellij.util.containers.ContainerUtil.process(vos, processor)) {
             return false;
         }
 
-        return vos.isEmpty();
+        return true;
     }
 
     public boolean filterElements(com.intellij.ide.util.gotoByName.ChooseByNameViewModel chooseByNameBase
@@ -129,14 +130,14 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
         }
 
         ProjectUtil.setProject(chooseByNameBase.getProject());
-        List<NCCActionInfoVO> vos = search(chooseByNameBase.getProject(), inputStr, everywhere, cancelled, processor);
+        List<NCCActionInfoVO> vos = search(chooseByNameBase.getProject(), inputStr, everywhere, cancelled, null);
 
         cancelled.checkCanceled();
         if (!com.intellij.util.containers.ContainerUtil.process(vos, processor)) {
             return false;
         }
 
-        return vos.isEmpty();
+        return true;
     }
 
     public List<String> filterNames(ChooseByNameViewModel chooseByNameViewModel
@@ -160,11 +161,10 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
      */
     public List<NCCActionInfoVO> search(Project project, String inputStr, boolean everwhere
             , ProgressIndicator progressIndicator
-            , Processor consumer) {
+            , BiPredicate<NCCActionInfoVO, Integer> consumer) {
         progressIndicator = V.get(progressIndicator, new NullProgressIndicator());
-        consumer = V.get(consumer, new NullProcessor());
 
-        if (progressIndicator.isCanceled()) {
+        if (progressIndicator.isCanceled() || project == null || project.getBasePath() == null) {
             return EMPTY_LIST;
         }
 
@@ -235,10 +235,10 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
         List<NCCActionInfoVO> matches = new ArrayList<>(ranked.size());
         for (Map.Entry<NCCActionInfoVO, Integer> match : ranked) {
             progressIndicator.checkCanceled();
-            NCCActionInfoVO action = match.getKey();
-            action.setScore(match.getValue());
+            // 搜索并发执行，保留每次查询自己的匹配分数。 Keep relevance local to each concurrent query.
+            NCCActionInfoVO action = match.getKey().toBuilder().score(match.getValue()).build();
             matches.add(action);
-            if (!consumer.process(new FoundItemDescriptor<>(action, match.getValue()))) break;
+            if (consumer != null && !consumer.test(action, match.getValue())) break;
         }
         return matches;
     }
@@ -278,19 +278,13 @@ public class RequestMappingItemProvider implements ChooseByNameItemProvider {
      * @param processor
      * @return
      */
-    private List<NCCActionInfoVO> search(ChooseByNameBase chooseByNameBase, String inputStr
-            , boolean everywhere, ProgressIndicator cancelled, Processor<Object> processor) {
-        return search(chooseByNameBase.getProject(), inputStr, everywhere, cancelled, processor);
-    }
 
     private static final Comparator<Map.Entry<NCCActionInfoVO, Integer>> RANK_ORDER =
             Map.Entry.<NCCActionInfoVO, Integer>comparingByValue(Comparator.reverseOrder())
                     .thenComparing(entry -> StringUtil.get(entry.getKey().getName()));
 
     private int matchScore(NCCActionInfoVO vo, ActionQuery search) {
-        if ((requestMappingModel != null && requestMappingModel.onlySearchPorjectUrl
-                && StringUtil.startsWith(vo.getProject(), "NCHOME"))
-                || (search.source != null && search.source != vo.getFrom())) return -1;
+        if (search.source != null && search.source != vo.getFrom()) return -1;
         String url = StringUtil.get(vo.getName());
         String route = ActionQuery.route(url);
         int score = Math.max(search.query.scoreTerms(search.anyTerm, url, route, vo.getClazz(), vo.getLabel()),

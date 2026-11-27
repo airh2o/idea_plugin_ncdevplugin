@@ -86,14 +86,8 @@ public class RequestMappingGoToContributor
     @Override
     public void fetchWeightedElements(@NotNull String key, @NotNull ProgressIndicator progressIndicator,
                                       @NotNull Processor<? super FoundItemDescriptor<NCCActionInfoVO>> processor) {
-        List<NCCActionInfoVO> vos = RequestMappingItemProvider.getMe().search(getEvent().getProject()
-                , StringUtil.trim(key), true);
-
-        for (NCCActionInfoVO vo : vos) {
-            if (!processor.process(new FoundItemDescriptor<>(vo, 0))) {
-                return;
-            }
-        }
+        RequestMappingItemProvider.getMe().search(getEvent().getProject(), StringUtil.trim(key), true,
+                progressIndicator, (vo, score) -> processor.process(new FoundItemDescriptor<>(vo, score)));
     }
 
     @Override

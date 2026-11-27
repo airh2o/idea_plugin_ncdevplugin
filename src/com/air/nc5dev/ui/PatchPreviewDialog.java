@@ -1,6 +1,7 @@
 package com.air.nc5dev.ui;
 
 import com.air.nc5dev.util.exportpatcher.PatchPreviewEntry;
+import com.air.nc5dev.ui.compoment.TableColumnWidths;
 import com.intellij.icons.AllIcons;
 import com.intellij.openapi.fileTypes.FileTypeManager;
 import com.intellij.openapi.project.Project;
@@ -164,6 +165,7 @@ final class PatchPreviewDialog extends DialogWrapper {
         for (int col = 0; col < widths.length; col++) table.getColumnModel().getColumn(col).setPreferredWidth(JBUI.scale(widths[col]));
         table.getColumnModel().getColumn(1).setMinWidth(JBUI.scale(50));
         table.getColumnModel().getColumn(1).setMaxWidth(JBUI.scale(75));
+        TableColumnWidths.install(table);
         ThreeStateCheckBox checkBox = new ThreeStateCheckBox();
         checkBox.setHorizontalAlignment(ThreeStateCheckBox.CENTER);
         checkBox.setOpaque(true);
@@ -222,7 +224,7 @@ final class PatchPreviewDialog extends DialogWrapper {
         panel.add(new JBScrollPane(table), BorderLayout.CENTER);
         panel.add(status, BorderLayout.SOUTH);
         if (rebuildFrontend) {
-            status.setToolTipText("前端路径基于当前 dist。重新构建产生新文件名时，需要重新预览后勾选。");
+            status.setToolTipText("预测入口按构建后的实际文件名导出。构建产生的其他文件可在构建后重新预览。");
         }
         return panel;
     }
@@ -304,13 +306,15 @@ final class PatchPreviewDialog extends DialogWrapper {
                 .values().stream().filter(count -> count > 1).count();
         status.setText("共 " + entries.size() + " 项 · 当前显示 " + visibleEntries + " 项 · 已勾选 " + checked.size()
                 + " 项" + (conflicts > 0 ? " · " + conflicts + " 个目标需选择唯一来源" : "")
-                + (sqlEnabled ? " · SQL 按导出选项单独生成" : "") + (rebuildFrontend ? " · 前端路径基于当前 dist" : ""));
+                + (sqlEnabled ? " · SQL 按导出选项单独生成" : "")
+                + (rebuildFrontend ? " · 导出时重新构建前端" : ""));
         exportAction.setEnabled(conflicts == 0 && (!checked.isEmpty() || sqlEnabled));
         table.repaint();
     }
 
     private String checkMessage(PatchPreviewEntry entry) {
         if (countsByPath.get(entry.path) > 1) return "目标路径重复";
+        if (entry.predicted) return "构建路径预测";
         return entry.isSelectable() ? "" : "按导出选项生成";
     }
 
@@ -361,7 +365,7 @@ final class PatchPreviewDialog extends DialogWrapper {
                 name = source.substring(source.lastIndexOf('/') + 1);
             }
             parent.add(new Node(name, entry.path, entry.path.endsWith("/"), false, entry, entry.source,
-                    entry.isSelectable() ? "" : "按导出选项生成"));
+                    entry.predicted ? "构建路径预测" : entry.isSelectable() ? "" : "按导出选项生成"));
         }
         root.sortAndIndex();
         return root;

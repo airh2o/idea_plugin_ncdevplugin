@@ -577,7 +577,11 @@ public class IdeaProjectGenerateUtil {
      * @Param []
      */
     public static void copyProjectMetaInfFiles2NCHomeModules() {
-        Project project = ProjectUtil.getDefaultProject();
+        copyProjectMetaInfFiles2NCHomeModules(ProjectUtil.getDefaultProject());
+    }
+
+    public static void copyProjectMetaInfFiles2NCHomeModules(Project project) {
+        if (project == null || project.isDisposed()) return;
         Module[] modules = IdeaProjectGenerateUtil.getProjectModules(project);
 
         ExportContentVO contentVO = new ExportContentVO();
@@ -588,7 +592,7 @@ public class IdeaProjectGenerateUtil {
         for (Module module : modules) {
             LogUtil.tryInfo(module.getModuleFilePath()
                     + " 模块执行：NC 各种配置文件 复制到NCHOME:"
-                    + ProjectNCConfigUtil.getNCHomePath());
+                    + ProjectNCConfigUtil.getNCHomePath(project));
             copyProjectMetaInfFiles2NCHomeModules(contentVO, module);
         }
     }
@@ -607,19 +611,23 @@ public class IdeaProjectGenerateUtil {
      */
     public static void copyProjectMetaInfFiles2NCHomeModules(ExportContentVO contentVO, @NotNull Module module) {
         try {
-            copyModuleMetainfoDir2NChome(module);
+            Project project = contentVO.getProject();
+            String ncHomePath = ProjectNCConfigUtil.getNCHomePath(project);
+            if (ncHomePath == null || ncHomePath.isBlank()) return;
+            copyModuleMetainfoDir2NChome(module, ncHomePath);
 
-            if (NcVersionEnum.isNCCOrBIP(ProjectNCConfigUtil.getNCVersion())) {
-                copyModuleNccConfigDir2NChome(module);
-                if (!"true".equals(ProjectNCConfigUtil.getConfigValue("close_client_copy"))) {
-                    try {
-                        copyModuleNccActionDir2NChome(contentVO, module);
-                    } catch (Throwable e) {
-                        LogUtil.error(e.toString(), e);
+            if (NcVersionEnum.isNCCOrBIP(ProjectNCConfigUtil.getNCVersion(project))) {
+                try (NcHomeClientDeployment.Lease deployment = NcHomeClientDeployment.tryDeploy(new File(ncHomePath))) {
+                    if (deployment == null) {
+                        LogUtil.tryInfo("NC HOME 正在重命名或回滚，跳过本次客户端部署：" + ncHomePath);
+                        return;
                     }
-                } else {
-                    LogUtil.tryInfo(module.getModuleFilePath()
-                            + " 模块执行：NCC-hotwebs文件复制到NCHOME. 配置了跳过。执行跳过。");
+                    copyModuleNccConfigDir2NChome(module, ncHomePath);
+                    if (!"true".equals(ProjectNCConfigUtil.getConfigValue(project, "close_client_copy"))) {
+                        copyModuleNccActionDir2NChome(contentVO, module, ncHomePath);
+                    } else {
+                        LogUtil.tryInfo(module.getModuleFilePath() + " 已配置跳过 NCC 客户端代码部署");
+                    }
                 }
             }
         } catch (Throwable e) {
@@ -627,8 +635,7 @@ public class IdeaProjectGenerateUtil {
         }
     }
 
-    private static void copyModuleMetainfoDir2NChome(@NotNull Module module) {
-        String ncHomePath = ProjectNCConfigUtil.getNCHomePath();
+    private static void copyModuleMetainfoDir2NChome(@NotNull Module module, String ncHomePath) {
         if (null == ncHomePath || ncHomePath.trim().isEmpty()) {
             return;
         }
@@ -670,8 +677,7 @@ public class IdeaProjectGenerateUtil {
      *
      * @param module
      */
-    private static void copyModuleNccConfigDir2NChome(@NotNull Module module) {
-        String ncHomePath = ProjectNCConfigUtil.getNCHomePath();
+    private static void copyModuleNccConfigDir2NChome(@NotNull Module module, String ncHomePath) {
         if (null == ncHomePath || ncHomePath.trim().isEmpty()) {
             return;
         }
@@ -730,8 +736,7 @@ public class IdeaProjectGenerateUtil {
      *
      * @param module
      */
-    private static void copyModuleNccActionDir2NChome(ExportContentVO contentVO, @NotNull Module module) {
-        String ncHomePath = ProjectNCConfigUtil.getNCHomePath();
+    private static void copyModuleNccActionDir2NChome(ExportContentVO contentVO, @NotNull Module module, String ncHomePath) {
         if (null == ncHomePath || ncHomePath.trim().isEmpty()) {
             return;
         }

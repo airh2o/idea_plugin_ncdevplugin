@@ -327,6 +327,7 @@
                       :rows="visibleFields(item)"
                       :root-id="item.name"
                       :columns="tableShowColumns"
+                      :widths="fieldWidths(item)"
                       :height="fixedFieldHeight"
                       :has-reference="classById"
                       :reference-label="buildTableRefModelDescColumnValue"
@@ -354,7 +355,7 @@
                         v-if="tableShowColumns.name"
                         label="属性编码"
                         sortable
-                        width="180"
+                        :min-width="fieldWidths(item).name"
                         column-key="name"
                         :filters="filterOptions(item, 'name')"
                         :filter-method="nameFilterMethod"
@@ -367,7 +368,7 @@
                         :filters="filterOptions(item, 'displayName')"
                         :filter-method="displayNameFilterMethod"
                         :show-overflow-tooltip="true"
-                        width="180"
+                        :min-width="fieldWidths(item).displayName"
                     />
                     <el-table-column
                         prop="fieldName"
@@ -376,7 +377,7 @@
                         :filters="filterOptions(item, 'fieldName')"
                         :filter-method="fieldNameFilterMethod"
                         :show-overflow-tooltip="true"
-                        width="180"
+                        :min-width="fieldWidths(item).fieldName"
                     />
                     <el-table-column
                         prop="fileTypeDesc"
@@ -385,7 +386,7 @@
                         :filters="filterOptions(item, 'fileTypeDesc')"
                         :filter-method="fileTypeDescFilterMethod"
                         :show-overflow-tooltip="true"
-                        width="180"
+                        :min-width="fieldWidths(item).fileTypeDesc"
                     />
                     <el-table-column
                         prop="nullable" v-if="tableShowColumns.nullable"
@@ -394,7 +395,7 @@
                         :filters="filterOptions(item, 'nullable')"
                         :filter-method="nullableFilterMethod"
                         :show-overflow-tooltip="true"
-                        width="90"
+                        :min-width="fieldWidths(item).nullable"
                     />
                     <el-table-column
                         prop="refModelDesc" v-if="tableShowColumns.refModelDesc"
@@ -403,7 +404,7 @@
                         :filters="filterOptions(item, 'refModelDesc')"
                         :filter-method="refModelDescFilterMethod"
                         :show-overflow-tooltip="true"
-                        width="280"
+                        :min-width="fieldWidths(item).refModelDesc"
                     >
                       <template slot-scope="scope">
                         <el-link
@@ -426,7 +427,7 @@
                         :filters="filterOptions(item, 'defaultValue')"
                         :filter-method="defaultValueFilterMethod"
                         :show-overflow-tooltip="true"
-                        width="100"
+                        :min-width="fieldWidths(item).defaultValue"
                     />
                     <el-table-column
                         prop="description" v-if="tableShowColumns.description"
@@ -434,7 +435,7 @@
                         sortable
                         :filters="filterOptions(item, 'description')"
                         :filter-method="descriptionFilterMethod"
-                        width="180"
+                        :min-width="fieldWidths(item).description"
                     >
                       <template slot-scope="scope">
                         <dictionary-field-description :values="enumValues(scope.row)" :description="String(scope.row.description || '')"/>
@@ -468,7 +469,7 @@
 <script>
 import AdvancedFieldTable from './AdvancedFieldTable.vue'
 import DictionaryFieldDescription from './DictionaryFieldDescription.vue'
-import { columnOptions, fieldsCsv, fieldsJsonExample, fieldsSelect, filterFields, scrollHorizontally } from '../field-view'
+import { columnOptions, fieldColumnWidths, fieldsCsv, fieldsJsonExample, fieldsSelect, filterFields, scrollHorizontally } from '../field-view'
 import { fieldsExcel } from '../field-excel'
 import { searchQuery } from '../search-query'
 export default {
@@ -536,6 +537,15 @@ export default {
     },
     filterOptions(item, key) {
       return item.columnFilters[key]
+    },
+    fieldWidths(item) {
+      // 同一实体的两种字段表格共用列宽样本。 Reuse the same width sample in both views of an entity.
+      if (!this.fieldWidthCache) this.fieldWidthCache = new WeakMap()
+      const fields = item.tableData
+      if (!this.fieldWidthCache.has(fields)) {
+        this.fieldWidthCache.set(fields, fieldColumnWidths(fields, this.buildTableRefModelDescColumnValue))
+      }
+      return this.fieldWidthCache.get(fields)
     },
     resizeSidebar(delta) {
       this.sidebarWidth = Math.max(220, Math.min(600, this.sidebarWidth + delta))

@@ -32,6 +32,7 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.PatternUtil;
 import lombok.AllArgsConstructor;
@@ -294,7 +295,7 @@ public class SearchNclogsDialog extends DialogWrapper {
             label = new JBLabel("查询结果:");
             DialogForm.addControl(jbxxp, label, 0, 7, 1);
             tableModel_result = new DefaultTableModel(new Object[]{"序号", "是否成功", "文件路径", "行内容"}, 0);
-            table_result = new JBTable(tableModel_result);
+            table_result = new AutoFitJBTable(tableModel_result);
             JBScrollPane jbScrollPane = new JBScrollPane(table_result);
             jbScrollPane.setAutoscrolls(true);
             table_result.setBorder(LineBorder.createBlackLineBorder());

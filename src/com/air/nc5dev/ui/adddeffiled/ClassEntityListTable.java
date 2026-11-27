@@ -1,7 +1,7 @@
 package com.air.nc5dev.ui.adddeffiled;
 
 import com.air.nc5dev.util.StringUtil;
-import com.intellij.ui.table.JBTable;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
@@ -21,7 +21,7 @@ import java.util.Enumeration;
 
 @Getter
 @Setter
-public class ClassEntityListTable extends JBTable {
+public class ClassEntityListTable extends AutoFitJBTable {
     MyDefaultTableCellRenderer myDefaultTableCellRenderer;
     AddDefField2BmfDialog addDefField2BmfDialog;
 

@@ -14,6 +14,7 @@ import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.ui.components.JBTextField;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 import org.jetbrains.annotations.NotNull;
@@ -143,7 +144,7 @@ public final class ImportTableFieldsDialog extends DialogWrapper {
             model.addRow(new Object[]{true, field.getFieldName(), field.getDisplayName(), field.getFieldType(),
                     field.getAttrLength(), field.getPrecise(), field.getNullable(), field.getIsKey()});
         }
-        JBTable table = new JBTable(model);
+        JBTable table = new AutoFitJBTable(model);
         table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         table.setPreferredScrollableViewportSize(JBUI.size(680, 300));
         DialogWrapper preview = new DialogWrapper(project) {

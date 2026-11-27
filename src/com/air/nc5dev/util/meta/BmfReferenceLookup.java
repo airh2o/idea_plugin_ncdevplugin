@@ -73,6 +73,16 @@ public final class BmfReferenceLookup {
 
     public static Result search(Project project, VirtualFile current, String keyword, ProgressIndicator indicator,
                                 Consumer<Result> onFiles) throws Exception {
+        return search(project, current, keyword, Set.of(), indicator, onFiles);
+    }
+
+    public static Result reload(Project project, VirtualFile current, Set<String> interfaceCandidates,
+                                ProgressIndicator indicator, Consumer<Result> onFiles) throws Exception {
+        return search(project, current, "", interfaceCandidates, indicator, onFiles);
+    }
+
+    private static Result search(Project project, VirtualFile current, String keyword, Set<String> interfaceCandidates,
+                                 ProgressIndicator indicator, Consumer<Result> onFiles) throws Exception {
         // 名称、编码、类名和 ID 一起检索，来源优先级和悬浮解析保持一致。
         // Search display names, codes, class names, and IDs in the same priority order as hover resolution.
         Result result = new Result();
@@ -83,7 +93,7 @@ public final class BmfReferenceLookup {
         scanProject(project, current, parser, filter, result, indicator);
         scanHome(project, parser, filter, result, indicator);
         onFiles.accept(result.copy());
-        searchDatabase(project, query, result, indicator);
+        searchDatabase(project, query, interfaceCandidates, result, indicator);
         return result;
     }
 
@@ -236,7 +246,8 @@ public final class BmfReferenceLookup {
         }
     }
 
-    private static void searchDatabase(Project project, NcSearchQuery query, Result result, ProgressIndicator indicator) {
+    private static void searchDatabase(Project project, NcSearchQuery query, Set<String> interfaceCandidates,
+                                       Result result, ProgressIndicator indicator) {
         indicator.setText("搜索默认数据库中的元数据类型");
         try {
             List<NCDataSourceVO> sources = NCPropXmlUtil.readDataSources(project);
@@ -255,6 +266,7 @@ public final class BmfReferenceLookup {
                     + " order by " + query.sqlRank(columns) + "c.name");
             try (Connection connection = ConnectionUtil.getConn(source);
                  PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setQueryTimeout(30);
                 if (!query.isEmpty()) {
                     statement.setMaxRows(500);
                     query.bindRank(statement, query.bindTerms(statement, 1, columns.length), columns.length);
@@ -270,6 +282,15 @@ public final class BmfReferenceLookup {
                                 kind == 201 ? "实体" : kind == 203 ? "枚举" : "业务接口",
                                 displayName(rows.getString(3), rows.getString(2), id), rows.getString(2), rows.getString(7)));
                     }
+                }
+                // 全量刷新仍要补齐当前组件实际引用的接口属性。 Full reload must retain the current model's interface property labels.
+                List<String> interfaces = interfaceCandidates.stream().filter(id -> result.matches(id).stream()
+                        .anyMatch(match -> "数据库".equals(match.source) && "业务接口".equals(match.kind)))
+                        .collect(Collectors.toList());
+                for (int start = 0; start < interfaces.size(); start += QUERY_BATCH_SIZE) {
+                    indicator.checkCanceled();
+                    readInterfaceProperties(connection, interfaces.subList(start, Math.min(start + QUERY_BATCH_SIZE, interfaces.size())),
+                            result, indicator);
                 }
             }
         } catch (ProcessCanceledException error) {

@@ -83,6 +83,7 @@ public class BuildManagerListenerImpl implements com.intellij.compiler.server.Bu
 
     public void doTask(Project project) {
         project = null == project ? ProjectUtil.getDefaultProject() : project;
+        if (project == null || project.isDisposed()) return;
 
         if ("true".equals(ProjectNCConfigUtil.getConfigValue(project, "buildAfterNCCodeCheck"))) {
             try {
@@ -94,10 +95,10 @@ public class BuildManagerListenerImpl implements com.intellij.compiler.server.Bu
 
         LogUtil.tryInfo(project.getBasePath()
                 + " 项目编译或运行等，触发NC 配置文件文件复制到NCHOME:"
-                + ProjectNCConfigUtil.getNCHomePath());
+                + ProjectNCConfigUtil.getNCHomePath(project));
 
         try {
-            IdeaProjectGenerateUtil.copyProjectMetaInfFiles2NCHomeModules();
+            IdeaProjectGenerateUtil.copyProjectMetaInfFiles2NCHomeModules(project);
         } catch (Throwable e) {
             //is ok
         }

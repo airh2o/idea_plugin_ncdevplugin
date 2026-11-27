@@ -6,6 +6,33 @@ export const FIELD_COLUMNS = [
   ['defaultValue', '默认值'], ['description', '说明']
 ]
 
+// 从未筛选的字段取样，避免筛选时跳列宽。 Sample unfiltered fields so searching does not shift the columns.
+export function fieldColumnWidths(fields, refLabel) {
+  const caps = { nullable: 94, description: 340, refModelDesc: 400 }
+  const widths = {}
+  const sampleSize = Math.min(fields.length, 56)
+  for (const [key, label] of FIELD_COLUMNS) {
+    const padding = key === 'refModelDesc' ? 52 : 40
+    const max = caps[key] || 320
+    let width = Math.max(key === 'description' ? 154 : 86, textWidth(label) + padding)
+    for (let i = 0; i < sampleSize && width < max; i++) {
+      const row = fields[sampleSize === 1 ? 0 : Math.floor(i * (fields.length - 1) / (sampleSize - 1))]
+      const value = key === 'refModelDesc' ? refLabel(row) : row[key]
+      width = Math.max(width, textWidth(value) + padding)
+    }
+    widths[key] = Math.min(max, width)
+  }
+  return widths
+}
+
+function textWidth(value) {
+  let width = 0
+  for (const character of String(value == null ? '' : value).slice(0, 100)) {
+    width += character.charCodeAt(0) > 255 ? 14 : 8
+  }
+  return width
+}
+
 export function filterFields(fields, query, options = {}) {
   const matcher = searchQuery(query)
   const visible = fields.filter(field => {

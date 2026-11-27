@@ -1,9 +1,6 @@
 package com.air.nc5dev.nccrequstsearch;
 
 
-import com.air.nc5dev.ui.actionurlsearch.ActionResultDTO;
-import com.air.nc5dev.ui.actionurlsearch.ActionResultListTable;
-import com.air.nc5dev.util.ReflectUtil;
 import com.air.nc5dev.util.StringUtil;
 import com.air.nc5dev.vo.NCCActionInfoVO;
 import com.intellij.ide.util.gotoByName.ChooseByNameItemProvider;
@@ -55,7 +52,7 @@ public class RequestMappingModel extends FilteringGotoByModel implements DumbAwa
 
     @Override
     public String getPromptText() {
-        return "输入请求地址nccloud/aim/acceptance/querylist.do或acceptance.querylist等(输入!开头意思是 查询项目src源码+NCHOME的action)";
+        return "输入请求地址nccloud/aim/acceptance/querylist.do或acceptance.querylist等（! 开头仅搜索工程）";
     }
 
     @NotNull
@@ -73,7 +70,7 @@ public class RequestMappingModel extends FilteringGotoByModel implements DumbAwa
     @Nullable
     @Override
     public String getCheckBoxName() {
-        return "包含NCHOME(是否也搜索HOME.不勾选 只搜索工程不搜索NCHOME.搜索内容用!开头视为勾选.)";
+        return "包含 NC HOME（! 开头仅搜索工程）";
     }
 
     @Override
@@ -95,9 +92,14 @@ public class RequestMappingModel extends FilteringGotoByModel implements DumbAwa
     @Nullable
     @Override
     public String getFullName(@NotNull Object o) {
-        NCCActionInfoVO v = (NCCActionInfoVO) o;
-        ActionResultListTable.openClass(null, getProject(), ReflectUtil.copy2VO(v, ActionResultDTO.class));
-        return v.getClazz();
+        return o instanceof NCCActionInfoVO ? ((NCCActionInfoVO) o).getClazz() : null;
+    }
+
+    @Override
+    public String getElementName(@NotNull Object element) {
+        // 排序和预选会反复查询名称。 Ranking and preselection must only read the result name.
+        return element instanceof NCCActionInfoVO
+                ? StringUtil.get(((NCCActionInfoVO) element).getSimplename()) : super.getElementName(element);
     }
 
     @Override

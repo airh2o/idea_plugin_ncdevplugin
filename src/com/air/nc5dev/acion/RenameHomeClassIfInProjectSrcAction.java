@@ -3,10 +3,15 @@ package com.air.nc5dev.acion;
 import com.air.nc5dev.acion.base.AbstractIdeaAction;
 import com.air.nc5dev.util.IdeaProjectGenerateUtil;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
+import com.air.nc5dev.util.NcHomeClassRenames;
+import com.air.nc5dev.util.NcHomeClientDeployment;
 import com.air.nc5dev.util.idea.LogUtil;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.module.Module;
-import com.intellij.openapi.module.ModuleManager;
+import com.intellij.openapi.application.ReadAction;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.roots.ContentEntry;
+import com.intellij.openapi.roots.SourceFolder;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
@@ -15,6 +20,10 @@ import com.intellij.openapi.vfs.VirtualFile;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -37,109 +46,49 @@ public class RenameHomeClassIfInProjectSrcAction extends AbstractIdeaAction {
 
     @Override
     protected void doHandler(AnActionEvent e) {
-        try {
-            Task.Backgroundable backgroundable = new Task.Backgroundable(e.getProject()
-                    , "正在重命名工程源码在NCHOME中的class、java文件中...") {
-                @Override
-                public void run(@NotNull ProgressIndicator indicator) {
-                    Module[] modules = IdeaProjectGenerateUtil.getProjectModules(e.getProject());
-                    File ncHome = ProjectNCConfigUtil.getNCHome(e.getProject());
-
-                    List<File> cs = new ArrayList<>(5000);
-
-                    File f = new File(ncHome, "modules");
-                    if (f.isDirectory()) {
-                        if (indicator.isCanceled()) {
-                            return;
-                        }
-                        cs.addAll(getAll(f, ".class"));
-                        cs.addAll(getAll(f, ".java"));
-                    }
-                    f = new File(ncHome, "hotwebs");
-                    if (f.isDirectory()) {
-                        if (indicator.isCanceled()) {
-                            return;
-                        }
-                        cs.addAll(getAll(f, ".class"));
-                        cs.addAll(getAll(f, ".java"));
-                    }
-                    f = new File(ncHome, "external");
-                    if (f.isDirectory()) {
-                        if (indicator.isCanceled()) {
-                            return;
-                        }
-                        cs.addAll(getAll(f, ".class"));
-                        cs.addAll(getAll(f, ".java"));
-                    }
-
-                    indicator.setText("文件数量: " + cs.size());
-
-                    for (Module module : modules) {
-                        if (indicator.isCanceled()) {
-                            return;
-                        }
-
-                        VirtualFile[] sourceRoots = ModuleRootManager.getInstance(module).getSourceRoots();
-                        if (sourceRoots == null) {
-                            continue;
-                        }
-
-                        indicator.setText("处理模块:" + module.getName() + " ,源码目录数量: " + sourceRoots.length);
-                        for (VirtualFile sourceRoot : sourceRoots) {
-                            if (indicator.isCanceled()) {
-                                return;
-                            }
-
-                            List<File> all = getAll(new File(sourceRoot.toNioPath().toUri()), ".java");
-                            for (File ff : all) {
-                                if (indicator.isCanceled()) {
-                                    return;
-                                }
-
-                                renameHome(cs, ff, indicator);
-                            }
-                        }
-                    }
-
-                    LogUtil.infoAndHide("重命名完成: " + ncHome);
-                }
-            };
-            backgroundable.setCancelText("停止");
-            backgroundable.setCancelTooltipText("立即停止操作");
-            ProgressManager.getInstance().run(backgroundable);
-        } catch (Throwable ex) {
-        }
+        runRename(e.getProject(), false);
     }
 
-    private static void renameHome(List<File> cs, File ff, ProgressIndicator indicator) {
-        boolean has = false;
-        String n = ff.getName();
-        n = n.substring(0, n.lastIndexOf('.'));
-        for (File c : cs) {
-            if (indicator.isCanceled()) {
-                return;
+    static void runRename(Project project, boolean restore) {
+        File home = ProjectNCConfigUtil.getNCHome(project);
+        String operation = restore ? "回滚 HOME 文件重命名" : "重命名 HOME 文件";
+        ProgressManager.getInstance().run(new Task.Backgroundable(project, operation, true) {
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
+                if (home == null || !home.isDirectory()) {
+                    LogUtil.error("找不到有效的 NC HOME：" + home);
+                    return;
+                }
+                indicator.setText("暂停客户端部署并等待当前复制完成");
+                try (NcHomeClientDeployment.Lease ignored = NcHomeClientDeployment.pause(home, indicator::checkCanceled)) {
+                    Map<Path, String> roots = restore ? Map.of() : ReadAction.compute(() -> sourceRoots(project));
+                    indicator.setText("扫描并检查待处理文件（最多 100,000 个）");
+                    List<Path> plan = NcHomeClassRenames.plan(home.getCanonicalFile().toPath(), roots,
+                            restore, indicator::checkCanceled);
+                    indicator.setText(operation + " · " + plan.size() + " 项");
+                    int changed = NcHomeClassRenames.apply(plan, restore, indicator::checkCanceled,
+                            file -> indicator.setText2(file.toString()), error -> LogUtil.error(error.getMessage(), error));
+                    LogUtil.info(operation + "完成 · 成功 " + changed + " 项 · 失败 " + (plan.size() - changed) + " 项");
+                } catch (IOException e) {
+                    LogUtil.error(operation + "停止：" + e.getMessage(), e);
+                }
             }
+        });
+    }
 
-            String cn = c.getName();
-            cn = cn.substring(0, cn.lastIndexOf('.'));
-
-            if (cn.equals(n)
-                    || cn.startsWith(n + "$")) {
-                if (c.getParentFile().getName().equals(ff.getParentFile().getName())) {
-                    has = true;
-                    String msg = "\t" + c.getPath() + " 重命名";
-                    LogUtil.info(msg);
-                    indicator.setText(msg);
-                    c.renameTo(new File(c.getParentFile(), c.getName() + ".idea_plugin_rename"));
+    private static Map<Path, String> sourceRoots(Project project) {
+        Map<Path, String> roots = new LinkedHashMap<>();
+        for (Module module : IdeaProjectGenerateUtil.getProjectModules(project)) {
+            for (ContentEntry entry : ModuleRootManager.getInstance(module).getContentEntries()) {
+                for (SourceFolder folder : entry.getSourceFolders()) {
+                    VirtualFile file = folder.getFile();
+                    if (file != null && file.isInLocalFileSystem()) {
+                        roots.put(file.toNioPath(), folder.getPackagePrefix());
+                    }
                 }
             }
         }
-
-        if (has) {
-            String msg = "=========   " + ff.getPath() + " -> 搜索重命名完成=============";
-            LogUtil.info(msg);
-            indicator.setText(msg);
-        }
+        return roots;
     }
 
     public static List<File> getAll(File src, String s) {
@@ -165,28 +114,6 @@ public class RenameHomeClassIfInProjectSrcAction extends AbstractIdeaAction {
     @Override
     public boolean showConform() {
         return true;
-    }
-
-    public static void main(String[] args) {
-        File m = new File("E:\\runtimes\\NCC1909_ZTNRNY_HOME\\modules");
-
-        File p = new File("E:\\projects\\iuap\\NCC1909_ZTNRNY");
-
-        List<File> cs = getAll(m, ".class");
-
-        File[] ps = p.listFiles();
-        for (File f : ps) {
-            File src = new File(f, "src");
-            if (!src.isDirectory()) {
-                continue;
-            }
-
-            List<File> all = getAll(src, ".java");
-            for (File ff : all) {
-                renameHome(cs, ff, null);
-            }
-        }
-
     }
 
 }

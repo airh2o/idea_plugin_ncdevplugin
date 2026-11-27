@@ -3,7 +3,7 @@ package com.air.nc5dev.ui.exportapifoxdoc;
 import com.air.nc5dev.util.CollUtil;
 import com.air.nc5dev.util.StringUtil;
 import com.air.nc5dev.vo.meta.SearchComponentVO;
-import com.intellij.ui.table.JBTable;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.Setter;
@@ -23,7 +23,7 @@ import java.util.Enumeration;
 
 @Getter
 @Setter
-public class BmfListTable extends JBTable {
+public class BmfListTable extends AutoFitJBTable {
     MyDefaultTableCellRenderer myDefaultTableCellRenderer;
     ExportbmfDialog exportbmfDialog;
 

@@ -5,7 +5,7 @@ import com.intellij.lang.java.JavaDocumentationProvider;
 import com.intellij.psi.impl.compiled.ClsClassImpl;
 import com.intellij.psi.impl.java.stubs.JavaStubElementTypes;
 import com.intellij.psi.impl.java.stubs.impl.PsiClassStubImpl;
-import com.intellij.ui.table.JBTable;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 
 import javax.swing.*;
 import javax.swing.border.BevelBorder;
@@ -14,7 +14,7 @@ import java.awt.*;
 import java.awt.event.MouseEvent;
 import java.util.Enumeration;
 
-public class MstscListTable extends JBTable {
+public class MstscListTable extends AutoFitJBTable {
     public MstscListTable(TableModel tableModel) {
         super(tableModel);
     }

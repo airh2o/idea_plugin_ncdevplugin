@@ -1,0 +1,171 @@
+package com.air.nc5dev.editor.bmf;
+
+import com.air.nc5dev.util.idea.LogUtil;
+import com.air.nc5dev.util.jdbc.ConnectionUtil;
+import com.air.nc5dev.vo.NCDataSourceVO;
+import com.intellij.ide.util.PropertiesComponent;
+import com.intellij.openapi.fileChooser.FileChooser;
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
+import com.intellij.openapi.ide.CopyPasteManager;
+import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.progress.Task;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.ui.components.JBLabel;
+import com.intellij.ui.components.JBScrollPane;
+import com.intellij.ui.components.JBTextArea;
+import com.intellij.util.ui.JBUI;
+import org.jetbrains.annotations.NotNull;
+
+import javax.swing.AbstractAction;
+import javax.swing.Action;
+import javax.swing.JComponent;
+import javax.swing.JPanel;
+import java.awt.BorderLayout;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.stream.Collectors;
+
+/** 展示同一份可执行计划，复制或取消都不会触发写入。
+ * Present one exact write plan. Copy and cancel never execute it. */
+final class BmfDatabaseOperationDialog extends DialogWrapper {
+    private static final String MDP_PATH = "nc.bmf.official.mdp.eclipse";
+    private final NCDataSourceVO source;
+    private final BmfOfficialOperations.Prepared prepared;
+
+    private BmfDatabaseOperationDialog(Project project, BmfOfficialOperations.Operation operation,
+                                       NCDataSourceVO source, BmfOfficialOperations.Prepared prepared) {
+        super(project);
+        this.source = source;
+        this.prepared = prepared;
+        setTitle("确认" + operation.label);
+        setOKButtonText("直接执行");
+        setCancelButtonText("取消");
+        getOKAction().putValue(DEFAULT_ACTION, Boolean.FALSE);
+        getCancelAction().putValue(DEFAULT_ACTION, Boolean.TRUE);
+        init();
+    }
+
+    static void open(Project project, VirtualFile file, BmfOfficialOperations.Operation operation,
+                     BooleanSupplier active, Runnable refreshed) {
+        try {
+            NCDataSourceVO source = BmfDatabaseMetadata.defaultSource(project);
+            if (source == null) {
+                Messages.showWarningDialog(project, "请先在 NC HOME 配置中选择默认数据源", operation.label);
+                return;
+            }
+            Path eclipse = vendorDirectory(project);
+            if (eclipse == null) return;
+            byte[] saved = file.contentsToByteArray();
+            new Task.Backgroundable(project, "只读预览 · " + operation.label, true) {
+                private BmfOfficialOperations.Prepared prepared;
+
+                @Override public void run(@NotNull ProgressIndicator indicator) {
+                    try (var connection = ConnectionUtil.getConn(source)) {
+                        prepared = new BmfOfficialOperations().prepare(connection, eclipse, file.getName(), saved, operation, indicator);
+                    } catch (ProcessCanceledException canceled) {
+                        throw canceled;
+                    } catch (Exception | LinkageError error) {
+                        throw new IllegalStateException(detail(error), error);
+                    }
+                }
+
+                @Override public void onSuccess() {
+                    if (active.getAsBoolean() && new BmfDatabaseOperationDialog(project, operation, source, prepared).showAndGet()) {
+                        execute(project, file, saved, source, prepared, operation, active, refreshed);
+                    }
+                }
+
+                @Override public void onThrowable(@NotNull Throwable error) {
+                    report(project, operation.label + "预览失败", error);
+                }
+            }.queue();
+        } catch (Exception error) {
+            report(project, operation.label + "预览失败", error);
+        }
+    }
+
+    private static Path vendorDirectory(Project project) {
+        PropertiesComponent properties = PropertiesComponent.getInstance(project);
+        Path directory = Path.of(properties.getValue(MDP_PATH, BmfOfficialOperations.VENDOR_HOME));
+        if (Files.isDirectory(directory.resolve("dropins/Yonyou/plugins"))) return directory;
+        final var descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor();
+        descriptor.setTitle("选择 YonBuilder 的 Eclipse 目录");
+        VirtualFile chosen = FileChooser.chooseFile(descriptor, project, null);
+        if (chosen == null) return null;
+        properties.setValue(MDP_PATH, chosen.getPath());
+        return chosen.toNioPath();
+    }
+
+    private static void execute(Project project, VirtualFile file, byte[] saved, NCDataSourceVO source,
+                                BmfOfficialOperations.Prepared prepared, BmfOfficialOperations.Operation operation,
+                                BooleanSupplier active, Runnable refreshed) {
+        new Task.Backgroundable(project, operation.label, true) {
+            @Override public void run(@NotNull ProgressIndicator indicator) {
+                try {
+                    if (!file.isValid() || !Arrays.equals(saved, file.contentsToByteArray())) {
+                        throw new IllegalStateException("本地 BMF 已在确认期间变化，请重新预览");
+                    }
+                    try (var connection = ConnectionUtil.getConn(source)) { prepared.execute(connection, indicator); }
+                } catch (ProcessCanceledException canceled) {
+                    throw canceled;
+                } catch (Exception error) {
+                    throw new IllegalStateException(detail(error), error);
+                }
+            }
+
+            @Override public void onSuccess() {
+                LogUtil.tryInfo(operation.label + "完成 · " + prepared.name + " · " + prepared.plan.size() + " 条语句");
+                if (active.getAsBoolean()) refreshed.run();
+            }
+
+            @Override public void onThrowable(@NotNull Throwable error) { report(project, operation.label + "失败", error); }
+        }.queue();
+    }
+
+    private static String detail(Throwable error) {
+        Throwable current = error;
+        while (current.getCause() != null && current.getCause() != current) current = current.getCause();
+        return Objects.toString(current.getMessage(), current.getClass().getSimpleName());
+    }
+
+    private static void report(Project project, String title, Throwable error) {
+        LogUtil.error(title, error);
+        Messages.showErrorDialog(project, detail(error), title);
+    }
+
+    @Override protected Action[] createActions() {
+        return new Action[]{getOKAction(), new AbstractAction("复制完整 SQL 脚本") {
+            @Override public void actionPerformed(ActionEvent event) {
+                CopyPasteManager.getInstance().setContents(new StringSelection(prepared.script));
+                close(CANCEL_EXIT_CODE);
+                LogUtil.tryInfo("已复制元数据 SQL · " + prepared.plan.size() + " 条语句");
+            }
+        }, getCancelAction()};
+    }
+
+    @Override public JComponent getPreferredFocusedComponent() { return getButton(getCancelAction()); }
+
+    @Override protected JComponent createCenterPanel() {
+        JPanel view = new JPanel(new BorderLayout(0, JBUI.scale(8)));
+        String databaseVersions = prepared.snapshot.stream().map(row -> Objects.toString(row.get(0), "未知"))
+                .distinct().collect(Collectors.joining("、"));
+        view.add(new JBLabel("数据源 " + source.getDataSourceName() + " / " + source.getUser() + "   ·   组件 "
+                + prepared.name + "  (" + prepared.id + ")   ·   文件版本 " + prepared.version
+                + "   ·   数据库版本 " + (databaseVersions.isEmpty() ? "未发布" : databaseVersions)), BorderLayout.NORTH);
+        JBTextArea sql = new JBTextArea(prepared.script, 22, 100);
+        sql.setEditable(false);
+        sql.setCaretPosition(0);
+        view.add(new JBScrollPane(sql), BorderLayout.CENTER);
+        view.add(new JBLabel("共 " + prepared.plan.size() + " 条写入语句，源自已保存的 BMF。"), BorderLayout.SOUTH);
+        return view;
+    }
+}

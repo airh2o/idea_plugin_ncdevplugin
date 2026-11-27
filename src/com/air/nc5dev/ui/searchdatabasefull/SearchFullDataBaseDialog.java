@@ -34,6 +34,7 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -239,7 +240,7 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
             heads.add("列名");
             heads.add("SQL语句");
             defaultTableModel = new DefaultTableModel(heads, 0);
-            selectTable = new JBTable(defaultTableModel);
+            selectTable = new AutoFitJBTable(defaultTableModel);
             JBScrollPane jbScrollPane = new JBScrollPane(selectTable);
             jbScrollPane.setAutoscrolls(true);
             selectTable.setBorder(LineBorder.createBlackLineBorder());

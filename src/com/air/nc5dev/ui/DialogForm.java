@@ -49,6 +49,25 @@ public final class DialogForm extends JPanel {
         row++;
     }
 
+    // 窄侧栏让输入框用满可用宽度。 Stack inspector labels so inputs can use the full sidebar width.
+    public void addStackedField(String caption, JComponent field) {
+        JLabel label = new JLabel(caption);
+        label.setLabelFor(field);
+        GridBagConstraints labelConstraints = constraints();
+        labelConstraints.insets = JBUI.insets(6, 4, 2, 4);
+        labelConstraints.gridwidth = GridBagConstraints.REMAINDER;
+        add(label, labelConstraints);
+        row++;
+
+        GridBagConstraints inputConstraints = constraints();
+        inputConstraints.insets = JBUI.insets(0, 4, 4, 4);
+        inputConstraints.gridwidth = GridBagConstraints.REMAINDER;
+        inputConstraints.weightx = 1;
+        inputConstraints.fill = GridBagConstraints.HORIZONTAL;
+        add(field, inputConstraints);
+        row++;
+    }
+
     public void addRow(JComponent component) {
         addRow(component, 0);
     }

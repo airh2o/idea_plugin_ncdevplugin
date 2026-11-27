@@ -13,6 +13,7 @@ import com.intellij.ui.JBSplitter;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
 import com.intellij.ui.treeStructure.Tree;
 import com.intellij.util.ui.JBUI;
@@ -20,9 +21,10 @@ import org.dom4j.Element;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.ListSelectionModel;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
@@ -35,6 +37,7 @@ import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -49,23 +52,25 @@ import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
 final class BmfTypePicker extends DialogWrapper {
     private static final int TABLE_LIMIT = 500;
     private static final String[] SOURCES = {"当前 BMF", "工程", "数据库", "NC HOME"};
+    private static final String[] KINDS = {"全部类型", "实体", "枚举", "业务接口"};
     private final Project project;
     private final VirtualFile bmf;
     private final List<Type> local = new ArrayList<>();
     private final List<Type> displayed = new ArrayList<>();
     private final SearchTextField search = new SearchTextField(false);
-    private final JComboBox<String> kind = new JComboBox<>(new String[]{"全部类型", "实体", "枚举", "业务接口"});
+    private final JButton kind = new JButton(KINDS[0] + " ▾");
     private final JBLabel status = new JBLabel();
     private final DefaultTableModel model = new DefaultTableModel(new Object[]{"名称", "类型", "来源", "版本", "ID / 类名"}, 0) {
         @Override public boolean isCellEditable(int row, int column) { return false; }
     };
-    private final JBTable table = new JBTable(model);
+    private final JBTable table = new AutoFitJBTable(model);
     private final Tree tree = new Tree();
     private final Timer filterTimer = new Timer(180, event -> refresh());
     private BmfReferenceLookup.Result matches;
     private int request;
     private boolean loading;
     private boolean rebuilding;
+    private int activeKind;
     private Type selected;
 
     BmfTypePicker(Project project, VirtualFile bmf, BmfCanvasDocument document) {
@@ -96,13 +101,36 @@ final class BmfTypePicker extends DialogWrapper {
         search.addDocumentListener(new DocumentAdapter() {
             @Override protected void textChanged(@NotNull DocumentEvent event) { filterTimer.restart(); }
         });
-        kind.addActionListener(event -> refresh());
+        // 类型过滤和元数据重载都独立于数据库与 Swing ComboBox 弹窗。
+        // Keep type filtering and source reload available without the database or Swing combo popups.
+        kind.addActionListener(event -> {
+            JPopupMenu menu = new JPopupMenu();
+            for (int index = 0; index < KINDS.length; index++) {
+                int selectedIndex = index;
+                JRadioButtonMenuItem option = new JRadioButtonMenuItem(KINDS[index], index == activeKind);
+                option.addActionListener(choice -> {
+                    activeKind = selectedIndex;
+                    kind.setText(KINDS[activeKind] + " ▾");
+                    refresh();
+                });
+                menu.add(option);
+            }
+            menu.show(kind, 0, kind.getHeight());
+        });
         JButton lookup = new JButton("搜索全部来源");
         lookup.addActionListener(event -> applySearch());
+        JButton reload = new JButton("重新加载元数据");
+        reload.addActionListener(event -> {
+            filterTimer.stop();
+            loadSources();
+        });
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(4), 0));
+        actions.add(lookup);
+        actions.add(reload);
         JPanel bar = new JPanel(new BorderLayout(JBUI.scale(8), 0));
         bar.add(kind, BorderLayout.WEST);
         bar.add(search, BorderLayout.CENTER);
-        bar.add(lookup, BorderLayout.EAST);
+        bar.add(actions, BorderLayout.EAST);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
         table.getEmptyText().setText("展开左侧来源或输入关键词");
@@ -221,7 +249,7 @@ final class BmfTypePicker extends DialogWrapper {
             }
         }
         NcSearchQuery query = new NcSearchQuery(search.getText());
-        types.removeIf(type -> (kind.getSelectedIndex() != 0 && !type.kind.equals(kind.getSelectedItem()))
+        types.removeIf(type -> (activeKind != 0 && !type.kind.equals(KINDS[activeKind]))
                 || type.score(query) < 0);
         types.sort(Comparator.comparing((Type type) -> type.details, String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(type -> type.name, String.CASE_INSENSITIVE_ORDER));

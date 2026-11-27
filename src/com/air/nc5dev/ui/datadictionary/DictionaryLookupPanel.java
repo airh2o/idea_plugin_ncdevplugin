@@ -13,6 +13,7 @@ import com.intellij.ui.JBSplitter;
 import com.intellij.ui.SearchTextField;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 import org.jetbrains.annotations.NotNull;
@@ -67,7 +68,7 @@ public final class DictionaryLookupPanel extends JPanel {
         setPreferredSize(JBUI.size(850, 560));
 
         resultsModel = model("表名", "显示名称", "元数据名称", "类名 / URI", scopeLabel);
-        resultsTable = new JBTable(resultsModel);
+        resultsTable = new AutoFitJBTable(resultsModel);
         resultsTable.setAutoCreateRowSorter(true);
         resultsTable.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
         resultsTable.getEmptyText().setText("查询结果显示在这里");

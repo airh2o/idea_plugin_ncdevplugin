@@ -16,8 +16,14 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
 
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
 import java.io.File;
+import java.io.IOException;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -61,6 +67,45 @@ public class ItemsItemVO {
         return vs;
     }
 
+    // 预览原始声明，不连接数据库，也不运行 varBySql。 Preview declarations without a connection or variable queries.
+    public static List<ItemsItemVO> readDeclared(File xml) throws IOException {
+        Document document = readConfigDocument(xml);
+        NodeList items = document.getElementsByTagName("item");
+        List<ItemsItemVO> rows = new ArrayList<>(items.getLength());
+        for (int index = 0; index < items.getLength(); index++) rows.add(declaredItem(items.item(index), null));
+        return rows;
+    }
+
+    private static Document readConfigDocument(File xml) throws IOException {
+        try {
+            // 配置只需要本地声明，禁止解析外部实体。 These configs only need local declarations.
+            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            var builder = factory.newDocumentBuilder();
+            builder.setErrorHandler(new DefaultHandler());
+            return builder.parse(xml);
+        } catch (ParserConfigurationException | SAXException e) {
+            throw new IOException("无法读取脚本配置 " + xml.getName() + "：" + e.getMessage(), e);
+        }
+    }
+
+    private static ItemsItemVO declaredItem(Node node, String schema) {
+        return ItemsItemVO.builder()
+                .itemKey(getValueIfull2EmtpyStr(node, "itemKey"))
+                .itemName(getValueTwo(node, "itemName", "itemKey"))
+                .itemRule(getValueTwo(node, "itemRule", "itemKey"))
+                .sysField(getValueIfull2EmtpyStr(node, "sysField"))
+                .corpField(getValueIfull2EmtpyStr(node, "corpField"))
+                .grpField(getValueIfull2EmtpyStr(node, "grpField"))
+                .fixedWhere(getValueIfull2EmtpyStr(node, "fixedWhere"))
+                .sql(getValueIfull2EmtpyStr(node, "sql"))
+                .schema(schema).build();
+    }
+
     private static List<ItemsItemVO> read0(Connection connection, File xml, Project project, Module module) {
         if (!xml.isFile()) {
             return new ArrayList<>();
@@ -72,7 +117,12 @@ public class ItemsItemVO {
         vars.put("project", project.getName());
         vars.put("module", module.getName());
 
-        Document doc = XmlUtil.xmlFile2Document2(xml);
+        Document doc;
+        try {
+            doc = readConfigDocument(xml);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
 
         String schema = null;
         NodeList env = doc.getElementsByTagName("env");
@@ -199,18 +249,7 @@ public class ItemsItemVO {
         List<ItemsItemVO> vs = new ArrayList<>(is.getLength() << 1);
 
         for (int i = 0; i < is.getLength(); i++) {
-            Node n = is.item(i);
-            ItemsItemVO e = ItemsItemVO.builder()
-                    .itemKey(getValueIfull2EmtpyStr(n, "itemKey"))
-                    .itemName(getValueTwo(n, "itemName", "itemKey"))
-                    .itemRule(getValueTwo(n, "itemRule", "itemKey"))
-                    .sysField(getValueIfull2EmtpyStr(n, "sysField"))
-                    .corpField(getValueIfull2EmtpyStr(n, "corpField"))
-                    .grpField(getValueIfull2EmtpyStr(n, "grpField"))
-                    .fixedWhere(getValueIfull2EmtpyStr(n, "fixedWhere"))
-                    .sql(getValueIfull2EmtpyStr(n, "sql"))
-                    .schema(schema)
-                    .build();
+            ItemsItemVO e = declaredItem(is.item(i), schema);
 
             //处理变量填充
             for (String key : keys) {

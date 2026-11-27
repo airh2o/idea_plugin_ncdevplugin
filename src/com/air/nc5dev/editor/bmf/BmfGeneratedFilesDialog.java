@@ -4,10 +4,13 @@ import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.util.ui.JBUI;
 
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -16,6 +19,7 @@ import javax.swing.JPanel;
 import java.awt.BorderLayout;
 import java.awt.Font;
 import java.awt.datatransfer.StringSelection;
+import java.awt.event.ActionEvent;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,14 +29,24 @@ import java.util.Map;
 final class BmfGeneratedFilesDialog extends DialogWrapper {
     private final Project project;
     private final Map<String, String> files;
+    private final BmfOracleDdl ddl;
     private final JComboBox<String> names;
     private final JBTextArea preview = new JBTextArea();
 
     BmfGeneratedFilesDialog(Project project, String title, Map<String, String> files) {
+        this(project, title, files, null);
+    }
+
+    BmfGeneratedFilesDialog(Project project, String fileName, BmfOracleDdl ddl) {
+        this(project, "生成 Oracle 建表语句", Map.of(fileName, ddl.script()), ddl);
+    }
+
+    private BmfGeneratedFilesDialog(Project project, String title, Map<String, String> files, BmfOracleDdl ddl) {
         super(project);
         this.project = project;
         this.files = files;
-        names = new JComboBox<>(files.keySet().toArray(new String[0]));
+        this.ddl = ddl;
+        names = files.size() > 1 ? new JComboBox<>(files.keySet().toArray(new String[0])) : null;
         setTitle(title);
         setOKButtonText("导出生成文件…");
         setCancelButtonText("关闭");
@@ -40,14 +54,26 @@ final class BmfGeneratedFilesDialog extends DialogWrapper {
         showCurrentFile();
     }
 
+    @Override protected Action[] createActions() {
+        if (ddl == null) return super.createActions();
+        // 建表预览添加单独的执行入口，仍保留原有导出和复制。
+        // Add an execution action to DDL previews while keeping export and clipboard actions available.
+        Action execute = new AbstractAction("直接执行") {
+            @Override public void actionPerformed(ActionEvent event) {
+                BmfOracleDdlDialog.open(project, ddl, this);
+            }
+        };
+        return new Action[]{getOKAction(), execute, getCancelAction()};
+    }
+
     @Override protected JComponent createCenterPanel() {
         preview.setFont(new Font(Font.MONOSPACED, Font.PLAIN, JBUI.scale(13)));
         preview.setEditable(false);
-        names.addActionListener(event -> showCurrentFile());
+        if (names != null) names.addActionListener(event -> showCurrentFile());
         JButton copy = new JButton("复制当前内容");
         copy.addActionListener(event -> CopyPasteManager.getInstance().setContents(new StringSelection(preview.getText())));
         JPanel top = new JPanel(new BorderLayout(JBUI.scale(6), 0));
-        top.add(names, BorderLayout.CENTER);
+        top.add(names == null ? new JBLabel(currentFileName()) : names, BorderLayout.CENTER);
         top.add(copy, BorderLayout.EAST);
         JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(8)));
         panel.add(top, BorderLayout.NORTH);
@@ -57,8 +83,12 @@ final class BmfGeneratedFilesDialog extends DialogWrapper {
     }
 
     private void showCurrentFile() {
-        preview.setText(files.get((String) names.getSelectedItem()));
+        preview.setText(files.get(currentFileName()));
         preview.setCaretPosition(0);
+    }
+
+    private String currentFileName() {
+        return names == null ? files.keySet().stream().findFirst().orElse("") : (String) names.getSelectedItem();
     }
 
     @Override protected void doOKAction() {

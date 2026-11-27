@@ -6,7 +6,6 @@ import com.air.nc5dev.util.exportpatcher.output.AbstractOutPutFileImpl;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import cn.hutool.core.io.FileUtil;
-import cn.hutool.core.io.file.FileNameUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.crypto.digest.MD5;
 import com.air.nc5dev.enums.NcVersionEnum;
@@ -23,6 +22,8 @@ import com.air.nc5dev.util.exportpatcher.searchs.ModuleLibFileContentSearchImpl;
 import com.air.nc5dev.util.exportpatcher.searchs.ModuleResourcesFileContentSearchImpl;
 import com.air.nc5dev.util.exportpatcher.searchs.ModuleUpmFileContentSearchImpl;
 import com.air.nc5dev.util.exportpatcher.searchs.NccloudHotwebsResourcesFileContentSearchImpl;
+import com.air.nc5dev.util.exportpatcher.SqlExportConfigFiles;
+import com.air.nc5dev.util.exportpatcher.HotwebsBuildPreview;
 import com.air.nc5dev.util.idea.LogUtil;
 import com.air.nc5dev.util.jdbc.ConnectionUtil;
 import com.air.nc5dev.vo.ExportConfigVO;
@@ -202,18 +203,34 @@ public class ExportNCPatcherUtil {
 
     public static void previewEntries(ExportContentVO options, Consumer<PatchPreviewEntry> entry) {
         collectExportFiles(options);
-        boolean[] frontendFound = {false};
+        List<PatchPreviewEntry> frontend = new ArrayList<>();
         visitPreviewCopies(options, row -> {
-            frontendFound[0] |= row.isFrontendResource();
-            entry.accept(row);
+            if (row.isFrontendResource()) frontend.add(row);
+            else entry.accept(row);
         });
         String prefix = options.isFormat4Ygj() ? "replacement/" : "";
-        if (options.isExportResources() && hasHotwebsFront(options) && !frontendFound[0]
+        if (options.isExportResources() && hasHotwebsFront(options) && (frontend.isEmpty() || options.reNpmBuild)
                 && StringUtil.isNotBlank(options.hotwebsResourcePath)) {
             File destination = NccloudHotwebsResourcesFileContentSearchImpl.outputDirectory(options);
             String path = AbstractOutPutFileImpl.relativeOutputPath(options, destination);
-            entry.accept(PatchPreviewEntry.generated("前端 dist 暂无产物，构建后重新预览以选择文件", path + "/"));
+            Map<String, Path> predicted = new LinkedHashMap<>();
+            try {
+                Path root = Path.of(options.hotwebsResourcePath).toAbsolutePath().normalize();
+                HotwebsBuildPreview.outputs(root, options.getNpmRunCommand(), options.indicator::checkCanceled)
+                        .forEach((name, source) -> predicted.put(path + "/" + name, source));
+            } catch (IOException | IllegalArgumentException | com.alibaba.fastjson.JSONException e) {
+                LogUtil.infoAndHide("读取前端构建配置失败：" + e.getMessage());
+            }
+            // 重建时用稳定的入口名替代旧哈希。 Use stable entry names instead of stale hashes when rebuilding.
+            frontend.removeIf(row -> predicted.containsKey(row.path)
+                    || predicted.containsKey(HotwebsBuildPreview.hashPlaceholder(row.path)));
+            predicted.forEach((name, source) -> entry.accept(PatchPreviewEntry.predictedFrontend(
+                    source.toFile(), name, new File(destination, name.substring(path.length() + 1)))));
+            if (predicted.isEmpty() && frontend.isEmpty()) {
+                entry.accept(PatchPreviewEntry.generated("dist 暂无产物，构建配置中也没有匹配的入口", path + "/"));
+            }
         }
+        frontend.forEach(entry);
         if (options.isExportSql()) {
             entry.accept(PatchPreviewEntry.generated("按 SQL 导出选项单独生成", prefix + "sql/全量汇总.sql"));
         }
@@ -274,14 +291,28 @@ public class ExportNCPatcherUtil {
     }
 
     public static void exportSelected(ExportContentVO options, Map<String, String> selection) throws IOException {
+        exportSelected(options, selection, java.util.Collections.emptySet());
+    }
+
+    public static void exportSelected(ExportContentVO options, Map<String, String> selection,
+                                      Set<String> predicted) throws IOException {
         // 重新解析同一批路径，确认构建后源文件仍然匹配，再执行任何补丁写入。
         // Resolve the same destinations again and validate the selected sources before writing any files.
         options.getOutFiles().clear();
         collectExportFiles(options);
         Map<String, PatchPreviewEntry> matched = new LinkedHashMap<>();
+        Set<String> ambiguous = new HashSet<>();
         visitPreviewCopies(options, entry -> {
-            if (entry.source.equals(selection.get(entry.path))) matched.putIfAbsent(entry.path, entry);
+            if (entry.source.equals(selection.get(entry.path)) && !predicted.contains(entry.path)) {
+                matched.putIfAbsent(entry.path, entry);
+            }
+            if (!entry.isFrontendResource()) return;
+            String expected = predicted.contains(entry.path) ? entry.path : HotwebsBuildPreview.hashPlaceholder(entry.path);
+            if (predicted.contains(expected) && matched.putIfAbsent(expected, entry) != null) ambiguous.add(expected);
         });
+        if (!ambiguous.isEmpty()) {
+            throw new IOException("构建生成了多个同名入口产物，请重新预览后选择：" + ambiguous.iterator().next());
+        }
         if (matched.size() != selection.size()) {
             List<String> missing = new ArrayList<>(selection.keySet());
             missing.removeAll(matched.keySet());
@@ -574,7 +605,23 @@ public class ExportNCPatcherUtil {
      * @param contentVO
      */
     public static void reBuildNCCSqlFiles(ExportContentVO contentVO) {
-        HashMap<String, Module> moduleHomeDir2ModuleMap = contentVO.getModuleHomeDir2ModuleMap();
+        if (contentVO.selectedSqlConfigFiles != null && contentVO.selectedSqlConfigFiles.isEmpty()) return;
+        // 先确定本次 XML 范围，零项时不打开数据库。 Resolve this run's XML scope before opening a connection.
+        Map<Module, List<File>> configsByModule = new LinkedHashMap<>();
+        List<Module> modules = new ArrayList<>(contentVO.getSelectExportModules());
+        modules.sort(java.util.Comparator.comparing(Module::getName));
+        for (Module candidate : modules) {
+            contentVO.indicator.checkCanceled();
+            if (contentVO.isSelectExport() && !contentVO.getModuleDirPath2ModuleMap().containsValue(candidate)) continue;
+            List<File> configs = SqlExportConfigFiles.find(candidate);
+            if (contentVO.selectedSqlConfigFiles != null) {
+                configs.removeIf(file -> !contentVO.selectedSqlConfigFiles.contains(
+                        SqlExportConfigFiles.selectionKey(candidate.getName(), SqlExportConfigFiles.key(file))));
+            }
+            if (!configs.isEmpty()) configsByModule.put(candidate, configs);
+        }
+        if (configsByModule.isEmpty()) return;
+
         File sqldir = new File(new File(contentVO.getOutPath()).getParentFile(), "sql");
         ArrayList<File> moduleOneSqls = new ArrayList<>();
         //已存在的sql
@@ -598,64 +645,14 @@ public class ExportNCPatcherUtil {
                 return;
             }
 
-            for (String modulePath : moduleHomeDir2ModuleMap.keySet()) {
-                if (contentVO.indicator.isCanceled()) {
-                    return;
-                }
+            for (Map.Entry<Module, List<File>> configEntry : configsByModule.entrySet()) {
+                contentVO.indicator.checkCanceled();
+                Module currentModule = configEntry.getKey();
+                module = currentModule.getName();
+                List<File> fs = configEntry.getValue();
+                Set<String> usedNames = new HashSet<>();
 
-                if (!contentVO.getSelectExportModules().contains(moduleHomeDir2ModuleMap.get(modulePath))) {
-                    //需要跳过的模块
-                    continue;
-                }
-
-                if (contentVO.isSelectExport()
-                        && !contentVO.getModuleDirPath2ModuleMap().values().contains(moduleHomeDir2ModuleMap.get(modulePath))) {
-                    //需要跳过的模块
-                    continue;
-                }
-
-                module = modulePath;
-
-                File script = new File(modulePath, "script");
-                if (!script.isDirectory() || script.listFiles().length < 1) {
-                    continue;
-                }
-
-                ArrayList<File> fs = Lists.newArrayList();
-                File conf = new File(script, "conf");
-
-                if (conf.isDirectory()) {
-                    File[] files = conf.listFiles();
-                    if (files != null) {
-                        for (File f : files) {
-                            if (contentVO.indicator.isCanceled()) {
-                                return;
-                            }
-
-                            if (f.isFile() && f.getName().toLowerCase().endsWith(".xml")) {
-                                fs.add(f);
-                            }
-                        }
-                    }
-                }
-
-                File initdata = new File(conf, "initdata");
-                if (initdata.isDirectory()) {
-                    File[] files = initdata.listFiles();
-                    if (files != null) {
-                        for (File f : files) {
-                            if (contentVO.indicator.isCanceled()) {
-                                return;
-                            }
-
-                            if (f.isFile() && f.getName().toLowerCase().endsWith(".xml")) {
-                                fs.add(f);
-                            }
-                        }
-                    }
-                }
-
-                File moduleSqlDir = new File(sqldir, moduleHomeDir2ModuleMap.get(modulePath).getName());
+                File moduleSqlDir = new File(sqldir, module);
                 StringBuilder txt = new StringBuilder(80_0000);
 
                 //根据模块 合并SQL文件们
@@ -673,17 +670,21 @@ public class ExportNCPatcherUtil {
                         List<ItemsItemVO> vs = ItemsItemVO.read(con
                                 , f
                                 , contentVO.getProject()
-                                , contentVO.moduleHomeDir2ModuleMap.get(modulePath));
+                                , currentModule);
                         if (com.air.nc5dev.util.CollUtil.isNotEmpty(vs)) {
                             if (txt.length() > 0) {
                                 txt.delete(0, txt.length());
                             }
 
-                            moduleSqlOne = new File(moduleSqlDir
-                                    , moduleHomeDir2ModuleMap.get(modulePath).getName() + '_'
-                                    + StringUtil.removeAll(FileNameUtil.getName(f), ".xml")
-                                    + ".sql");
-                            moduleSqlOne.deleteOnExit();
+                            String name = f.getName().substring(0, f.getName().length() - 4);
+                            String base = module + '_' + name;
+                            String unique = base;
+                            // conf 与 initdata 的同名 XML 都要保留。 Preserve both outputs when configs share a filename.
+                            int ordinal = 2;
+                            while (!usedNames.add(unique.toLowerCase(java.util.Locale.ROOT))) {
+                                unique = base + '_' + ordinal++;
+                            }
+                            moduleSqlOne = new File(moduleSqlDir, unique + ".sql");
                             moduleOneSqls.add(moduleSqlOne);
 
                             for (ItemsItemVO itemVO : vs) {
@@ -705,29 +706,29 @@ public class ExportNCPatcherUtil {
             }
 
             //合并成完全一个文件
+            if (moduleOneSqls.isEmpty()) return;
             File sqlOne = new File(sqldir, "全量汇总.sql");
-            sqlOne.deleteOnExit();
+            FileUtil.writeUtf8String("", sqlOne);
             for (File moduleOneSql : moduleOneSqls) {
                 FileUtil.appendUtf8String("\n-- 模块SQL:  " + moduleOneSql.getPath() + "\n"
                         + FileUtil.readUtf8String(moduleOneSql)
                         + "\n\n\n\n\n", sqlOne);
             }
 
-            if (contentVO.onleyFullSql) {
-                File[] fs = sqlOne.getParentFile().listFiles();
-                for (File f : fs) {
-                    if (f.getName().equals(sqlOne.getName())) {
-                        continue;
+            if (contentVO.onleyFullSql && sqlOne.isFile()) {
+                // 只清理本次生成的模块脚本。 Remove only the intermediate scripts written by this export.
+                for (File script : moduleOneSqls) {
+                    Files.deleteIfExists(script.toPath());
+                    try {
+                        Files.deleteIfExists(script.getParentFile().toPath());
+                    } catch (java.nio.file.DirectoryNotEmptyException ignored) {
+                        // 模块目录仍有其他脚本。 The module directory still contains other scripts.
                     }
-                    FileUtil.del(f);
                 }
             }
-        } catch (SQLException e) {
-            e.printStackTrace();
-            LogUtil.error("重建导出SQL:" + e.toString() + ",模块:" + module, e);
-        } catch (ClassNotFoundException e) {
-            e.printStackTrace();
-            LogUtil.error("重建导出SQL:" + e.toString() + ",模块:" + module, e);
+        } catch (SQLException | IOException | ClassNotFoundException e) {
+            throw new IllegalStateException("重建导出 SQL 失败" + (module == null ? "" : "，模块 " + module)
+                    + "：" + e.getMessage(), e);
         } finally {
             IoUtil.close(con);
         }

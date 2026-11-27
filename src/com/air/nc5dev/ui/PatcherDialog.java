@@ -43,6 +43,7 @@ import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.components.JBTextField;
+import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 import lombok.AllArgsConstructor;
@@ -114,6 +115,7 @@ public class PatcherDialog extends DialogWrapper {
     private JTextField textField_hotwebsProject;
     private JTextField textField_savePath;
     private JTextField textField_npmRun;
+    private PatchSqlConfigPanel sqlConfigPanel;
     JBCheckBox filtersql;
     JBCheckBox rebuild;
     JComboBox dataSourceIndex;
@@ -204,6 +206,7 @@ public class PatcherDialog extends DialogWrapper {
     }
 
     private void previewPatch() {
+        if (awaitSqlConfig()) return;
         ExportContentVO options = getFromUI();
         if (options == null) {
             Messages.showErrorDialog(event.getProject(), "请输入补丁导出位置", "预览补丁");
@@ -224,9 +227,20 @@ public class PatcherDialog extends DialogWrapper {
                     List<PatchPreviewEntry> entries = new ArrayList<>(files.values());
                     PatchPreviewDialog preview = new PatchPreviewDialog(event.getProject(), entries, options.exportSql,
                             options.exportResources && options.reNpmBuild, selection -> {
-                        boolean frontendSelected = entries.stream().anyMatch(entry -> entry.isFrontendResource()
-                                && entry.source.equals(selection.get(entry.path)));
-                        return startExport(options, selection, frontendSelected);
+                        Set<String> predicted = new LinkedHashSet<>();
+                        boolean frontendSelected = false;
+                        for (PatchPreviewEntry entry : entries) {
+                            if (!entry.isFrontendResource() || !entry.source.equals(selection.get(entry.path))) continue;
+                            frontendSelected = true;
+                            if (entry.predicted) predicted.add(entry.path);
+                        }
+                        if (!predicted.isEmpty() && !options.reNpmBuild) {
+                            int choice = Messages.showDialog(event.getProject(),
+                                    "勾选的前端入口需要运行构建。构建会清理 hotwebs/dist，是否继续？",
+                                    "构建前端", new String[]{"构建并导出", "取消"}, 1, Messages.getQuestionIcon());
+                            if (choice != 0) return false;
+                        }
+                        return startExport(options, selection, frontendSelected, predicted);
                     });
                     preview.show();
                     if (preview.isOK()) close(CANCEL_EXIT_CODE);
@@ -258,6 +272,11 @@ public class PatcherDialog extends DialogWrapper {
         contentPane = tabs;
         tabs.addTab("基本信息", scrollForm(createBasicForm().atTop()));
         tabs.addTab("前端和SQL脚本", scrollForm(createFrontendAndSqlForm().atTop()));
+        sqlConfigPanel = new PatchSqlConfigPanel(event.getProject(), this::isDisposed);
+        tabs.addTab("数据库脚本配置", sqlConfigPanel);
+        tabs.addChangeListener(e -> {
+            if (tabs.getSelectedComponent() == sqlConfigPanel) sqlConfigPanel.loadOnce();
+        });
         tabs.addTab("补丁结构", scrollForm(createStructureForm()));
         tabs.addTab("云管家补丁信息", scrollForm(createCloudPatchForm().atTop()));
     }
@@ -370,7 +389,7 @@ public class PatcherDialog extends DialogWrapper {
         heads.add("路径");
         heads.add("备注");
         defaultTableModel = new DefaultTableModel(heads, 0);
-        selectTable = new JBTable(defaultTableModel);
+        selectTable = new AutoFitJBTable(defaultTableModel);
         selectTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         selectTable.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this, selectTable));
         // 对每一列设置单元格渲染器
@@ -396,7 +415,7 @@ public class PatcherDialog extends DialogWrapper {
         heads.add("生成jar文件");
         heads.add("路径");
         selectModuleTableTableModel = new DefaultTableModel(heads, 0);
-        selectModuleTable = new JBTable(selectModuleTableTableModel);
+        selectModuleTable = new AutoFitJBTable(selectModuleTableTableModel);
         selectModuleTable.getEmptyText().setText("当前项目没有可导出的模块");
         selectModuleTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
         selectModuleTable.addMouseListener(new MySelectFileTableMouseAdpaterImpl(this, selectModuleTable));
@@ -680,6 +699,7 @@ public class PatcherDialog extends DialogWrapper {
         contentVO.event = event;
         contentVO.filtersql = filtersql.isSelected();
         contentVO.rebuildsql = rebuild.isSelected();
+        if (contentVO.rebuildsql) contentVO.selectedSqlConfigFiles = sqlConfigPanel.checkedConfigs();
         contentVO.reWriteSourceFile = reWriteSourceFile.isSelected();
         contentVO.reNpmBuild = reNpmBuild.isSelected();
         contentVO.deleteDir = deleteDir.isSelected();
@@ -1118,11 +1138,19 @@ public class PatcherDialog extends DialogWrapper {
      * @return void
      */
     public void onOK() {
+        if (awaitSqlConfig()) return;
         ExportContentVO options = getFromUI();
-        if (options != null && startExport(options, null, false)) dispose();
+        if (options != null && startExport(options, null, false, Collections.emptySet())) dispose();
     }
 
-    private boolean startExport(ExportContentVO contentVO, Map<String, String> selection, boolean frontendSelected) {
+    private boolean awaitSqlConfig() {
+        if (!rebuild.isSelected() || !exportSql.isSelected() || !sqlConfigPanel.isLoading()) return false;
+        Messages.showInfoMessage(event.getProject(), "请等数据库脚本配置扫描完成后再继续。", "数据库脚本配置");
+        return true;
+    }
+
+    private boolean startExport(ExportContentVO contentVO, Map<String, String> selection, boolean frontendSelected,
+                                Set<String> predicted) {
         if (isRuning) {
             LogUtil.error("上一次导出任务还未处理完，请稍后再试!");
             return false;
@@ -1137,7 +1165,8 @@ public class PatcherDialog extends DialogWrapper {
                 contentVO.getOutFiles().clear();
             }
 
-            if (contentVO.rebuildsql && contentVO.exportSql && contentVO.temporaryDataSource != null) {
+            if (contentVO.rebuildsql && contentVO.exportSql && contentVO.temporaryDataSource != null
+                    && (contentVO.selectedSqlConfigFiles == null || !contentVO.selectedSqlConfigFiles.isEmpty())) {
                 ConnectionUtil.initDataSourceClass(contentVO.temporaryDataSource, event.getProject(), contentPane);
             }
 
@@ -1157,7 +1186,7 @@ public class PatcherDialog extends DialogWrapper {
                     try {
                         // 仅勾选导出时，选中了前端文件才执行已有的重建选项。
                         // For checked exports, rebuild only if the selection contains frontend files.
-                        if (contentVO.exportResources && contentVO.reNpmBuild &&
+                        if (contentVO.exportResources && (contentVO.reNpmBuild || !predicted.isEmpty()) &&
                                 (selection == null || frontendSelected) && !contentVO.indicator.isCanceled()) {
                             //你懂得！
                             reBuildNpmPatcther(contentVO, indicator);
@@ -1165,7 +1194,7 @@ public class PatcherDialog extends DialogWrapper {
 
                         if (!contentVO.indicator.isCanceled()) {
                             if (selection == null) ExportNCPatcherUtil.export(contentVO);
-                            else ExportNCPatcherUtil.exportSelected(contentVO, selection);
+                            else ExportNCPatcherUtil.exportSelected(contentVO, selection, predicted);
                         }
 
                         indicator.checkCanceled();
