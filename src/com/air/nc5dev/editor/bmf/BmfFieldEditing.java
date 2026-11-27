@@ -345,8 +345,10 @@ final class BmfFieldEditing {
         }
         row.addAttribute("dbtype", type.getDbtype());
         row.addAttribute("fieldType", type.getFieldType());
-        row.addAttribute("length", length);
-        row.addAttribute("precise", precision);
+        // setType 已按新规则补过默认值；这里只补它未覆盖的基础类型，不覆盖已有输入。
+        // setType has already filled its defaults; fill only the remaining base types and keep existing values.
+        if (attr(row, "length").isBlank() && !length.isEmpty()) row.addAttribute("length", length);
+        if (attr(row, "precise").isBlank() && !precision.isEmpty()) row.addAttribute("precise", precision);
         if (type == PropertyDataTypeEnum.BS000010000100001058) row.addAttribute("forLocale", "true");
     }
 }

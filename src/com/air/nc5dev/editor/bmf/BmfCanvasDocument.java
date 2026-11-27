@@ -1,22 +1,15 @@
 package com.air.nc5dev.editor.bmf;
 
+import com.air.nc5dev.util.meta.BmfValidationUtil;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import org.dom4j.Document;
 import org.dom4j.Element;
-import com.air.nc5dev.util.meta.BmfValidationUtil;
 
-import java.awt.Point;
+import java.awt.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 /**
  * 保留原始 BMF 文档结构，仅修改画板操作涉及的节点和属性。
@@ -100,11 +93,13 @@ final class BmfCanvasDocument {
     long nextVersion() {
         // 保存的是新版草稿，采用文件和已合并数据库版本中的较大值后再递增。
         // Each save advances the newer of the file and the database version already merged into the draft.
-        return Math.addExact(Math.max(importedDatabaseVersion, BmfDatabaseMetadata.versionNumber(attr(root, "version"), "文件")), 1);
+        return Math.addExact(Math.max(importedDatabaseVersion, BmfDatabaseMetadata.versionNumber(attr(root,
+                "version"), "文件")), 1);
     }
 
     // 用持久标识和业务编码识别同一对象，只补新增节点和成员，保留本地定义、顺序及编辑草稿。
-    // Match by persisted ID and business code and append only additions, preserving local definitions, order, and draft edits.
+    // Match by persisted ID and business code and append only additions, preserving local definitions, order, and
+    // draft edits.
     Additions mergeDatabaseAdditions(BmfCanvasDocument remote, long version) {
         if (!attr(root, "id").equals(attr(remote.root, "id"))) {
             throw new IllegalArgumentException("数据库和文件的组件 ID 不一致");
@@ -137,7 +132,8 @@ final class BmfCanvasDocument {
                     if (isEntity(copy)) rewriteType(field, translatedIds, usedTypes);
                 }
                 Element interfaces = copy.element("busiitfs");
-                if (interfaces != null) interfaces.elements("itfid").forEach(entry -> usedTypes.add(entry.getTextTrim()));
+                if (interfaces != null)
+                    interfaces.elements("itfid").forEach(entry -> usedTypes.add(entry.getTextTrim()));
                 move(copy, new Point(28 + importedNodes % 4 * 228, firstImportRow + importedNodes / 4 * 128));
                 importedNodes++;
                 section(root, "celllist").add(copy);
@@ -162,7 +158,8 @@ final class BmfCanvasDocument {
             target.elements("dependfile").forEach(entry -> existing.add(attr(entry, "entityid")));
             for (Element entry : dependencies.elements("dependfile")) {
                 String id = attr(entry, "entityid");
-                if (usedTypes.contains(id) && !localById.containsKey(id) && existing.add(id)) target.add(entry.createCopy());
+                if (usedTypes.contains(id) && !localById.containsKey(id) && existing.add(id))
+                    target.add(entry.createCopy());
             }
         }
         if (additions.hasChanges()) importedDatabaseVersion = Math.max(importedDatabaseVersion, version);
@@ -237,7 +234,9 @@ final class BmfCanvasDocument {
         int fields;
         int enumValues;
 
-        boolean hasChanges() { return entities + enums + fields + enumValues > 0; }
+        boolean hasChanges() {
+            return entities + enums + fields + enumValues > 0;
+        }
     }
 
     List<Element> items(Element node) {
@@ -337,7 +336,8 @@ final class BmfCanvasDocument {
 
     Element addReference(BmfTypePicker.Type type, Point at) {
         for (Element node : nodes()) {
-            if (type.id.equals(attr(node, "id")) || (isReference(node) && type.id.equals(attr(node, "refId")))) return node;
+            if (type.id.equals(attr(node, "id")) || (isReference(node) && type.id.equals(attr(node, "refId"))))
+                return node;
         }
         Element ref = section(root, "celllist").addElement("Reference");
         defaults(ref);
@@ -410,6 +410,63 @@ final class BmfCanvasDocument {
         element.addAttribute("typeName", type.getTypeName());
         element.addAttribute("dbtype", type.getDbtype());
         if ("attribute".equals(element.getName())) element.addAttribute("fieldType", type.getFieldType());
+        fillTypeDefaults(element, type);
+    }
+
+    /**
+     * 只在 length / precise 尚未设置时按类型补默认值，避免覆盖数据库导入或用户手工填写的值。
+     * Fill length / precise defaults only when absent, so imported or user-entered values survive.
+     */
+    private static void fillTypeDefaults(Element element, PropertyDataTypeEnum type) {
+        if (attr(element, "length").isBlank()) {
+            String length = defaultLength(element, type);
+            if (!length.isEmpty()) element.addAttribute("length", length);
+        }
+        if (isNumeric(type) && attr(element, "precise").isBlank()) {
+            element.addAttribute("precise", "8");
+        }
+    }
+
+    private static String defaultLength(Element element, PropertyDataTypeEnum type) {
+        // 引用字段存放被引用对象的主键，与 UFID 一样按 20 位处理。
+        if ("REF".equalsIgnoreCase(attr(element, "dataTypeStyle"))) return "20";
+        switch (type) {
+            case BS000010000100001051: // UFID
+            case TEXT:                // 文本
+            case TEXT_MDD:            // 多语文本
+                return "20";
+            case BS000010000100001056: // 自定义项
+            case BS000010000100001059: // 自由项
+                return "500";
+            case BIGTEXT: // 大文本
+                return "4000";
+            case BS000010000100001031: // UFDouble
+            case BS000010000100001040: // BigDecimal
+            case BS000010000100001052: // UFMoney
+            case NUMBER:               // 数值
+                return "28";
+            case BS000010000100001004: // Integer
+            case INTTYPE:
+            case SHORTTYPE:
+            case LONGTYPE:
+            case SINGLEOPTION_INT:
+            case MULTIPLEOPTION_INT:
+                return "28";
+            default:
+                return "";
+        }
+    }
+
+    private static boolean isNumeric(PropertyDataTypeEnum type) {
+        switch (type) {
+            case BS000010000100001031:
+            case BS000010000100001040:
+            case BS000010000100001052:
+            case NUMBER:
+                return true;
+            default:
+                return false;
+        }
     }
 
     private int nextSequence(Element node) {
@@ -451,10 +508,22 @@ final class BmfCanvasDocument {
         return name.isBlank() ? attr(element, "name") : name;
     }
 
-    static boolean isEntity(Element element) { return "entity".equalsIgnoreCase(element.getName()); }
-    static boolean isEnum(Element element) { return "Enumerate".equalsIgnoreCase(element.getName()); }
-    static boolean isReference(Element element) { return "Reference".equalsIgnoreCase(element.getName()); }
-    static boolean isNote(Element element) { return "notecell".equalsIgnoreCase(element.getName()); }
+    static boolean isEntity(Element element) {
+        return "entity".equalsIgnoreCase(element.getName());
+    }
+
+    static boolean isEnum(Element element) {
+        return "Enumerate".equalsIgnoreCase(element.getName());
+    }
+
+    static boolean isReference(Element element) {
+        return "Reference".equalsIgnoreCase(element.getName());
+    }
+
+    static boolean isNote(Element element) {
+        return "notecell".equalsIgnoreCase(element.getName());
+    }
+
     static boolean isInterface(Element element) {
         String tag = element.getName().toLowerCase(java.util.Locale.ROOT);
         return Set.of("busiiterface", "busininterface", "busiitf", "businessinterface").contains(tag);
