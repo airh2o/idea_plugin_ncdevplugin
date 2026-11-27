@@ -42,6 +42,7 @@ final class BmfCanvasRelations {
         Element field = BmfAttributePath.fieldById(source, attr(link, "srcAttributeid"));
         if (field != null && !attr(field, "id").equals(attr(source, "keyAttributeId"))) {
             field.addAttribute("dataTypeStyle", value.contains("n") ? "ARRAY" : "REF");
+            if (Tool.AGGREGATE.tag.equalsIgnoreCase(link.getName())) BmfFieldEditing.applyAggregateDefaults(field);
         }
         return true;
     }
@@ -65,9 +66,7 @@ final class BmfCanvasRelations {
         Element key = BmfAttributePath.fieldById(source, attr(source, "keyAttributeId"));
         if (key != null) field.addAttribute("fieldName", attr(key, "fieldName"));
         if (Tool.AGGREGATE.tag.equalsIgnoreCase(link.getName())) {
-            field.addAttribute("accessStrategy", "nc.md.model.access.BodyOfAggVOAccessor");
-            field.addAttribute("dbtype", "");
-            field.addAttribute("dynamic", "true");
+            BmfFieldEditing.applyAggregateDefaults(field);
         }
         return true;
     }
@@ -122,9 +121,7 @@ final class BmfCanvasRelations {
             if (tool == Tool.AGGREGATE) {
                 field.addAttribute("fieldName", attr(parentKey, "fieldName"));
                 field.addAttribute("dataTypeStyle", multiplicity.endsWith("n") ? "ARRAY" : "SINGLE");
-                field.addAttribute("accessStrategy", "nc.md.model.access.BodyOfAggVOAccessor");
-                field.addAttribute("dbtype", "");
-                field.addAttribute("dynamic", "true");
+                BmfFieldEditing.applyAggregateDefaults(field);
             }
             relationshipField = attr(field, "id");
         }

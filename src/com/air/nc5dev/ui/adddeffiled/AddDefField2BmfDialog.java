@@ -787,7 +787,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
         String xml = doc.asXML();
         // 快速编辑同样确认本地保存，确认期间若文件变更则中止写入。
         // Confirm local quick-edit saves too, and reject any file changes made while the prompt was open.
-        if (BmfSaveValidationDialog.confirm(project, xml, legacyTypes, List.of()) == BmfSaveValidationDialog.Decision.CANCEL) return;
+        if (BmfSaveValidationDialog.confirm(project, bmf, xml, legacyTypes, List.of()) == BmfSaveValidationDialog.Decision.CANCEL) return;
         IOException[] failure = new IOException[1];
         WriteCommandAction.runWriteCommandAction(project, () -> {
             try {

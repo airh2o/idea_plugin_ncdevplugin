@@ -5,18 +5,15 @@ import com.air.nc5dev.util.meta.BmfAttributePath;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
 import org.dom4j.Element;
 
-import javax.swing.DefaultCellEditor;
-import javax.swing.AbstractCellEditor;
-import javax.swing.DefaultComboBoxModel;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JTable;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.table.TableCellEditor;
+import javax.swing.table.DefaultTableCellRenderer;
 import java.awt.Component;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -24,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.label;
@@ -36,13 +34,11 @@ final class BmfCanvasDetails {
     private final JBTable objects = new AutoFitJBTable();
     private final JBTextArea source = new JBTextArea();
     private final Runnable changed;
-    private final Consumer<String> status;
     private final List<Mapping> rows = new ArrayList<>();
     private Element entity;
 
-    BmfCanvasDetails(BmfCanvasDocument document, Consumer<String> status, Runnable changed) {
+    BmfCanvasDetails(BmfCanvasDocument document, Runnable changed) {
         this.document = document;
-        this.status = status;
         this.changed = changed;
         mappings = new JButtonPanel(mapTable, this::autoMap);
         references.setAutoCreateRowSorter(true);
@@ -103,9 +99,19 @@ final class BmfCanvasDetails {
                     mapping.xml == null ? "" : attr(mapping.xml, "attrpath")});
         }
         mapTable.setModel(model);
-        mapTable.getColumnModel().getColumn(2).setCellEditor(new BmfLazyCellEditor(() ->
-                new DefaultCellEditor(new JComboBox<>(choices.toArray(new FieldChoice[0]))), false, status));
-        mapTable.getColumnModel().getColumn(3).setCellEditor(new BmfLazyCellEditor(ExtendedMappingEditor::new, false, status));
+        // 复用字段表的菜单式下拉，避免主题缺少 Swing 滚动条委托时退成只读文本。
+        // Reuse the field table's dropdown menu so missing Swing scrollbar delegates cannot disable editing.
+        mapTable.getColumnModel().getColumn(2).setCellEditor(new MappingChoiceEditor(choices));
+        mapTable.getColumnModel().getColumn(3).setCellEditor(new ExtendedMappingEditor());
+        var choiceRenderer = new DefaultTableCellRenderer() {
+            @Override public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
+                                                                     boolean focused, int row, int column) {
+                Object label = table.isCellEditable(row, column) ? Objects.toString(value, "") + "  ▾" : value;
+                return super.getTableCellRendererComponent(table, label, selected, focused, row, column);
+            }
+        };
+        mapTable.getColumnModel().getColumn(2).setCellRenderer(choiceRenderer);
+        mapTable.getColumnModel().getColumn(3).setCellRenderer(choiceRenderer);
         mapTable.getColumnModel().getColumn(3).setHeaderValue("映射扩展属性");
         mapTable.getTableHeader().setToolTipText("先在「映射属性」选择指向子实体的属性，再双击「映射扩展属性」选子字段");
         mapTable.getEmptyText().setText("此实体暂无业务接口属性映射");
@@ -180,31 +186,37 @@ final class BmfCanvasDetails {
         return true;
     }
 
-    private final class ExtendedMappingEditor extends AbstractCellEditor implements TableCellEditor {
-        private final JComboBox<FieldChoice> choices = new JComboBox<>();
-        private boolean preparing;
-
-        ExtendedMappingEditor() {
-            choices.addActionListener(event -> { if (!preparing) stopCellEditing(); });
+    private static class MappingChoiceEditor extends BmfCanvasPanel.ChoiceEditor<FieldChoice> {
+        MappingChoiceEditor(List<FieldChoice> choices) {
+            super(choices, FieldChoice::toString);
         }
 
-        @Override public Object getCellEditorValue() { return choices.getSelectedItem(); }
+        @Override void showOptions(List<FieldChoice> options, Function<FieldChoice, String> label,
+                                   Consumer<FieldChoice> apply) {
+            // 大实体的数百个字段需要可滚动列表。 Large entities need a scrollable field picker.
+            JBPopupFactory.getInstance().createPopupChooserBuilder(options).setVisibleRowCount(12)
+                    .setItemChosenCallback(apply::accept).createPopup().showUnderneathOf(choice);
+        }
+    }
+
+    private final class ExtendedMappingEditor extends MappingChoiceEditor {
+        private Mapping mapping;
+
+        ExtendedMappingEditor() {
+            super(List.of());
+        }
 
         @Override public Component getTableCellEditorComponent(JTable table, Object value, boolean selected, int row, int column) {
-            Mapping mapping = rows.get(table.convertRowIndexToModel(row));
+            mapping = rows.get(table.convertRowIndexToModel(row));
+            return super.getTableCellEditorComponent(table, value, selected, row, column);
+        }
+
+        @Override List<FieldChoice> options() {
             List<FieldChoice> candidates = new ArrayList<>();
             candidates.add(new FieldChoice("", "不映射子字段"));
             childFields(mapping).forEach(field -> candidates.add(
                     new FieldChoice(attr(field, "id"), caption(field) + " (" + attr(field, "name") + ")")));
-            String current = mapping.xml == null ? "" : attr(mapping.xml, "attrpathid");
-            preparing = true;
-            try {
-                choices.setModel(new DefaultComboBoxModel<>(candidates.toArray(new FieldChoice[0])));
-                choices.setSelectedItem(candidates.stream().filter(choice -> choice.id.equals(current)).findFirst().orElse(candidates.get(0)));
-            } finally {
-                preparing = false;
-            }
-            return choices;
+            return candidates;
         }
     }
 

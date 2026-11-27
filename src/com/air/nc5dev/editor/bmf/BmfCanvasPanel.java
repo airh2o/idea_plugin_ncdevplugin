@@ -14,6 +14,7 @@ import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import com.air.nc5dev.vo.meta.PropertyDTO;
 import com.air.nc5dev.vo.NCDataSourceVO;
 import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.icons.AllIcons;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
@@ -39,6 +40,7 @@ import javax.swing.BoxLayout;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.Icon;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -135,9 +137,13 @@ final class BmfCanvasPanel extends JPanel {
             int row = rowAtPoint(event.getPoint());
             int column = columnAtPoint(event.getPoint());
             if (row < 0 || column < 0) return null;
-            if (isFieldSelection() && convertColumnIndexToModel(column) == 3) {
+            if (isFieldSelection() && convertColumnIndexToModel(column) == fieldColumn("dataType")) {
                 Element item = rowModel.items.get(convertRowIndexToModel(row));
                 return referenceTooltip(attr(item, "dataType"));
+            }
+            if (isFieldSelection() && convertColumnIndexToModel(column) == 0) {
+                Element item = rowModel.items.get(convertRowIndexToModel(row));
+                return isPrimaryField(item) ? "主键" : "属性";
             }
             Object value = getValueAt(row, column);
             return value == null ? null : value.toString();
@@ -166,7 +172,7 @@ final class BmfCanvasPanel extends JPanel {
         this.changed = changed;
         this.activeEditor = activeEditor;
         graph = new BmfCanvasGraph(document, node -> select(node, false), this::markChanged, this::nodeTooltip);
-        detailViews = new BmfCanvasDetails(document, status::setText, () -> {
+        detailViews = new BmfCanvasDetails(document, () -> {
             markChanged();
             Element selected = selection;
             SwingUtilities.invokeLater(() -> {
@@ -661,9 +667,18 @@ final class BmfCanvasPanel extends JPanel {
         if (isFieldSelection()) {
             // 使用菜单式单元格，Swing 下拉框出错时用户仍可选择类型、引用和参照名称。
             // Use menu-based editors so broken Swing combo popups cannot remove type and reference choices.
-            table.getColumnModel().getColumn(3).setCellEditor(new TypeEditor());
-            table.getColumnModel().getColumn(2).setCellEditor(new ChoiceEditor<>(List.of(BmfFieldEditing.STYLES), Function.identity()));
-            table.getColumnModel().getColumn(9).setCellEditor(new RefNameEditor());
+            var indicator = table.getColumnModel().getColumn(0);
+            indicator.setMaxWidth(JBUI.scale(30));
+            indicator.setPreferredWidth(JBUI.scale(30));
+            table.getColumnModel().getColumn(fieldColumn("dataType")).setCellEditor(new TypeEditor());
+            table.getColumnModel().getColumn(fieldColumn("refModelName")).setCellEditor(new RefNameEditor());
+            table.getColumnModel().getColumn(fieldColumn("defaultValue")).setCellEditor(new DefaultValueEditor());
+            var strategies = BmfFieldEditing.accessStrategies(project);
+            for (String key : FIELD_KEYS) {
+                List<String> choices = BmfFieldEditing.choices(key, strategies);
+                if (!choices.isEmpty()) table.getColumnModel().getColumn(fieldColumn(key)).setCellEditor(
+                        new ChoiceEditor<>(choices, value -> value.isEmpty() ? "未设置" : value));
+            }
         }
         applyFilter();
         detailTitle.setText(selection == null ? "组件 · " + BmfCanvasDocument.label(document.root)
@@ -1099,7 +1114,7 @@ final class BmfCanvasPanel extends JPanel {
             return;
         }
         BmfFieldBatchEditDialog dialog = new BmfFieldBatchEditDialog(project, file, document, document.items(selection),
-                selected, this::loadRefInfo);
+                selected, this::loadRefInfo, this::enumDefaults);
         if (!dialog.showAndGet() || !dialog.apply()) return;
         markChanged();
         refreshRows();
@@ -1423,6 +1438,15 @@ final class BmfCanvasPanel extends JPanel {
         return button;
     }
 
+    private static int fieldColumn(String key) {
+        return java.util.Arrays.asList(FIELD_KEYS).indexOf(key) + 1;
+    }
+
+    private boolean isPrimaryField(Element item) {
+        String id = attr(item, "id");
+        return !id.isBlank() && id.equals(attr(selection, "keyAttributeId")) || Boolean.parseBoolean(attr(item, "isKey"));
+    }
+
     private final class RowModel extends AbstractTableModel {
         List<Element> items = List.of();
 
@@ -1430,38 +1454,51 @@ final class BmfCanvasPanel extends JPanel {
         private String[] headers() { return isFieldSelection() ? FIELD_HEADERS : ENUM_HEADERS; }
 
         @Override public int getRowCount() { return items.size(); }
-        int rankColumn() { return headers().length; }
+        int rankColumn() { return headers().length + offset(); }
+        private int offset() { return isFieldSelection() ? 1 : 0; }
         @Override public int getColumnCount() { return rankColumn() + 1; }
-        @Override public String getColumnName(int column) { return column == rankColumn() ? "" : headers()[column]; }
+        @Override public String getColumnName(int column) {
+            return column < offset() || column == rankColumn() ? "" : headers()[column - offset()];
+        }
         @Override public boolean isCellEditable(int row, int column) {
-            return selection != null && (isFieldSelection() || isEnum(selection));
+            return column >= offset() && column < rankColumn() && selection != null && file.isWritable()
+                    && (isFieldSelection() || isEnum(selection));
         }
         @Override public Class<?> getColumnClass(int column) {
             if (column == rankColumn()) return Integer.class;
-            String key = keys()[column];
-            return "hidden".equals(key) || "isNullable".equals(key) ? Boolean.class : Object.class;
+            if (column < offset()) return Icon.class;
+            String key = keys()[column - offset()];
+            return BmfFieldEditing.isFlag(key) || "hidden".equals(key) ? Boolean.class : Object.class;
         }
         @Override public Object getValueAt(int row, int column) {
             if (column == rankColumn()) {
                 if (fieldQuery.isEmpty()) return 0;
                 Object[] values = new Object[rankColumn()];
-                for (int i = 0; i < values.length; i++) values[i] = getValueAt(row, i);
+                for (int i = offset(); i < values.length; i++) values[i] = getValueAt(row, i);
                 return fieldQuery.score(values);
             }
-            String key = keys()[column];
             Element item = items.get(row);
+            if (column < offset()) return isPrimaryField(item) ? AllIcons.Nodes.FieldPK : AllIcons.Nodes.Field;
+            String key = keys()[column - offset()];
             if ("dataType".equals(key)) return typeName(item);
-            String value = attr(item, key);
-            if ("isNullable".equals(key) && value.isBlank()) value = attr(item, "nullable");
+            String value = isFieldSelection() ? BmfFieldEditing.readValue(item, key) : attr(item, key);
             if (getColumnClass(column) == Boolean.class) return Boolean.parseBoolean(value);
             return value;
         }
         @Override public void setValueAt(Object value, int row, int column) {
-            if (value == null) return;
+            if (value == null || !isCellEditable(row, column)) return;
             Element item = items.get(row);
-            String key = keys()[column];
+            String key = keys()[column - offset()];
             if ("dataType".equals(key)) {
                 if (!BmfFieldEditing.changeType(document, item, value)) return;
+            } else if (isFieldSelection()) {
+                try {
+                    if (!BmfFieldEditing.editCell(items, item, key, value.toString())) return;
+                } catch (IllegalArgumentException error) {
+                    status.setText(error.getMessage());
+                    fireTableCellUpdated(row, column);
+                    return;
+                }
             } else {
                 String text = value.toString().trim();
                 if (text.equals(attr(item, key))) return;
@@ -1492,6 +1529,53 @@ final class BmfCanvasPanel extends JPanel {
             menu.add(item);
         }
         return menu;
+    }
+
+    private Map<String, String> enumDefaults(Element field) {
+        String id = attr(field, "dataType");
+        for (Element node : document.nodes()) {
+            if (!id.equals(attr(node, "id")) || !isEnum(node)) continue;
+            Map<String, String> values = new java.util.LinkedHashMap<>();
+            document.items(node).forEach(item -> values.put(attr(item, "enumValue"), attr(item, "enumDisplay")));
+            return values;
+        }
+        if (referenceMatches != null) for (BmfReferenceLookup.Match match : referenceMatches.matches(id)) {
+            if (!match.enumValues().isEmpty()) return match.enumValues();
+        }
+        return Map.of();
+    }
+
+    private final class DefaultValueEditor extends AbstractCellEditor implements TableCellEditor {
+        private final JBTextField text = new JBTextField();
+        private final JButton choice = new JButton();
+        private Map<String, String> values = Map.of();
+        private String value;
+
+        DefaultValueEditor() {
+            text.addActionListener(event -> stopCellEditing());
+            choice.setHorizontalAlignment(SwingConstants.LEFT);
+            choice.addActionListener(event -> choiceMenu(new ArrayList<>(values.keySet()),
+                    key -> BmfFieldEditing.enumDefaultLabel(key, values.get(key)), selected -> {
+                        value = selected;
+                        stopCellEditing();
+                    }).show(choice, 0, choice.getHeight()));
+        }
+
+        @Override public Component getTableCellEditorComponent(JTable owner, Object current, boolean selected, int row, int column) {
+            value = Objects.toString(current, "");
+            values = enumDefaults(rowModel.items.get(owner.convertRowIndexToModel(row)));
+            if (values.isEmpty()) {
+                text.setText(value);
+                return text;
+            }
+            // 枚举缺省值显示名称，XML 持久化对应的值。 Show enum labels and persist the corresponding wire values.
+            values = new java.util.LinkedHashMap<>(values);
+            values.putIfAbsent("", "");
+            choice.setText(BmfFieldEditing.enumDefaultLabel(value, values.get(value)) + " ▾");
+            return choice;
+        }
+
+        @Override public Object getCellEditorValue() { return values.isEmpty() ? text.getText() : value; }
     }
 
     private final class RefNameEditor extends AbstractCellEditor implements TableCellEditor {
@@ -1595,19 +1679,27 @@ final class BmfCanvasPanel extends JPanel {
         }
     }
 
-    private static class ChoiceEditor<T> extends AbstractCellEditor implements TableCellEditor {
+    static class ChoiceEditor<T> extends AbstractCellEditor implements TableCellEditor {
         final JButton choice = new JButton();
+        private final List<T> values;
         private T value;
 
         ChoiceEditor(List<T> values, Function<T, String> label) {
+            this.values = values;
             choice.setHorizontalAlignment(SwingConstants.LEFT);
             choice.addActionListener(event -> {
-                JPopupMenu menu = choiceMenu(values, label, selected -> {
+                Consumer<T> apply = selected -> {
                     value = selected;
                     stopCellEditing();
-                });
-                menu.show(choice, 0, choice.getHeight());
+                };
+                showOptions(options(), label, apply);
             });
+        }
+
+        List<T> options() { return values; }
+
+        void showOptions(List<T> options, Function<T, String> label, Consumer<T> apply) {
+            choiceMenu(options, label, apply).show(choice, 0, choice.getHeight());
         }
 
         @Override public Object getCellEditorValue() { return value; }
@@ -1624,7 +1716,7 @@ final class BmfCanvasPanel extends JPanel {
         private Element field;
 
         TypeEditor() {
-            super(List.of(PropertyDataTypeEnum.values()), PropertyDataTypeEnum::getTypeDisplayName);
+            super(BmfFieldEditing.baseTypes(), PropertyDataTypeEnum::getTypeDisplayName);
             choice.setToolTipText("选择基础类型");
             editor.add(choice, BorderLayout.CENTER);
             JButton reference = button("…", () -> {

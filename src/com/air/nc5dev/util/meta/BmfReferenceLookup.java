@@ -56,13 +56,34 @@ public final class BmfReferenceLookup {
         Result result = new Result();
         SAXParserFactory parser = parser();
         BiPredicate<String, Attributes> filter = (id, attributes) -> ids.contains(id);
-        scanProject(project, current, parser, filter, result, indicator);
-        scanHome(project, parser, filter, result, indicator);
+        scanProject(project, current, parser, filter, result, indicator, false);
+        scanHome(project, parser, filter, result, indicator, null);
         // 先发布工程和 HOME 来源，数据库超时时也可以继续用现有引用。
         // Publish project and HOME matches before trying the database so timeouts do not block references.
         onFiles.accept(result.copy());
         indicator.setText("查询 NC 数据库中的 BMF 引用");
         readDatabases(project, ids, result, indicator);
+        return result;
+    }
+
+    static Result loadForValidation(Project project, VirtualFile current, Set<String> ids, Set<String> interfaces,
+                                    ProgressIndicator indicator)
+            throws Exception {
+        Result result = new Result();
+        SAXParserFactory parser = parser();
+        BiPredicate<String, Attributes> filter = (id, attributes) -> ids.contains(id);
+        // 候选 XML 已在内存中检查，旧磁盘副本不能替已删除的本地对象通过校验。
+        // Validate the in-memory candidate separately so its old disk copy cannot resolve a deleted object.
+        scanProject(project, current, parser, filter, result, indicator, true);
+        scanHome(project, parser, filter, result, indicator, current.toNioPath().toAbsolutePath().normalize());
+        Set<String> missing = ids.stream().filter(id -> result.matches(id).stream()
+                .noneMatch(match -> !interfaces.contains(id) || "业务接口".equals(match.kind)))
+                .collect(Collectors.toSet());
+        // 工程和 HOME 都已找到的对象无需连接数据库。 Only query the database for references still unresolved.
+        if (!missing.isEmpty()) {
+            indicator.setText("核对 NC 数据库中的 BMF 引用");
+            readDatabases(project, missing, result, indicator);
+        }
         return result;
     }
 
@@ -90,8 +111,8 @@ public final class BmfReferenceLookup {
         NcSearchQuery query = new NcSearchQuery(keyword);
         BiPredicate<String, Attributes> filter = (id, values) -> query.score(id, values.getValue("name"),
                 values.getValue("displayName"), values.getValue("fullClassName")) >= 0;
-        scanProject(project, current, parser, filter, result, indicator);
-        scanHome(project, parser, filter, result, indicator);
+        scanProject(project, current, parser, filter, result, indicator, false);
+        scanHome(project, parser, filter, result, indicator, null);
         onFiles.accept(result.copy());
         searchDatabase(project, query, interfaceCandidates, result, indicator);
         return result;
@@ -99,7 +120,7 @@ public final class BmfReferenceLookup {
 
     private static void scanProject(Project project, VirtualFile current, SAXParserFactory parser,
                                     BiPredicate<String, Attributes> include, Result result,
-                                    ProgressIndicator indicator) throws Exception {
+                                    ProgressIndicator indicator, boolean excludeCurrent) throws Exception {
         indicator.setText("查找工程中的 BMF 引用");
         List<VirtualFile> files = ReadAction.compute(() -> {
             List<VirtualFile> found = new ArrayList<>();
@@ -113,13 +134,14 @@ public final class BmfReferenceLookup {
             return found;
         });
         String projectPath = project.getBasePath();
-        if (!files.contains(current) && projectPath != null
+        if (!excludeCurrent && !files.contains(current) && projectPath != null
                 && Path.of(current.getPath()).normalize().startsWith(Path.of(projectPath).normalize())) {
             files.add(current);
         }
         files.sort(Comparator.comparing(VirtualFile::getPath));
         for (VirtualFile file : files) {
             indicator.checkCanceled();
+            if (excludeCurrent && file.equals(current)) continue;
             try (InputStream input = file.getInputStream()) {
                 readFile(parser, input, "工程", file.getPath(), include, result);
             } catch (IOException | org.xml.sax.SAXException e) {
@@ -130,7 +152,7 @@ public final class BmfReferenceLookup {
     }
 
     private static void scanHome(Project project, SAXParserFactory parser, BiPredicate<String, Attributes> include,
-                                 Result result, ProgressIndicator indicator) throws Exception {
+                                 Result result, ProgressIndicator indicator, Path excluded) throws Exception {
         indicator.setText("查找 NC HOME 中的 BMF 引用");
         String home = ProjectNCConfigUtil.getNCHomePath(project);
         if (home != null && !home.trim().isEmpty()) {
@@ -144,6 +166,7 @@ public final class BmfReferenceLookup {
                     }).sorted().collect(Collectors.toList());
                     for (Path file : metadata) {
                         indicator.checkCanceled();
+                        if (file.toAbsolutePath().normalize().equals(excluded)) continue;
                         try (InputStream input = Files.newInputStream(file)) {
                             readFile(parser, input, "NC HOME", file.toString(), include, result);
                         } catch (IOException | org.xml.sax.SAXException e) {
@@ -175,6 +198,7 @@ public final class BmfReferenceLookup {
             String name = source.getDataSourceName();
             try (Connection connection = ConnectionUtil.getConn(source)) {
                 readDatabase(connection, name, ids, result, indicator);
+                result.databaseChecked = true;
             } catch (ProcessCanceledException e) {
                 throw e;
             } catch (SQLException | ClassNotFoundException | RuntimeException e) {
@@ -221,6 +245,30 @@ public final class BmfReferenceLookup {
                     .anyMatch(match -> "数据库".equals(match.source) && "业务接口".equals(match.kind)))
                     .collect(Collectors.toList());
             if (!interfaces.isEmpty()) readInterfaceProperties(connection, interfaces, result, indicator);
+            List<String> enumerations = batch.stream().filter(id -> result.matches(id).stream()
+                    .anyMatch(match -> "数据库".equals(match.source) && "枚举".equals(match.kind)))
+                    .collect(Collectors.toList());
+            if (!enumerations.isEmpty()) readEnumValues(connection, enumerations, result, indicator);
+        }
+    }
+
+    private static void readEnumValues(Connection connection, List<String> ids, Result result, ProgressIndicator indicator) {
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        try (PreparedStatement statement = connection.prepareStatement(
+                "select id,value,name from md_enumvalue where id in (" + placeholders + ") order by value")) {
+            for (int i = 0; i < ids.size(); i++) statement.setString(i + 1, ids.get(i));
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    indicator.checkCanceled();
+                    String value = rows.getString(2);
+                    if (value == null) continue;
+                    for (Match match : result.matches(rows.getString(1))) {
+                        if ("数据库".equals(match.source)) match.enumValues.put(value, displayName(rows.getString(3), value, value));
+                    }
+                }
+            }
+        } catch (SQLException error) {
+            LOG.debug("Unable to read BMF default enum choices", error);
         }
     }
 
@@ -260,7 +308,7 @@ public final class BmfReferenceLookup {
             String[] columns = {"c.id", "c.name", "c.displayname", "c.fullclassname"};
             // 空查询构建完整组件树；关键词查询保留旧的行数上限。
             // An empty query builds the complete component tree; keyword queries retain their existing row limit.
-            String sql = "select c.id, c.name, c.displayname, c.classtype, p.name, p.version, c.fullclassname "
+            String sql = "select c.id, c.name, c.displayname, c.classtype, p.name, p.version, c.fullclassname, c.returntype "
                     + "from md_class c left join md_component p on c.componentid=p.id where c.classtype in (201,203,206)"
                     + (query.isEmpty() ? " order by c.name" : " and " + query.sqlFilter(columns)
                     + " order by " + query.sqlRank(columns) + "c.name");
@@ -277,10 +325,12 @@ public final class BmfReferenceLookup {
                         String id = rows.getString(1);
                         String module = rows.getString(5);
                         int kind = rows.getInt(4);
-                        result.add(id, new Match("数据库", rows.getString(6),
+                        Match match = new Match("数据库", rows.getString(6),
                                 module == null ? source.getDataSourceName() : source.getDataSourceName() + " / " + module,
                                 kind == 201 ? "实体" : kind == 203 ? "枚举" : "业务接口",
-                                displayName(rows.getString(3), rows.getString(2), id), rows.getString(2), rows.getString(7)));
+                                displayName(rows.getString(3), rows.getString(2), id), rows.getString(2), rows.getString(7));
+                        if (kind == 203) match.enumReturnType = rows.getString(8);
+                        result.add(id, match);
                     }
                 }
                 // 全量刷新仍要补齐当前组件实际引用的接口属性。 Full reload must retain the current model's interface property labels.
@@ -291,6 +341,13 @@ public final class BmfReferenceLookup {
                     indicator.checkCanceled();
                     readInterfaceProperties(connection, interfaces.subList(start, Math.min(start + QUERY_BATCH_SIZE, interfaces.size())),
                             result, indicator);
+                }
+                List<String> enums = interfaceCandidates.stream().filter(id -> result.matches(id).stream()
+                        .anyMatch(match -> "数据库".equals(match.source) && "枚举".equals(match.kind)))
+                        .collect(Collectors.toList());
+                for (int start = 0; start < enums.size(); start += QUERY_BATCH_SIZE) {
+                    indicator.checkCanceled();
+                    readEnumValues(connection, enums.subList(start, Math.min(start + QUERY_BATCH_SIZE, enums.size())), result, indicator);
                 }
             }
         } catch (ProcessCanceledException error) {
@@ -322,6 +379,7 @@ public final class BmfReferenceLookup {
             private String version;
             private Match activeInterface;
             private Match activeEntity;
+            private Match activeEnum;
             private int interfacePropertiesAt = -1;
 
             @Override
@@ -347,6 +405,10 @@ public final class BmfReferenceLookup {
                     String name = values.getValue("name");
                     if (name != null && !name.isBlank()) activeEntity.referenceNames.add(name.trim());
                 }
+                if (activeEnum != null && "enumitem".equalsIgnoreCase(tag)) {
+                    String value = values.getValue("enumValue");
+                    if (value != null) activeEnum.enumValues.put(value, displayName(values.getValue("enumDisplay"), value, value));
+                }
                 String id = values.getValue("id");
                 if (cellsAt < 0 || depth != cellsAt + 1 || id == null || !include.test(id, values)) return;
                 String kind;
@@ -365,6 +427,10 @@ public final class BmfReferenceLookup {
                 result.add(id, match);
                 if ("业务接口".equals(kind)) activeInterface = match;
                 if ("实体".equals(kind)) activeEntity = match;
+                if ("枚举".equals(kind)) {
+                    activeEnum = match;
+                    match.enumReturnType = values.getValue("dataType");
+                }
             }
 
             @Override
@@ -373,6 +439,7 @@ public final class BmfReferenceLookup {
                 if (depth == cellsAt + 1) {
                     activeInterface = null;
                     activeEntity = null;
+                    activeEnum = null;
                 }
                 if (depth == cellsAt) cellsAt = -1;
                 depth--;
@@ -396,6 +463,10 @@ public final class BmfReferenceLookup {
             }
             sources.add(position, match);
         }
+
+        private boolean databaseChecked;
+
+        boolean databaseChecked() { return databaseChecked; }
 
         private Result copy() {
             Result copy = new Result();
@@ -423,6 +494,8 @@ public final class BmfReferenceLookup {
         public final String className;
         private final Map<String, InterfaceProperty> properties = new LinkedHashMap<>();
         private final Set<String> referenceNames = new java.util.LinkedHashSet<>();
+        private final Map<String, String> enumValues = new LinkedHashMap<>();
+        private String enumReturnType;
 
         private Match(String source, String version, String location, String kind, String name, String code, String className) {
             this.source = source;
@@ -436,6 +509,8 @@ public final class BmfReferenceLookup {
 
         public Map<String, InterfaceProperty> properties() { return Collections.unmodifiableMap(properties); }
         public Set<String> referenceNames() { return Collections.unmodifiableSet(referenceNames); }
+        public Map<String, String> enumValues() { return Collections.unmodifiableMap(enumValues); }
+        public String enumReturnType() { return enumReturnType; }
     }
 
     public static final class InterfaceProperty {

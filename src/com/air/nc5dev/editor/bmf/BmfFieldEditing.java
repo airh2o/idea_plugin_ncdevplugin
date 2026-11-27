@@ -2,9 +2,15 @@ package com.air.nc5dev.editor.bmf;
 
 import com.air.nc5dev.util.meta.BmfAttributePath;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
+import com.air.nc5dev.util.ProjectNCConfigUtil;
+import com.intellij.openapi.project.Project;
 import org.dom4j.Element;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -20,14 +26,81 @@ import java.util.stream.Collectors;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
 
 final class BmfFieldEditing {
-    static final String[] KEYS = {"name", "displayName", "dataTypeStyle", "dataType", "fieldName",
-            "fieldType", "length", "isNullable", "defaultValue", "refModelName", "description"};
-    static final String[] LABELS = {"属性编码", "显示名", "类型样式", "类型", "数据库字段", "字段类型",
-            "长度", "可空", "缺省值", "参照名称", "描述"};
-    static final String[] STYLES = {"SINGLE", "ARRAY", "LIST", "REF", "VECTOR", "SET"};
+    // 对齐 YonBuilder 2021.11 CellModifier 的列顺序，批量编辑共用同一 BMF 字段定义。
+    // Match the YonBuilder 2021.11 CellModifier column order and share the same BMF keys with bulk editing.
+    static final String[] KEYS = {"name", "displayName", "dataTypeStyle", "dataType", "fieldName", "fieldType",
+            "refModelName", "description", "isHide", "isNullable", "isReadOnly", "accessStrategy", "visibility",
+            "defaultValue", "maxValue", "minValue", "length", "precise", "fixedLength", "calculation", "isActive",
+            "isAuthorization", "resid", "help", "notSerialize", "dynamic", "dynamicTable", "accesspower", "accesspowergroup", "forLocale"};
+    static final String[] LABELS = {"名称", "显示名称", "类型样式", "类型", "字段名称", "字段类型", "参照名称", "描述",
+            "隐藏", "空", "只读", "访问策略", "可视类型", "缺省值", "最大值", "最小值", "长度", "精度", "定长", "计算属性",
+            "启用", "授权", "多语资源 ID", "扩展标签", "不可序列化", "动态属性", "扩展表", "使用权", "使用权组", "支持本地语言"};
+    private static final Set<String> FLAGS = Set.of("isHide", "isNullable", "isReadOnly", "fixedLength", "calculation",
+            "isActive", "isAuthorization", "notSerialize", "dynamic", "accesspower", "forLocale");
+    private static final List<String> STYLE_CHOICES = List.of("SINGLE", "ARRAY", "LIST", "REF");
+    private static final List<String> DB_TYPES = List.of("char", "varchar", "image", "decimal", "text");
+    private static final List<String> VISIBILITIES = List.of("public", "protected", "default", "private");
+    private static final String AGG_BODY_ACCESSOR = "nc.md.model.access.BodyOfAggVOAccessor";
     enum Order { UP, DOWN, TOP, BOTTOM, CODE }
 
     private BmfFieldEditing() {}
+
+    static boolean isFlag(String key) { return FLAGS.contains(key); }
+
+    static String enumDefaultLabel(String key, String name) {
+        if (key.isEmpty()) return "未设置";
+        return name == null || name.isBlank() || name.equals(key) ? key : name + " (" + key + ")";
+    }
+
+    static List<String> accessStrategies(Project project) {
+        List<String> result = new ArrayList<>();
+        result.add("");
+        String home = ProjectNCConfigUtil.getNCHomePath(project);
+        if (home == null || home.isBlank()) return result;
+        // 官方从配置的 NC HOME 加载访问策略类，不同 HOME 可以提供不同选项。
+        // Load accessor strategies from configured NC HOME as the vendor editor does.
+        try {
+            Path file = Path.of(home, "ierp", "metadata", "AttrAccessors.txt");
+            if (Files.isRegularFile(file)) Files.readAllLines(file).stream().map(String::trim)
+                    .filter(name -> !name.isEmpty()).distinct().forEach(result::add);
+        } catch (IOException | java.nio.file.InvalidPathException ignored) {
+            // HOME 未配置或配置文件不可读时保留当前值及清空选项。 Preserve the existing value and the clear option offline.
+        }
+        return result;
+    }
+
+    static List<String> choices(String key, List<String> strategies) {
+        switch (key) {
+            case "dataTypeStyle": return STYLE_CHOICES;
+            case "fieldType": return DB_TYPES;
+            case "visibility": return VISIBILITIES;
+            case "accessStrategy": return strategies;
+            default: return List.of();
+        }
+    }
+
+    static List<PropertyDataTypeEnum> baseTypes() {
+        var types = new ArrayList<PropertyDataTypeEnum>();
+        Arrays.stream(PropertyDataTypeEnum.values()).filter(type -> type.getDataType().startsWith("BS"))
+                .forEach(types::add);
+        // 基础类型配置中自定义项排在自由项之前。 The vendor lists custom items before free items.
+        var custom = PropertyDataTypeEnum.BS000010000100001056;
+        types.remove(custom);
+        types.add(types.indexOf(PropertyDataTypeEnum.BS000010000100001059), custom);
+        return types;
+    }
+
+    static String readValue(Element row, String key) {
+        String value = attr(row, key);
+        if (row.attribute(key) == null) {
+            if ("isHide".equals(key)) return attr(row, "hidden");
+            if ("isNullable".equals(key)) return attr(row, "nullable");
+            if ("fieldType".equals(key)) return attr(row, "dbtype");
+            if ("isActive".equals(key)) return "true";
+            if ("visibility".equals(key)) return "public";
+        }
+        return value;
+    }
 
     // 移动保持所选行的相对顺序；按编码排序只替换选中的位置。
     // Moves preserve the selected rows' relative order; code sorting replaces only selected positions.
@@ -128,13 +201,28 @@ final class BmfFieldEditing {
         int index = 1;
         for (Element row : all) {
             if (!selected.contains(row)) continue;
-            String old = attr(row, key);
-            plan.put(row, pattern.replace("{原值}", old).replace("{序号}", Integer.toString(index++)).trim());
+            String old = readValue(row, key);
+            plan.put(row, normalize(key, pattern.replace("{原值}", old).replace("{序号}", Integer.toString(index++))));
         }
+        validate(all, key, plan);
+        return plan;
+    }
+
+    static boolean editCell(List<Element> all, Element row, String key, String value) {
+        Map<Element, String> plan = Map.of(row, normalize(key, value));
+        validate(all, key, plan);
+        return applyText(plan, key);
+    }
+
+    private static String normalize(String key, String value) {
+        return "fieldName".equals(key) ? value.trim().toLowerCase(Locale.ROOT) : value.trim();
+    }
+
+    private static void validate(List<Element> all, String key, Map<Element, String> plan) {
         if ("name".equals(key) || "fieldName".equals(key)) {
             Set<String> used = new HashSet<>();
             for (Element row : all) {
-                if (!selected.contains(row)) used.add(attr(row, key).toLowerCase(Locale.ROOT));
+                if (!plan.containsKey(row)) used.add(attr(row, key).toLowerCase(Locale.ROOT));
             }
             for (String value : plan.values()) {
                 if ("fieldName".equals(key) && value.isEmpty()) continue;
@@ -144,16 +232,15 @@ final class BmfFieldEditing {
                 }
             }
         }
-        if ("length".equals(key)) {
+        if ("length".equals(key) || "precise".equals(key)) {
             for (String length : plan.values()) {
                 if (length.isBlank()) continue;
                 try {
                     if (Integer.parseInt(length) >= 0) continue;
                 } catch (NumberFormatException ignored) {}
-                throw new IllegalArgumentException("长度必须是非负整数，或留空");
+                throw new IllegalArgumentException(("length".equals(key) ? "长度" : "精度") + "必须是非负整数，或留空");
             }
         }
-        return plan;
     }
 
     static boolean applyText(Map<Element, String> edits, String key) {
@@ -161,9 +248,39 @@ final class BmfFieldEditing {
         for (Map.Entry<Element, String> entry : edits.entrySet()) {
             Element row = entry.getKey();
             String value = entry.getValue();
-            if (value.equals(attr(row, key))) continue;
+            boolean syncDbType = "fieldType".equals(key) && !value.equals(attr(row, "dbtype"));
+            if (value.equals(readValue(row, key)) && !syncDbType) {
+                if ("dataTypeStyle".equals(key)) changed |= applyChildArrayDefaults(row);
+                continue;
+            }
             row.addAttribute(key, value);
+            if (syncDbType) row.addAttribute("dbtype", value);
             if ("name".equals(key)) BmfAttributePath.refreshAfterRename(row);
+            if ("dataTypeStyle".equals(key)) applyChildArrayDefaults(row);
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static boolean applyChildArrayDefaults(Element field) {
+        if (!"ARRAY".equals(attr(field, "dataTypeStyle")) || field.getDocument() == null || field.getParent() == null) return false;
+        Element owner = field.getParent().getParent();
+        if (owner == null || !BmfCanvasDocument.isEntity(owner)) return false;
+        Element child = BmfAttributePath.childEntity(owner, field);
+        return child != null && child != owner && applyAggregateDefaults(field);
+    }
+
+    static boolean applyAggregateDefaults(Element field) {
+        // 主表的子实体字段是 AggVO 虚拟属性。仅在访问策略为空时填官方样本使用的默认值。
+        // A child collection is an AggVO virtual field. Default its accessor only when none was configured.
+        boolean changed = false;
+        if (attr(field, "accessStrategy").isBlank()) {
+            field.addAttribute("accessStrategy", AGG_BODY_ACCESSOR);
+            changed = true;
+        }
+        if (!"true".equals(attr(field, "dynamic")) || !attr(field, "dbtype").isEmpty()) {
+            field.addAttribute("dynamic", "true");
+            field.addAttribute("dbtype", "");
             changed = true;
         }
         return changed;
@@ -175,13 +292,61 @@ final class BmfFieldEditing {
             if (scalar.getDataType().equals(attr(row, "dataType")) && "SINGLE".equals(attr(row, "dataTypeStyle"))) return false;
             BmfCanvasDocument.setType(row, scalar);
             row.addAttribute("dataTypeStyle", "SINGLE");
+            applyBaseStorage(row, scalar);
             return true;
         }
         if (!(value instanceof BmfTypePicker.Type)) return false;
         BmfTypePicker.Type type = (BmfTypePicker.Type) value;
+        boolean childArray = "ARRAY".equals(attr(row, "dataTypeStyle")) && type.local && "实体".equals(type.kind);
         document.applyReference(row, type.id, type.local);
-        if ("枚举".equals(type.kind)) row.addAttribute("dataTypeStyle", "SINGLE");
+        if (childArray) {
+            // 先选 ARRAY 再选本组件子实体时继续保留集合样式。 Preserve ARRAY when the local child type is picked afterwards.
+            row.addAttribute("dataTypeStyle", "ARRAY");
+            applyChildArrayDefaults(row);
+        } else if ("枚举".equals(type.kind)) {
+            row.addAttribute("dataTypeStyle", "SINGLE");
+            PropertyDataTypeEnum storage = PropertyDataTypeEnum.ofType(type.enumReturnType);
+            if (storage != null) applyBaseStorage(row, storage);
+        } else {
+            // REF 字段存放被引用对象的主键，单行和批量选择都同步写入数据库字段定义。
+            // REF fields store the referenced object's key. Set the database type and length for single and bulk picks.
+            row.addAttribute("dbtype", "varchar");
+            row.addAttribute("fieldType", "varchar");
+            row.addAttribute("length", "20");
+        }
         row.addAttribute("typeDisplayName", type.name);
         return true;
+    }
+
+    private static void applyBaseStorage(Element row, PropertyDataTypeEnum type) {
+        // 类型选择采用官方 BMF 基础类型的列长和精度；枚举采用其返回类型。
+        // Use the official BMF base type's storage defaults, including an enum's return type.
+        String length;
+        String precision = "";
+        switch (type) {
+            case BS000010000100001001: length = "50"; break;
+            case BS000010000100001051: length = "20"; break;
+            case BS000010000100001032: length = "1"; break;
+            case BS000010000100001033:
+            case BS000010000100001034:
+            case BS000010000100001037:
+            case BS000010000100001038: length = "19"; break;
+            case BS000010000100001036: length = "8"; break;
+            case BS000010000100001039: length = "10"; break;
+            case BS000010000100001031:
+            case BS000010000100001040:
+            case BS000010000100001052: length = "28"; precision = "8"; break;
+            case BS000010000100001056:
+            case BS000010000100001059: length = "101"; break;
+            case BS000010000100001030:
+            case BS000010000100001058:
+            case BS000010000100001070: length = "200"; break;
+            default: length = "";
+        }
+        row.addAttribute("dbtype", type.getDbtype());
+        row.addAttribute("fieldType", type.getFieldType());
+        row.addAttribute("length", length);
+        row.addAttribute("precise", precision);
+        if (type == PropertyDataTypeEnum.BS000010000100001058) row.addAttribute("forLocale", "true");
     }
 }

@@ -1,6 +1,9 @@
 package com.air.nc5dev.util.meta;
 
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.VirtualFile;
 import org.dom4j.Document;
 import org.dom4j.Element;
 import org.dom4j.io.SAXReader;
@@ -95,6 +98,88 @@ public final class BmfValidationUtil {
         }
         types.remove("");
         return types;
+    }
+
+    // 持久化的引用声明只提供 ID，必须从草稿或实际元数据来源确认目标存在。
+    // Serialized declarations only provide IDs. Resolve them against the draft or actual metadata sources.
+    public static List<String> validateReferences(Project project, VirtualFile file, Document document,
+                                                  ProgressIndicator indicator) throws Exception {
+        Element root = document.getRootElement();
+        Element cells = root == null ? null : root.element("celllist");
+        if (cells == null) return List.of();
+        Map<String, Element> local = new HashMap<>();
+        Map<String, String> aliases = new HashMap<>();
+        for (Element node : cells.elements()) {
+            if ("Reference".equalsIgnoreCase(node.getName())) aliases.put(attr(node, "id"), attr(node, "refId"));
+            else if (isEntity(node) || isEnum(node) || isInterface(node)) local.put(attr(node, "id"), node);
+        }
+        List<ReferenceUse> external = new ArrayList<>();
+        List<String> issues = new ArrayList<>();
+        for (Element node : cells.elements()) {
+            String context = node.getName() + " " + label(node);
+            if ("Reference".equalsIgnoreCase(node.getName())) {
+                externalReference(attr(node, "refId"), context, false, local, external, issues);
+            }
+            List<Element> fields = isInterface(node) ? items(node, "busiItfAttrs", "busiItAttr")
+                    : items(node, "attributelist", "attribute");
+            for (Element field : fields) {
+                String type = attr(field, "dataType");
+                if (!type.isBlank() && PropertyDataTypeEnum.ofType(type) == null) {
+                    externalReference(aliases.getOrDefault(type, type), context + " 的字段 " + attr(field, "name") + " 引用类型",
+                            false, local, external, issues);
+                }
+            }
+            Set<String> interfaces = new LinkedHashSet<>();
+            items(node, "busiitfs", "itfid").forEach(id -> interfaces.add(id.getTextTrim()));
+            items(node, "busimaps", "busimap").forEach(map -> interfaces.add(attr(map, "busiitfid")));
+            for (String id : interfaces) {
+                externalReference(aliases.getOrDefault(id, id), context + " 实现或映射的业务接口", true, local, external, issues);
+            }
+        }
+        for (Element link : items(root, "connectlist", "busiitfconnection")) {
+            String target = attr(link, "target");
+            Element source = local.get(attr(link, "source"));
+            String context = source == null ? "实现关系 " + attr(link, "id") : "实体 " + label(source) + " 的实现关系";
+            externalReference(aliases.getOrDefault(target, target), context, true, local, external, issues);
+        }
+        if (!external.isEmpty()) {
+            Set<String> ids = new LinkedHashSet<>();
+            Set<String> interfaces = new HashSet<>();
+            external.forEach(use -> {
+                ids.add(use.id);
+                if (use.interfaceRequired) interfaces.add(use.id);
+            });
+            var sources = BmfReferenceLookup.loadForValidation(project, file, ids, interfaces, indicator);
+            for (ReferenceUse use : external) {
+                var matches = sources.matches(use.id);
+                if (matches.isEmpty()) {
+                    issues.add(use.context + "（" + use.id + "）在工程和 NC HOME 未找到"
+                            + (sources.databaseChecked() ? "，默认数据库也未找到" : "，默认数据库未能核实"));
+                } else if (use.interfaceRequired && matches.stream().noneMatch(match -> "业务接口".equals(match.kind))) {
+                    issues.add(use.context + "（" + use.id + "）找到的对象不是业务接口"
+                            + (sources.databaseChecked() ? "" : "，默认数据库未能核实"));
+                }
+            }
+        }
+        return issues;
+    }
+
+    private static void externalReference(String id, String context, boolean interfaceRequired,
+                                          Map<String, Element> local, List<ReferenceUse> external, List<String> issues) {
+        if (id.isBlank()) issues.add(context + "缺少引用 ID");
+        else if (!local.containsKey(id)) external.add(new ReferenceUse(id, context, interfaceRequired));
+        else if (interfaceRequired && !isInterface(local.get(id))) issues.add(context + "（" + id + "）指向的本地对象不是业务接口");
+    }
+
+    private static final class ReferenceUse {
+        final String id, context;
+        final boolean interfaceRequired;
+
+        ReferenceUse(String id, String context, boolean interfaceRequired) {
+            this.id = id;
+            this.context = context;
+            this.interfaceRequired = interfaceRequired;
+        }
     }
 
     private static void validateEntity(Element node, String context, Set<String> memberIds,

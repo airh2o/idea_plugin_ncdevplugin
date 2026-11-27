@@ -2,9 +2,8 @@ package com.air.nc5dev.ui;
 
 import com.air.nc5dev.util.NcLocalProcesses;
 import com.air.nc5dev.util.idea.LogUtil;
-import com.intellij.openapi.progress.ProgressIndicator;
-import com.intellij.openapi.progress.ProgressManager;
-import com.intellij.openapi.progress.Task;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
@@ -22,10 +21,14 @@ import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.Future;
+import java.util.function.Consumer;
 
 /** 查看系统识别的 NC 进程，确认后可结束选中进程。 Inspect and explicitly terminate a selected NC process. */
 public final class LocalNcProcessDialog extends DialogWrapper {
@@ -37,6 +40,7 @@ public final class LocalNcProcessDialog extends DialogWrapper {
     private final JButton refresh = new JButton("刷新");
     private final JButton terminate = new JButton("结束进程…");
     private boolean busy;
+    private Future<?> operation;
 
     public LocalNcProcessDialog(Project project) {
         super(project);
@@ -98,36 +102,24 @@ public final class LocalNcProcessDialog extends DialogWrapper {
         busy = value;
         refresh.setEnabled(!value);
         status.setText(message);
+        processes.getEmptyText().setText(value ? message : "没有发现本机 NC 进程");
         showSelection();
     }
 
     private void reload() {
         if (busy) return;
         setBusy(true, "正在查询系统进程…");
-        ProgressManager.getInstance().run(new Task.Backgroundable(project, "查询本机 NC 进程", true) {
-            private List<NcLocalProcesses.Entry> rows;
-            @Override public void run(@NotNull ProgressIndicator indicator) {
-                try {
-                    rows = NcLocalProcesses.list(indicator::checkCanceled);
-                } catch (java.io.IOException e) {
-                    throw new java.io.UncheckedIOException(e);
-                }
-            }
-            @Override public void onSuccess() {
-                if (isDisposed()) return;
-                processes.clearSelection();
-                model.rows = rows;
-                model.fireTableDataChanged();
-                if (processes.getRowCount() > 0) processes.setRowSelectionInterval(0, 0);
-                setBusy(false, "找到 " + rows.size() + " 个进程");
-            }
-            @Override public void onCancel() {
-                if (!isDisposed()) setBusy(false, "查询已取消");
-            }
-            @Override public void onThrowable(@NotNull Throwable error) {
-                LogUtil.error("查询本机 NC 进程失败", error);
-                if (!isDisposed()) setBusy(false, "查询失败：" + error.getMessage());
-            }
+        runOperation(() -> NcLocalProcesses.list(() -> {
+            if (Thread.currentThread().isInterrupted()) throw new ProcessCanceledException();
+        }), rows -> {
+            processes.clearSelection();
+            model.rows = rows;
+            model.fireTableDataChanged();
+            if (processes.getRowCount() > 0) processes.setRowSelectionInterval(0, 0);
+            setBusy(false, "找到 " + rows.size() + " 个进程");
+        }, error -> {
+            setBusy(false, "查询失败：" + error.getMessage());
+            LogUtil.error("查询本机 NC 进程失败", error);
         });
     }
 
@@ -137,26 +129,37 @@ public final class LocalNcProcessDialog extends DialogWrapper {
         if (Messages.showDialog(project, "强制结束 " + entry.type + "进程 PID " + entry.pid + "？正在处理的请求会中断。",
                 "结束 NC 进程", new String[]{"结束进程", "取消"}, 1, Messages.getWarningIcon()) != 0) return;
         setBusy(true, "正在结束 PID " + entry.pid + "…");
-        ProgressManager.getInstance().run(new Task.Backgroundable(project, "结束本机 NC 进程", false) {
-            @Override public void run(@NotNull ProgressIndicator indicator) {
-                try {
-                    NcLocalProcesses.terminate(entry);
-                } catch (java.io.IOException e) {
-                    throw new java.io.UncheckedIOException(e);
-                }
-            }
-            @Override public void onSuccess() {
-                if (isDisposed()) return;
-                setBusy(false, "进程已退出");
-                reload();
-            }
-            @Override public void onThrowable(@NotNull Throwable error) {
-                if (isDisposed()) return;
-                setBusy(false, "进程结束失败");
-                Messages.showErrorDialog(project, error.getCause() == null ? error.getMessage() : error.getCause().getMessage(),
-                        "结束 NC 进程");
+        runOperation(() -> { NcLocalProcesses.terminate(entry); return null; }, ignored -> {
+            setBusy(false, "进程已退出");
+            reload();
+        }, error -> {
+            setBusy(false, "进程结束失败");
+            Messages.showErrorDialog(project, error.getMessage(), "结束 NC 进程");
+        });
+    }
+
+    private <T> void runOperation(ProcessOperation<T> work, Consumer<T> success, Consumer<Exception> failure) {
+        // 对话框打开前发起的非模态回调会被模态窗口挡住，结果直接回到 Swing 事件队列。
+        // A non-modal callback queued before showing this dialog can stall behind it; use the Swing event queue.
+        operation = ApplicationManager.getApplication().executeOnPooledThread(() -> {
+            try {
+                T result = work.run();
+                SwingUtilities.invokeLater(() -> { if (!isDisposed()) success.accept(result); });
+            } catch (ProcessCanceledException canceled) {
+                SwingUtilities.invokeLater(() -> { if (!isDisposed()) setBusy(false, "操作已取消"); });
+            } catch (IOException | RuntimeException error) {
+                SwingUtilities.invokeLater(() -> { if (!isDisposed()) failure.accept(error); });
             }
         });
+    }
+
+    @Override protected void dispose() {
+        if (operation != null) operation.cancel(true);
+        super.dispose();
+    }
+
+    private interface ProcessOperation<T> {
+        T run() throws IOException;
     }
 
     private static final class ProcessModel extends AbstractTableModel {

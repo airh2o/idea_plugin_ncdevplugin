@@ -6,15 +6,10 @@ import com.intellij.ide.actions.SaveDocumentAction;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.ex.AnActionListener;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.command.WriteCommandAction;
-import com.intellij.openapi.fileEditor.FileEditor;
-import com.intellij.openapi.fileEditor.FileDocumentManager;
-import com.intellij.openapi.fileEditor.FileEditorLocation;
-import com.intellij.openapi.fileEditor.FileEditorManager;
-import com.intellij.openapi.fileEditor.FileEditorManagerListener;
-import com.intellij.openapi.fileEditor.FileEditorPolicy;
-import com.intellij.openapi.fileEditor.FileEditorProvider;
-import com.intellij.openapi.fileEditor.FileEditorState;
+import com.intellij.openapi.fileEditor.*;
 import com.intellij.openapi.fileEditor.impl.EditorTabTitleProvider;
 import com.intellij.openapi.fileEditor.impl.FileEditorManagerImpl;
 import com.intellij.openapi.progress.ProcessCanceledException;
@@ -30,12 +25,8 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.util.ui.JBUI;
 import org.jetbrains.annotations.NotNull;
 
-import javax.swing.JComponent;
-import javax.swing.JLabel;
-import javax.swing.JPanel;
-import javax.swing.JProgressBar;
-import java.awt.BorderLayout;
-import java.awt.GridBagLayout;
+import javax.swing.*;
+import java.awt.*;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 import java.io.IOException;
@@ -80,12 +71,21 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         @Override
         public void beforeActionPerformed(@NotNull AnAction action, @NotNull AnActionEvent event) {
             // 仅响应用户调用的 IDE 保存动作。切页、空闲保存和项目关闭都不写画板。
-            // React to explicit IDE Save actions; editor switches, idle autosave, and project closing never write the canvas.
+            // React to explicit IDE Save actions; editor switches, idle autosave, and project closing never write
+            // the canvas.
             if (!(action instanceof SaveAllAction) && !(action instanceof SaveDocumentAction)) return;
             Project project = event.getProject();
             if (project == null || project.isDisposed()) return;
             FileEditor editor = FileEditorManager.getInstance(project).getSelectedEditor();
-            if (editor instanceof BmfFileEditor) ((BmfFileEditor) editor).save();
+            // if (editor instanceof BmfFileEditor) ((BmfFileEditor) editor).save();
+            if (editor instanceof BmfFileEditor) {
+                BmfFileEditor bmfEditor = (BmfFileEditor) editor;
+                ApplicationManager.getApplication().invokeLater(() -> {
+                    if (!bmfEditor.project.isDisposed()) {
+                        bmfEditor.save();
+                    }
+                }, ModalityState.NON_MODAL);
+            }
         }
     }
 
@@ -110,7 +110,8 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                 if (!Boolean.TRUE.equals(project.getUserData(CLOSING_PROJECT))
                         && !confirmDiscard(project, file.getName())) {
                     // IDEA 2021.2 在移除标签前同步发布关闭事件，取消操作可保留原来的画板和草稿。
-                    // IDEA 2021.2 publishes this event before removing the tab. Cancelling keeps the canvas and its draft in place.
+                    // IDEA 2021.2 publishes this event before removing the tab. Cancelling keeps the canvas and its
+                    // draft in place.
                     throw new ProcessCanceledException();
                 }
                 return;
@@ -235,7 +236,7 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                     errors.add("无法生成下一版本：" + error.getMessage());
                 }
                 String xml = candidate.asXML();
-                var decision = BmfSaveValidationDialog.confirm(project, xml, loadedExternalTypes, errors);
+                var decision = BmfSaveValidationDialog.confirm(project, file, xml, loadedExternalTypes, errors);
                 if (decision == BmfSaveValidationDialog.Decision.CANCEL) return;
                 byte[] bytes = xml.getBytes(StandardCharsets.UTF_8);
                 IOException[] failure = new IOException[1];
@@ -253,7 +254,8 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                 String version = candidate.getRootElement().attributeValue("version");
                 model.root.addAttribute("version", version);
                 snapshot = bytes;
-                if (decision == BmfSaveValidationDialog.Decision.VALID) loadedExternalTypes = BmfValidationUtil.existingFieldTypes(model.xml);
+                if (decision == BmfSaveValidationDialog.Decision.VALID)
+                    loadedExternalTypes = BmfValidationUtil.existingFieldTypes(model.xml);
                 model.markSaved();
                 setModified(false);
                 canvas.markSaved(version);
@@ -265,7 +267,8 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         private void checkUnchanged() throws IOException {
             var manager = FileDocumentManager.getInstance();
             var cached = manager.getCachedDocument(file);
-            if (disposed || !file.isValid() || !file.isWritable() || !Arrays.equals(snapshot, file.contentsToByteArray())
+            if (disposed || !file.isValid() || !file.isWritable() || !Arrays.equals(snapshot,
+                    file.contentsToByteArray())
                     || (cached != null && manager.isDocumentUnsaved(cached))) {
                 throw new IOException("BMF 已变化或不可写，请先处理文本编辑器中的改动并重新打开画板");
             }
@@ -277,7 +280,8 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
             modified = value;
             changes.firePropertyChange(PROP_MODIFIED, old, modified);
             FileEditorManager manager = FileEditorManager.getInstance(project);
-            if (manager instanceof FileEditorManagerImpl) ((FileEditorManagerImpl) manager).updateFilePresentation(file);
+            if (manager instanceof FileEditorManagerImpl)
+                ((FileEditorManagerImpl) manager).updateFilePresentation(file);
         }
 
         @NotNull

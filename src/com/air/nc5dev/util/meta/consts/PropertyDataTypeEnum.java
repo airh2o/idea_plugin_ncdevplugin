@@ -33,6 +33,7 @@ public enum PropertyDataTypeEnum {
     BS000010000100001030("备注", "MEMO", "BS000010000100001030", "varchar", "varchar"),
     BS000010000100001058("多语文本", "Multilangtext", "BS000010000100001058", "varchar", "varchar"),
     BS000010000100001056("自定义项", "CUSTOM", "BS000010000100001056", "varchar", "varchar"),
+    BS000010000100001070("转换率", "ConversionRate", "BS000010000100001070", "varchar", "varchar"),
 
     /// BIP 旗舰版   专用
     SWITCHTYPE("布尔", "switch", "switch", "int", "int"),

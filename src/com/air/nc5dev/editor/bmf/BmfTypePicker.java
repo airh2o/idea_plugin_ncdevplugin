@@ -83,7 +83,7 @@ final class BmfTypePicker extends DialogWrapper {
                         ? "业务接口" : null;
             if (category != null) {
                 local.add(new Type(attr(node, "id"), BmfCanvasDocument.label(node), category, SOURCES[0],
-                        attr(document.root, "version"), bmf.getName(), attr(node, "name"), attr(node, "fullClassName")));
+                        attr(document.root, "version"), bmf.getName(), attr(node, "name"), attr(node, "fullClassName"), attr(node, "dataType")));
             }
         }
         setTitle("选择 BMF 字段引用类型");
@@ -244,7 +244,7 @@ final class BmfTypePicker extends DialogWrapper {
                 for (BmfReferenceLookup.Match source : matches.matches(id)) {
                     if ("工程".equals(source.source) && normalized(source.location).equalsIgnoreCase(normalized(bmf.getPath()))) continue;
                     types.add(new Type(id, source.name, source.kind, source.source, source.version, source.location,
-                            source.code, source.className));
+                            source.code, source.className, source.enumReturnType()));
                 }
             }
         }
@@ -360,8 +360,14 @@ final class BmfTypePicker extends DialogWrapper {
         final String className;
         final String code;
         final boolean local;
+        final String enumReturnType;
 
         Type(String id, String name, String kind, String source, String version, String details, String code, String className) {
+            this(id, name, kind, source, version, details, code, className, "");
+        }
+
+        Type(String id, String name, String kind, String source, String version, String details, String code, String className,
+             String enumReturnType) {
             this.id = id;
             this.name = name;
             this.kind = kind;
@@ -371,6 +377,7 @@ final class BmfTypePicker extends DialogWrapper {
             this.className = className == null ? "" : className;
             this.code = code;
             this.local = SOURCES[0].equals(source);
+            this.enumReturnType = enumReturnType == null ? "" : enumReturnType;
         }
 
         @Override public String toString() { return name; }

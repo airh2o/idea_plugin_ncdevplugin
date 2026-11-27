@@ -12,23 +12,27 @@ import com.intellij.ui.components.JBTextField;
 import org.dom4j.Element;
 
 import javax.swing.JButton;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 final class BmfFieldBatchEditDialog extends DialogWrapper {
     private final BmfCanvasDocument document;
     private final List<Element> all;
     private final Set<Element> selected;
     private final JComboBox<String> columns = new JComboBox<>(BmfFieldEditing.LABELS);
-    private final JComboBox<String> styles = new JComboBox<>(BmfFieldEditing.STYLES);
-    private final JComboBox<String> nullable = new JComboBox<>(new String[]{"可空", "必填"});
-    private final JComboBox<PropertyDataTypeEnum> scalars = new JComboBox<>(PropertyDataTypeEnum.values());
+    private final JComboBox<String> flags = new JComboBox<>(new String[]{"是", "否"});
+    private final JComboBox<String> options = new JComboBox<>();
+    private final JComboBox<PropertyDataTypeEnum> scalars = new JComboBox<>(BmfFieldEditing.baseTypes().toArray(new PropertyDataTypeEnum[0]));
     private final JComboBox<Object> references = new JComboBox<>();
     private final JBTextField text = new JBTextField(28);
     private final JBTextArea longText = new JBTextArea(4, 28);
@@ -36,27 +40,66 @@ final class BmfFieldBatchEditDialog extends DialogWrapper {
     private final JPanel typeSelector = new JPanel(new BorderLayout());
     private final JBLabel selectedType = new JBLabel();
     private final Consumer<Consumer<List<BmfRefInfoCatalog.Entry>>> refCatalog;
+    private final List<String> accessStrategies;
+    private final Map<String, String> enumDefaults;
     private boolean requestedRefs;
     private BmfTypePicker.Type referenceType;
 
     BmfFieldBatchEditDialog(Project project, VirtualFile file, BmfCanvasDocument document, List<Element> all,
-                            Set<Element> selected, Consumer<Consumer<List<BmfRefInfoCatalog.Entry>>> refCatalog) {
+                            Set<Element> selected, Consumer<Consumer<List<BmfRefInfoCatalog.Entry>>> refCatalog,
+                            Function<Element, Map<String, String>> enumOptions) {
         super(project);
         this.document = document;
         this.all = all;
         this.selected = selected;
         this.refCatalog = refCatalog;
+        accessStrategies = BmfFieldEditing.accessStrategies(project);
+        // 混合选择多个枚举字段时，只提供每个字段都接受的缺省值。
+        // For mixed enum selections only offer values shared by every selected field.
+        enumDefaults = new java.util.LinkedHashMap<>();
+        boolean first = true;
+        for (Element field : all) {
+            if (!selected.contains(field)) continue;
+            Map<String, String> values = enumOptions.apply(field);
+            if (first) enumDefaults.putAll(values);
+            else enumDefaults.keySet().retainAll(values.keySet());
+            first = false;
+        }
+        if (!enumDefaults.isEmpty()) enumDefaults.putIfAbsent("", "");
+        options.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                                     boolean selected, boolean focused) {
+                String label = (String) value;
+                if (label != null && "defaultValue".equals(key())) label = BmfFieldEditing.enumDefaultLabel(label, enumDefaults.get(label));
+                else if ("".equals(label)) label = "未设置";
+                return super.getListCellRendererComponent(list, label, index, selected, focused);
+            }
+        });
         references.setEditable(true);
         references.addItem("");
+        // 与字段表使用同一显示名称，选择值仍是枚举对象以保留类型 ID。
+        // Show the same type labels as the field table while keeping the enum value and its type ID.
+        scalars.setRenderer(new DefaultListCellRenderer() {
+            @Override public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                                     boolean selected, boolean focused) {
+                Object label = value instanceof PropertyDataTypeEnum ? ((PropertyDataTypeEnum) value).getTypeDisplayName() : value;
+                return super.getListCellRendererComponent(list, label, index, selected, focused);
+            }
+        });
+        scalars.setSelectedIndex(-1);
         JButton choose = new JButton("选择引用类型…");
         choose.addActionListener(event -> {
             BmfTypePicker picker = new BmfTypePicker(project, file, document);
             if (picker.showAndGet()) {
                 referenceType = picker.selection();
-                if (referenceType != null) selectedType.setText(referenceType.name);
+                if (referenceType != null) {
+                    scalars.setSelectedIndex(-1);
+                    selectedType.setText(referenceType.name);
+                }
             }
         });
         scalars.addActionListener(event -> {
+            if (scalars.getSelectedItem() == null) return;
             referenceType = null;
             selectedType.setText("");
         });
@@ -81,10 +124,17 @@ final class BmfFieldBatchEditDialog extends DialogWrapper {
     private void showColumnEditor() {
         editorHost.removeAll();
         JComponent control;
-        switch (key()) {
-            case "dataTypeStyle": control = styles; break;
+        String key = key();
+        List<String> choices = columnChoices(key);
+        if (BmfFieldEditing.isFlag(key)) {
+            flags.setSelectedIndex(-1);
+            control = flags;
+        } else if (!choices.isEmpty()) {
+            options.setModel(new javax.swing.DefaultComboBoxModel<>(choices.toArray(new String[0])));
+            options.setSelectedIndex(-1);
+            control = options;
+        } else switch (key) {
             case "dataType": control = typeSelector; break;
-            case "isNullable": control = nullable; break;
             case "description": control = DialogForm.scroll(longText); break;
             case "refModelName":
                 if (!requestedRefs) {
@@ -107,10 +157,14 @@ final class BmfFieldBatchEditDialog extends DialogWrapper {
 
     private String key() { return BmfFieldEditing.KEYS[columns.getSelectedIndex()]; }
 
+    private List<String> columnChoices(String key) {
+        return "defaultValue".equals(key) ? List.copyOf(enumDefaults.keySet()) : BmfFieldEditing.choices(key, accessStrategies);
+    }
+
     private String textValue() {
+        if (BmfFieldEditing.isFlag(key())) return Boolean.toString(flags.getSelectedIndex() == 0);
+        if (!columnChoices(key()).isEmpty()) return (String) options.getSelectedItem();
         switch (key()) {
-            case "dataTypeStyle": return (String) styles.getSelectedItem();
-            case "isNullable": return Boolean.toString(nullable.getSelectedIndex() == 0);
             case "description": return longText.getText();
             case "refModelName": return BmfRefInfoCatalog.value(references);
             default: return text.getText();
@@ -118,7 +172,12 @@ final class BmfFieldBatchEditDialog extends DialogWrapper {
     }
 
     @Override protected ValidationInfo doValidate() {
-        if ("dataType".equals(key())) return null;
+        if ("dataType".equals(key())) return referenceType != null || scalars.getSelectedItem() != null
+                ? null : new ValidationInfo("请选择基础类型或引用类型", typeSelector);
+        if (BmfFieldEditing.isFlag(key()) && flags.getSelectedIndex() < 0
+                || !columnChoices(key()).isEmpty() && options.getSelectedIndex() < 0) {
+            return new ValidationInfo("请选择新值", editorHost);
+        }
         try {
             BmfFieldEditing.textEdits(all, selected, key(), textValue());
             return null;

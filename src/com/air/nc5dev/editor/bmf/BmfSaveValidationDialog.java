@@ -1,8 +1,12 @@
 package com.air.nc5dev.editor.bmf;
 
 import com.air.nc5dev.util.meta.BmfValidationUtil;
+import com.intellij.openapi.progress.EmptyProgressIndicator;
+import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
@@ -37,20 +41,30 @@ public final class BmfSaveValidationDialog extends DialogWrapper {
         init();
     }
 
-    public static Decision confirm(Project project, String xml, Set<String> externalTypes, List<String> extraErrors) {
-        List<String> errors = issues(xml, externalTypes, extraErrors);
-        if (errors.isEmpty()) return Decision.VALID;
-        return new BmfSaveValidationDialog(project, errors).showAndGet() ? Decision.FORCE : Decision.CANCEL;
-    }
-
-    static List<String> issues(String xml, Set<String> externalTypes, List<String> extraErrors) {
-        LinkedHashSet<String> results = new LinkedHashSet<>(extraErrors);
+    public static Decision confirm(Project project, VirtualFile file, String xml, Set<String> externalTypes, List<String> extraErrors) {
+        LinkedHashSet<String> errors = new LinkedHashSet<>(extraErrors);
         try {
-            results.addAll(BmfValidationUtil.validate(BmfValidationUtil.readXml(xml), externalTypes));
+            var candidate = BmfValidationUtil.readXml(xml);
+            errors.addAll(BmfValidationUtil.validate(candidate, externalTypes));
+            // 文件和 JDBC 查找在进度任务中执行，取消校验也取消这次保存。
+            // Run file and JDBC checks in a cancellable progress task before writing.
+            ProgressManager progress = ProgressManager.getInstance();
+            if (!progress.runProcessWithProgressSynchronously(() -> {
+                try {
+                    var indicator = progress.getProgressIndicator();
+                    errors.addAll(BmfValidationUtil.validateReferences(project, file, candidate,
+                            indicator == null ? new EmptyProgressIndicator() : indicator));
+                } catch (ProcessCanceledException canceled) {
+                    throw canceled;
+                } catch (Exception error) {
+                    errors.add("无法完成引用来源校验：" + error.getMessage());
+                }
+            }, "校验 BMF 引用来源", true, project)) return Decision.CANCEL;
         } catch (Exception error) {
-            results.add("BMF XML 无法解析：" + error.getMessage());
+            errors.add("BMF XML 无法解析：" + error.getMessage());
         }
-        return new ArrayList<>(results);
+        if (errors.isEmpty()) return Decision.VALID;
+        return new BmfSaveValidationDialog(project, new ArrayList<>(errors)).showAndGet() ? Decision.FORCE : Decision.CANCEL;
     }
 
     @Override
