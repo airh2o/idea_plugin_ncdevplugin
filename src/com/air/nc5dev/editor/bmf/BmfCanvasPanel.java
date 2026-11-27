@@ -76,6 +76,11 @@ import java.awt.FlowLayout;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.InputEvent;
+import javax.swing.KeyStroke;
+import javax.swing.AbstractAction;
+import javax.swing.Action;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -179,11 +184,29 @@ final class BmfCanvasPanel extends JPanel {
     private boolean syncingOutline;
     private BmfCanvasRelations.Tool relationTool;
     private Element relationSource;
-    private List<Element> copiedFields = List.of();
+    // 字段剪贴板改为进程内共享：在任意实体/任意 BMF 画板复制后都能粘贴。
+    // Field clipboard shared process-wide: copy once, paste into any entity or BMF editor.
+    private static List<Element> copiedFields = List.of();
+    // 跨 BMF 文件共享的实体/枚举剪贴板（进程内内存，切换编辑器仍可粘贴）。
+    // In-memory node clipboard shared across BMF editors in the same process.
+    private static List<Element> nodeClipboard = List.of();
+    private static String nodeClipboardLabel = "";
     private List<BmfRefInfoCatalog.Entry> refInfo;
     private final List<Consumer<List<BmfRefInfoCatalog.Entry>>> refInfoListeners = new ArrayList<>();
     private boolean loadingRefInfo;
     private int refInfoRevision;
+    // 撤销/重做：保存文档 XML 快照字符串。markChanged 前先记录当前状态入撤销栈。
+    // Undo/redo: document XML snapshots. markChanged pushes the pre-change state first.
+    private final java.util.Deque<String> undoStack = new java.util.ArrayDeque<>();
+    private final java.util.Deque<String> redoStack = new java.util.ArrayDeque<>();
+    private static final int MAX_HISTORY = 100;
+    private String lastSnapshot = ""; // 最近一次已入栈的稳定状态，用于 diff 判断是否需要记录新历史
+    // 搜索定位节点
+    private final SearchTextField nodeSearch = new SearchTextField(false);
+    private final java.util.List<Element> searchHits = new ArrayList<>();
+    private int searchIndex = -1;
+    private JPanel searchBar;
+    private JBLabel searchCounter;
 
     BmfCanvasPanel(Project project, VirtualFile file, BmfCanvasDocument document, Runnable changed,
                    BooleanSupplier activeEditor) {
@@ -337,6 +360,32 @@ final class BmfCanvasPanel extends JPanel {
         rebuildOutline();
         select(outlineModel.isEmpty() ? null : outlineModel.get(0), false);
         refreshReferences(false);
+        lastSnapshot = document.snapshot();
+        installShortcuts();
+    }
+
+    // Ctrl+Z 撤销 / Ctrl+Y（含 Ctrl+Shift+Z）重做 / Ctrl+F 查找节点，全局作用于画板焦点链。
+    // Undo/redo and find shortcuts active across the canvas focus hierarchy.
+    private void installShortcuts() {
+        int ctrl = InputEvent.CTRL_DOWN_MASK;
+        registerAction("bmf.undo", KeyStroke.getKeyStroke(KeyEvent.VK_Z, ctrl), new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { undo(); }
+        });
+        registerAction("bmf.redo", KeyStroke.getKeyStroke(KeyEvent.VK_Y, ctrl), new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { redo(); }
+        });
+        registerAction("bmf.redo2", KeyStroke.getKeyStroke(KeyEvent.VK_Z, ctrl | InputEvent.SHIFT_DOWN_MASK),
+                new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { redo(); }
+        });
+        registerAction("bmf.find", KeyStroke.getKeyStroke(KeyEvent.VK_F, ctrl), new AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent e) { openSearch(); }
+        });
+    }
+
+    private void registerAction(String name, KeyStroke stroke, Action action) {
+        getActionMap().put(name, action);
+        getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(stroke, name);
     }
 
     // 左侧模型列表收起/展开：把整个 splitter 从容器里摘掉，让右侧区域独占 workspace，
@@ -508,7 +557,108 @@ final class BmfCanvasPanel extends JPanel {
         graph.setContextMenu(this::canvasMenu);
         canvas.add(new JBScrollPane(graph), BorderLayout.CENTER);
         canvas.add(paletteArea, BorderLayout.EAST);
+        canvas.add(buildSearchBar(), BorderLayout.NORTH);
         return canvas;
+    }
+
+    // Ctrl+F 节点搜索栏：支持名称/编码/显示名/表名与拼音，回车循环定位，Esc 关闭。
+    // Ctrl+F node search bar: matches name/code/display/table plus pinyin; Enter cycles, Esc closes.
+    private JComponent buildSearchBar() {
+        searchBar = new JPanel(new BorderLayout(JBUI.scale(6), 0));
+        searchBar.setBorder(JBUI.Borders.empty(4, 6));
+        searchBar.setVisible(false);
+        nodeSearch.getTextEditor().getEmptyText().setText("搜索节点：名称 / 编码 / 显示名 / 表名，支持拼音与首字母");
+        nodeSearch.addDocumentListener(new DocumentAdapter() {
+            @Override protected void textChanged(DocumentEvent e) {
+                if (!searchBar.isVisible()) return;
+                runNodeSearch();
+            }
+        });
+        java.awt.event.KeyAdapter keys = new java.awt.event.KeyAdapter() {
+            @Override public void keyPressed(java.awt.event.KeyEvent e) {
+                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) closeSearch();
+                else if (e.getKeyCode() == KeyEvent.VK_ENTER) nextSearchHit(e.isShiftDown());
+            }
+        };
+        nodeSearch.getTextEditor().addKeyListener(keys);
+        JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
+        left.add(new JBLabel("查找:"));
+        left.add(nodeSearch);
+        searchCounter = new JBLabel();
+        left.add(searchCounter);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, JBUI.scale(4), 0));
+        right.add(button("上一个", () -> nextSearchHit(true)));
+        right.add(button("下一个", () -> nextSearchHit(false)));
+        right.add(button("关闭", this::closeSearch));
+        searchBar.add(left, BorderLayout.CENTER);
+        searchBar.add(right, BorderLayout.EAST);
+        return searchBar;
+    }
+
+    private void openSearch() {
+        if (searchBar == null) return;
+        searchBar.setVisible(true);
+        searchBar.revalidate();
+        nodeSearch.getTextEditor().requestFocusInWindow();
+        nodeSearch.getTextEditor().selectAll();
+        runNodeSearch();
+    }
+
+    private void closeSearch() {
+        if (searchBar == null) return;
+        searchBar.setVisible(false);
+        searchBar.revalidate();
+        searchHits.clear();
+        searchIndex = -1;
+        graph.setSearchMatches(java.util.Set.of());
+        searchCounter.setText("");
+        graph.requestFocusInWindow();
+    }
+
+    private void runNodeSearch() {
+        String query = nodeSearch.getTextEditor().getText();
+        query = query == null ? "" : query.trim();
+        searchHits.clear();
+        searchIndex = -1;
+        if (query.isEmpty()) {
+            graph.setSearchMatches(java.util.Set.of());
+            searchCounter.setText("");
+            return;
+        }
+        String q = PinyinSearchUtil.searchable(query).toLowerCase(Locale.ROOT);
+        for (Element node : document.nodes()) {
+            String text = BmfCanvasDocument.label(node) + " " + attr(node, "name") + " "
+                    + attr(node, "tableName") + " " + attr(node, "fullClassName");
+            if (PinyinSearchUtil.searchable(text).toLowerCase(Locale.ROOT).contains(q)
+                    || text.toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))) {
+                searchHits.add(node);
+            }
+        }
+        graph.setSearchMatches(new LinkedHashSet<>(searchHits));
+        searchCounter.setText(searchHits.isEmpty() ? "无匹配" : "1 / " + searchHits.size());
+        if (!searchHits.isEmpty()) focusSearchHit(0);
+    }
+
+    private void nextSearchHit(boolean backward) {
+        if (searchHits.isEmpty()) {
+            runNodeSearch();
+            return;
+        }
+        int next = searchIndex + (backward ? -1 : 1);
+        if (next < 0) next = searchHits.size() - 1;
+        if (next >= searchHits.size()) next = 0;
+        focusSearchHit(next);
+    }
+
+    private void focusSearchHit(int index) {
+        if (index < 0 || index >= searchHits.size()) return;
+        searchIndex = index;
+        searchCounter.setText((index + 1) + " / " + searchHits.size());
+        Element hit = searchHits.get(index);
+        selection = hit;
+        graph.select(hit, true);
+        refreshRows();
+        refreshProperties();
     }
 
     private JPopupMenu canvasMenu(Element node) {
@@ -520,12 +670,18 @@ final class BmfCanvasPanel extends JPanel {
             if (BmfCanvasDocument.isReference(node)) {
                 addRowMenuItem(menu, "跳转对象", () -> jumpToReference(node), !attr(node, "refId").isBlank());
             }
-            if (BmfCanvasDocument.isEntity(node) && !attr(node, "id").equals(attr(document.root, "mainEntity"))) {
-                addRowMenuItem(menu, "设为主实体", () -> {
-                    document.setMainEntity(node);
-                    markChanged();
-                    select(node, false);
-                }, true);
+            if (BmfCanvasDocument.isEntity(node)) {
+                if (!attr(node, "id").equals(attr(document.root, "mainEntity"))) {
+                    addRowMenuItem(menu, "设为主实体", () -> {
+                        document.setMainEntity(node);
+                        markChanged();
+                        select(node, false);
+                    }, true);
+                }
+                addRowMenuItem(menu, "克隆实体", () -> cloneEntity(node), file.isWritable());
+            }
+            if (BmfCanvasDocument.isEntity(node) || BmfCanvasDocument.isEnum(node)) {
+                addRowMenuItem(menu, "复制" + kind(node) + "（跨文件）", () -> copyNode(node), true);
             }
             addRowMenuItem(menu, "删除" + kind(node) + "…", () -> deleteNode(node), true);
             menu.add(menuSeparator());
@@ -533,6 +689,8 @@ final class BmfCanvasPanel extends JPanel {
             if (node == null) {
                 addRowMenuItem(menu, "新增实体…", () -> newNode(false), true);
                 addRowMenuItem(menu, "新增枚举…", () -> newNode(true), true);
+                addRowMenuItem(menu, "粘贴节点（跨文件）", () -> pasteNode(),
+                        !nodeClipboard.isEmpty() && file.isWritable());
                 menu.add(menuSeparator());
             }
         }
@@ -574,6 +732,52 @@ final class BmfCanvasPanel extends JPanel {
         }
         markChanged();
         graph.select(selection, true);
+    }
+
+    private void cloneEntity(Element node) {
+        if (!commitCell() || !document.nodes().contains(node)) return;
+        try {
+            // 放到原实体右侧，避免与原位置重叠。 Place to the right of the source to avoid overlap.
+            java.awt.Point at = new java.awt.Point(
+                    BmfCanvasDocument.integer(node, "x", 20) + 40,
+                    BmfCanvasDocument.integer(node, "y", 20));
+            Element copy = document.cloneEntity(node, at);
+            markChanged();
+            rebuildOutline();
+            refreshReferences(false);
+            select(copy, true);
+            status.setText("已克隆实体为 " + attr(copy, "name") + " · 可在右侧属性修改编码/显示名/表名");
+        } catch (IllegalArgumentException error) {
+            status.setText(error.getMessage());
+        }
+    }
+
+    private void copyNode(Element node) {
+        if (!commitCell() || !document.nodes().contains(node)) return;
+        Element copy = document.copyNodeForClipboard(node);
+        nodeClipboard = List.of(copy);
+        nodeClipboardLabel = kind(node) + "「" + BmfCanvasDocument.label(node) + "」";
+        int members = document.items(node).size();
+        status.setText("已复制 " + nodeClipboardLabel + "（" + members + " 个成员）· 可在其他 BMF 文件空白处右键粘贴");
+    }
+
+    private void pasteNode() {
+        if (!commitCell()) return;
+        if (nodeClipboard.isEmpty()) {
+            status.setText("剪贴板为空，请先复制一个实体或枚举");
+            return;
+        }
+        java.awt.Point at = graph.nextNodePosition();
+        try {
+            Element pasted = document.addNodeCopy(nodeClipboard.get(0).createCopy(), at);
+            markChanged();
+            rebuildOutline();
+            refreshReferences(false);
+            select(pasted, true);
+            status.setText("已粘贴为 " + attr(pasted, "name") + " · 所有实体/属性/枚举 UUID 均已重新生成，不会与原文件冲突");
+        } catch (IllegalArgumentException error) {
+            status.setText("粘贴失败：" + error.getMessage());
+        }
     }
 
     private void deleteNode(Element node) {
@@ -832,8 +1036,12 @@ final class BmfCanvasPanel extends JPanel {
         rowActions.removeAll();
         if (isFieldSelection()) {
             rowActions.add(button("新增字段…", this::addField));
+            rowActions.add(button("批量新增字段…", this::addBatch));
+            rowActions.add(button("复制字段", this::copySelectedFields));
+            rowActions.add(button("粘贴字段", this::pasteSelectedFields));
         } else if (selection != null && isEnum(selection)) {
             rowActions.add(button("新增枚举值…", this::addEnumItem));
+            rowActions.add(button("批量新增枚举值…", this::addEnumBatch));
         }
         if (hasRowActions()) {
             JButton more = new JButton("更多 ▾");
@@ -864,7 +1072,7 @@ final class BmfCanvasPanel extends JPanel {
             }
             JMenu create = new JMenu("新增");
             addRowMenuItem(create, "新增字段…", this::addField, true);
-            addRowMenuItem(create, "批量新增…", this::addBatch, true);
+            addRowMenuItem(create, "批量新增字段…", this::addBatch, true);
             addRowMenuItem(create, "新增自定义项",
                     () -> addCustom("vdef", "自定义项", PropertyDataTypeEnum.BS000010000100001056), true);
             addRowMenuItem(create, "新增自由项",
@@ -878,6 +1086,7 @@ final class BmfCanvasPanel extends JPanel {
             addRowMenuItem(menu, "粘贴行", this::pasteSelectedFields, !copiedFields.isEmpty());
         } else {
             addRowMenuItem(menu, "新增枚举值…", this::addEnumItem, true);
+            addRowMenuItem(menu, "批量新增枚举值…", this::addEnumBatch, true);
         }
         JMenu order = new JMenu("调整顺序");
         addRowMenuItem(order, "上移", () -> moveItems(BmfFieldEditing.Order.UP), hasSelection);
@@ -1047,20 +1256,33 @@ final class BmfCanvasPanel extends JPanel {
         }
     }
 
+    private static final String BATCH_FIELD_HELP =
+            "# 批量新增字段 格式：字段编码,字段名称,字段类型,字段长度,小数位长度,描述;\n"
+                    + "# 分隔符支持 ,，、/ 空格 Tab；结束符支持 ;； 或换行；\n"
+                    + "# 可只录入 字段编码 字段名称，依次往后读取；默认文本类型、长度100\n"
+                    + "# 以 # 或 // 开头的行是说明，会被忽略。\n";
+
     private void addBatch() {
         if (!commitCell()) return;
-        JBTextArea input = new JBTextArea(12, 54);
+        if (!isFieldSelection() || selection == null) {
+            status.setText("请先选中一个实体，再批量新增字段");
+            return;
+        }
+        JBTextArea input = new JBTextArea(14, 64);
+        input.setText(BATCH_FIELD_HELP);
+        input.setCaretPosition(input.getDocument().getLength());
         DialogWrapper form = new DialogWrapper(project) {
             {
-                setTitle("批量新增 BMF 字段");
-                setOKButtonText("应用字段");
+                setTitle("批量新增字段");
+                setOKButtonText("新增字段");
                 init();
             }
 
             @Override
             protected JComponent createCenterPanel() {
                 JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(5)));
-                panel.add(new JBLabel("每行：字段名,显示名,类型,长度。也可从表格粘贴制表符分列。"), BorderLayout.NORTH);
+                panel.add(new JBLabel("字段编码,字段名称,字段类型,字段长度,小数位长度,描述;  —— 类型可写 文本/String/整数/数值/日期 等，留空按文本"),
+                        BorderLayout.NORTH);
                 panel.add(new JBScrollPane(input), BorderLayout.CENTER);
                 return panel;
             }
@@ -1071,39 +1293,70 @@ final class BmfCanvasPanel extends JPanel {
         // Validate the whole batch before updating the model so a bad line cannot leave a partial import.
         List<String[]> definitions = new ArrayList<>();
         Set<String> names = existingFieldNames(selection);
-        String[] lines = input.getText().lines().toArray(String[]::new);
-        try {
-            for (int line = 0; line < lines.length; line++) {
-                if (lines[line].isBlank()) continue;
-                String[] columns = lines[line].split(lines[line].contains("\t") ? "\t" : ",", -1);
-                if (columns.length > 4) throw new IllegalArgumentException("第 " + (line + 1) + " 行列数超过 4 列");
-                String name = columns[0].trim();
+        int record = 0;
+        for (String line : input.getText().split("\\r?\\n")) {
+            for (String recordText : line.split("[;；]")) {
+                record++;
+                String text = recordText.trim();
+                if (text.isEmpty() || text.startsWith("#") || text.startsWith("//")) continue;
+                String[] tokens = text.split("[,，、/\\s]+");
+                String name = tokens[0];
                 if (!identifier(name) || !names.add(name.toLowerCase(Locale.ROOT))) {
-                    throw new IllegalArgumentException("第 " + (line + 1) + " 行字段名无效或重复：" + name);
+                    status.setText("第 " + record + " 条字段编码无效或重复：" + name);
+                    return;
                 }
-                String length = columns.length > 3 ? columns[3].trim() : "";
-                if (!length.isEmpty() && !length.matches("[1-9][0-9]{0,8}")) {
-                    throw new IllegalArgumentException("第 " + (line + 1) + " 行长度必须为正整数");
+                // 依次往后读取，允许跳过中间项：非数字且能识别为类型才当类型，数字先当长度/小数位。
+                // Read tokens in order; skipped slots are tolerated by inspecting token shapes.
+                int cursor = 1;
+                String label = cursor < tokens.length && !tokens[cursor].matches("[0-9]+")
+                        ? tokens[cursor++] : name;
+                PropertyDataTypeEnum type = PropertyDataTypeEnum.BS000010000100001001;
+                if (cursor < tokens.length && !tokens[cursor].matches("[0-9]+")) {
+                    try {
+                        type = batchFieldType(tokens[cursor++]);
+                    } catch (IllegalArgumentException error) {
+                        status.setText("第 " + record + " 条" + error.getMessage());
+                        return;
+                    }
                 }
-                PropertyDataTypeEnum type = scalarType(columns.length > 2 ? columns[2].trim() : "");
-                definitions.add(new String[]{name, columns.length > 1 && !columns[1].isBlank() ? columns[1].trim() :
-                        name,
-                        type.getDataType(), length});
+                String length = "100";
+                if (cursor < tokens.length && tokens[cursor].matches("[1-9][0-9]{0,8}")) {
+                    length = tokens[cursor++];
+                }
+                String precise = "";
+                if (cursor < tokens.length && tokens[cursor].matches("[0-9]{1,4}")) {
+                    precise = tokens[cursor++];
+                }
+                StringBuilder description = new StringBuilder();
+                for (; cursor < tokens.length; cursor++) {
+                    if (description.length() > 0) description.append(' ');
+                    description.append(tokens[cursor]);
+                }
+                definitions.add(new String[]{name, label, type.getDataType(), length, precise,
+                        description.toString()});
             }
-        } catch (IllegalArgumentException error) {
-            status.setText(error.getMessage());
+        }
+        if (definitions.isEmpty()) {
+            status.setText("没有解析到字段，请按提示格式填写");
             return;
         }
         for (String[] definition : definitions) {
             Element field = document.addField(selection, definition[0], definition[1],
                     PropertyDataTypeEnum.ofType(definition[2]));
-            if (!definition[3].isEmpty()) field.addAttribute("length", definition[3]);
+            field.addAttribute("length", definition[3]);
+            if (!definition[4].isEmpty()) field.addAttribute("precise", definition[4]);
+            if (!definition[5].isEmpty()) field.addAttribute("description", definition[5]);
         }
-        if (!definitions.isEmpty()) {
-            markChanged();
-            refreshRows();
-            status.setText("已新增 " + definitions.size() + " 个字段");
-        }
+        markChanged();
+        refreshRows();
+        status.setText("已新增 " + definitions.size() + " 个字段");
+    }
+
+    private static PropertyDataTypeEnum batchFieldType(String value) {
+        if (value.isEmpty()) return PropertyDataTypeEnum.BS000010000100001001;
+        PropertyDataTypeEnum type = PropertyDataTypeEnum.agest(value, null);
+        if (type == null) type = scalarType(value);
+        return type;
     }
 
     private void importFields() {
@@ -1281,6 +1534,73 @@ final class BmfCanvasPanel extends JPanel {
         if (row >= 0) table.editCellAt(row, 1);
     }
 
+    private static final String ENUM_BATCH_HELP =
+            "# 批量新增枚举值 格式：枚举值,显示名,描述;\n"
+                    + "# 分隔符支持 ,，、/ 空格 Tab；结束符支持 ;； 或换行；\n"
+                    + "# 可只录入枚举值，显示名默认同枚举值；以 # 或 // 开头的行会忽略。\n";
+
+    private void addEnumBatch() {
+        if (!commitCell()) return;
+        if (!isEnum(selection)) {
+            status.setText("请先选中一个枚举，再批量新增枚举值");
+            return;
+        }
+        JBTextArea input = new JBTextArea(14, 56);
+        input.setText(ENUM_BATCH_HELP);
+        input.setCaretPosition(input.getDocument().getLength());
+        DialogWrapper form = new DialogWrapper(project) {
+            {
+                setTitle("批量新增枚举值");
+                setOKButtonText("新增枚举值");
+                init();
+            }
+
+            @Override
+            protected JComponent createCenterPanel() {
+                JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(5)));
+                panel.add(new JBLabel("枚举值,显示名,描述;  —— 只写枚举值时，显示名默认同枚举值"), BorderLayout.NORTH);
+                panel.add(new JBScrollPane(input), BorderLayout.CENTER);
+                return panel;
+            }
+        };
+        if (!form.showAndGet()) return;
+
+        List<String[]> definitions = new ArrayList<>();
+        Set<String> existing = document.items(selection).stream().map(item -> attr(item, "enumValue"))
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        int record = 0;
+        for (String line : input.getText().split("\\r?\\n")) {
+            for (String recordText : line.split("[;；]")) {
+                record++;
+                String text = recordText.trim();
+                if (text.isEmpty() || text.startsWith("#") || text.startsWith("//")) continue;
+                String[] tokens = text.split("[,，、/\\s]+");
+                String value = tokens[0];
+                if (!existing.add(value)) {
+                    status.setText("第 " + record + " 条枚举值重复：" + value);
+                    return;
+                }
+                String label = tokens.length > 1 && !tokens[1].isBlank() ? tokens[1] : value;
+                StringBuilder description = new StringBuilder();
+                for (int i = 2; i < tokens.length; i++) {
+                    if (description.length() > 0) description.append(' ');
+                    description.append(tokens[i]);
+                }
+                definitions.add(new String[]{value, label, description.toString()});
+            }
+        }
+        if (definitions.isEmpty()) {
+            status.setText("没有解析到枚举值，请按提示格式填写");
+            return;
+        }
+        for (String[] definition : definitions) {
+            document.addEnumItem(selection, definition[0], definition[1], definition[2]);
+        }
+        markChanged();
+        refreshRows();
+        status.setText("已新增 " + definitions.size() + " 个枚举值");
+    }
+
     private void moveItems(BmfFieldEditing.Order order) {
         if (!commitCell()) return;
         Set<Element> selected = selectedItems();
@@ -1316,19 +1636,20 @@ final class BmfCanvasPanel extends JPanel {
         }
         copiedFields = document.items(selection).stream().filter(selected::contains).map(Element::createCopy)
                 .collect(java.util.stream.Collectors.toList());
-        status.setText("已复制 " + copiedFields.size() + " 行 · 选择插入位置后点击粘贴行");
+        status.setText("已复制 " + copiedFields.size() + " 个字段到内存 · 可在任意实体的字段列表粘贴（UUID 自动重生成）");
     }
 
     private void pasteSelectedFields() {
         if (!isFieldSelection() || !commitCell()) return;
         if (copiedFields.isEmpty()) {
-            status.setText("请先复制字段行");
+            status.setText("剪贴板为空，请先在任意实体字段列表勾选字段并复制");
             return;
         }
         List<Element> rows = BmfFieldEditing.paste(document, selection, copiedFields, selectedItems());
         markChanged();
         refreshRows();
         selectItems(rows);
+        status.setText("已粘贴 " + rows.size() + " 个字段 · UUID 与列名已按当前实体去重");
     }
 
     private void deleteSelected() {
@@ -1592,14 +1913,77 @@ final class BmfCanvasPanel extends JPanel {
     }
 
     private void markChanged() {
+        // 只有当 XML 真正变化时才记一条历史；连续多次 markChanged（属性提交回调等）不会灌满撤销栈。
+        // Record history only when XML actually changed; repeated markChanged calls won't flood the stack.
+        String current = document.snapshot();
+        if (!current.equals(lastSnapshot)) {
+            undoStack.push(lastSnapshot);
+            if (undoStack.size() > MAX_HISTORY) undoStack.removeLast();
+            redoStack.clear();
+            lastSnapshot = current;
+        }
         changed.run();
         graph.revalidate();
         graph.repaint();
         status.setText("有未保存的修改 · Ctrl+S 保存");
     }
 
+    private void undo() {
+        if (undoStack.isEmpty()) {
+            status.setText("没有可撤销的操作");
+            return;
+        }
+        if (!commitCell()) return;
+        String target = undoStack.pop();
+        redoStack.push(lastSnapshot);
+        applyHistory(target);
+        status.setText("已撤销 · Ctrl+Y 重做");
+    }
+
+    private void redo() {
+        if (redoStack.isEmpty()) {
+            status.setText("没有可重做的操作");
+            return;
+        }
+        if (!commitCell()) return;
+        String target = redoStack.pop();
+        undoStack.push(lastSnapshot);
+        applyHistory(target);
+        status.setText("已重做 · Ctrl+Z 撤销");
+    }
+
+    // 恢复历史快照：root 元素引用不变但子元素是新建的，因此必须重建选中态和大纲。
+    // Restore a snapshot: root identity survives but children are new, so rebuild selection and outline.
+    private void applyHistory(String snapshot) {
+        try {
+            document.restore(snapshot);
+        } catch (org.dom4j.DocumentException error) {
+            Messages.showErrorDialog(project, "恢复历史失败：" + error.getMessage(), "撤销/重做");
+            return;
+        }
+        lastSnapshot = snapshot;
+        selection = null;
+        relationTool = null;
+        relationSource = null;
+        graph.setConnectionTool(null, null);
+        graph.setSearchMatches(java.util.Set.of());
+        graph.select(null, false);
+        rebuildOutline();
+        searchHits.clear();
+        searchIndex = -1;
+        refreshRows();
+        refreshProperties();
+        refreshReferences(false);
+        graph.revalidate();
+        graph.repaint();
+        changed.run();
+    }
+
     void markSaved(String version) {
         status.setText("已保存 · BMF 版本 " + version);
+        // 保存会写入新 version 且改变 model，需同步撤销 baseline，否则下次会多记一条伪历史。
+        // Saving writes a new version into the model; resync the undo baseline to avoid a phantom history entry.
+        lastSnapshot = document.snapshot();
         if (selection == null) refreshProperties();
         if (detailTabs.getSelectedComponent() == serializedTab) detailViews.updateSource();
     }

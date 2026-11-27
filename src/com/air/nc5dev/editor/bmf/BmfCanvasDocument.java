@@ -2,7 +2,10 @@ package com.air.nc5dev.editor.bmf;
 
 import com.air.nc5dev.util.meta.BmfValidationUtil;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
+import org.dom4j.Attribute;
 import org.dom4j.Document;
+import org.dom4j.DocumentException;
+import org.dom4j.DocumentHelper;
 import org.dom4j.Element;
 
 import java.awt.*;
@@ -88,6 +91,167 @@ final class BmfCanvasDocument {
     void markSaved() {
         changedProperties.clear();
         importedDatabaseVersion = 0;
+    }
+
+    // 撤销/重做用 XML 快照。root 元素对象保持不变，只替换其属性和子节点，
+    // 这样持有 root 引用的界面组件无需重建；但节点子元素是新建的，调用方需重新 select/rebuildOutline。
+    // Snapshot/restore for undo/redo: keep the root element identity and replace only its content.
+    String snapshot() {
+        return xml.asXML();
+    }
+
+    void restore(String snapshot) throws DocumentException {
+        Document fresh = DocumentHelper.parseText(snapshot);
+        Element freshRoot = fresh.getRootElement();
+        // 清掉 root 现有属性和子元素（复制一份避免遍历时修改）。
+        // Clear existing root attributes and children (copy the list to avoid concurrent modification).
+        for (Attribute attribute : new ArrayList<>(root.attributes())) root.remove(attribute);
+        root.clearContent();
+        // org.dom4j.Attribute 没有 createCopy()，用名称/值逐个重建属性。
+        // Attribute has no createCopy() in dom4j; recreate each attribute from name/value.
+        for (Attribute attribute : new ArrayList<>(freshRoot.attributes())) {
+            root.addAttribute(attribute.getName(), attribute.getValue());
+        }
+        for (Element child : new ArrayList<>(freshRoot.elements())) root.add(child.createCopy());
+        changedProperties.clear();
+        importedDatabaseVersion = 0;
+    }
+
+    // 克隆实体：复制节点及其全部字段，重新生成 id、主键 id、编码与表名，放到指定位置。
+    // Clone an entity with all fields, regenerating ids, primary key, codes and table name.
+    Element cloneEntity(Element source, Point at) {
+        if (!isEntity(source)) throw new IllegalArgumentException("只能克隆实体");
+        Element copy = source.createCopy();
+        String baseName = attr(source, "name");
+        String name = uniqueNodeName(baseName + "_copy");
+        defaults(copy);
+        copy.addAttribute("name", name);
+        String suffix = "_copy";
+        String display = attr(source, "displayName");
+        copy.addAttribute("displayName", display.isBlank() ? name : display + "（副本）");
+        String table = attr(source, "tableName");
+        if (!table.isBlank()) copy.addAttribute("tableName", uniqueTableName(table + suffix));
+        String fullClass = attr(source, "fullClassName");
+        if (!fullClass.isBlank()) copy.addAttribute("fullClassName", fullClass + suffix);
+        copy.addAttribute("isPrimary", "false");
+        // 重新生成每个字段 id，并把 classID / keyAttributeId 指向克隆后的新 id。
+        // Regenerate field ids and repoint classID / keyAttributeId to the new ids.
+        Map<String, String> idMap = new LinkedHashMap<>();
+        for (Element field : items(copy)) {
+            String oldId = attr(field, "id");
+            String newId = java.util.UUID.randomUUID().toString();
+            idMap.put(oldId, newId);
+            defaults(field);
+            field.addAttribute("id", newId);
+            field.addAttribute("classID", attr(copy, "id"));
+        }
+        String oldKey = attr(copy, "keyAttributeId");
+        if (!oldKey.isBlank() && idMap.containsKey(oldKey))
+            copy.addAttribute("keyAttributeId", idMap.get(oldKey));
+        // 清掉克隆节点上残留的关系连线（连线在 connectlist，不随节点复制）。
+        // Drop any relation leftovers; links live in connectlist and are not cloned with the node.
+        move(copy, at);
+        section(root, "celllist").add(copy);
+        return copy;
+    }
+
+    /**
+     * 跨文件复制节点：深拷贝节点并重新生成节点、全部子项（字段/枚举值）的 UUID，
+     * 同时把 componentID/classID/enumID/keyAttributeId 等内部引用改指向新 id。
+     * 副本不写入当前文档，由调用方决定何时 addNodeCopy 放入画布。
+     */
+    Element copyNodeForClipboard(Element source) {
+        Element copy = source.createCopy();
+        String nodeId = java.util.UUID.randomUUID().toString();
+        copy.addAttribute("id", nodeId);
+        copy.addAttribute("componentID", attr(root, "id"));
+        Map<String, String> childIds = new LinkedHashMap<>();
+        Element list = copy.element(isEnum(copy) ? "enumitemlist" : "attributelist");
+        if (list != null) {
+            for (Element child : list.elements()) {
+                String oldId = attr(child, "id");
+                String itemId = attr(child, "itemId");
+                String newId = java.util.UUID.randomUUID().toString();
+                if (!oldId.isBlank()) childIds.put(oldId, newId);
+                if (!itemId.isBlank()) childIds.put(itemId, newId);
+                child.addAttribute("id", newId);
+                if (!itemId.isBlank()) child.addAttribute("itemId", newId);
+                child.addAttribute(isEnum(copy) ? "enumID" : "classID", nodeId);
+            }
+        }
+        String oldKey = attr(copy, "keyAttributeId");
+        if (!oldKey.isBlank() && childIds.containsKey(oldKey)) {
+            copy.addAttribute("keyAttributeId", childIds.get(oldKey));
+        }
+        return copy;
+    }
+
+    /** 粘贴副本的编码/类名称后缀：当前年月日 + 3 位随机数，如 20261127050。 */
+    private static String copySuffix() {
+        String date = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        int random = new java.util.Random().nextInt(1000);
+        return date + String.format(java.util.Locale.ROOT, "%03d", random);
+    }
+
+    /** 把剪贴板副本挂入当前文档：名称/类名称加时间戳后缀、去重名称/表名并重生成 id，确保不与目标文件冲突。 */
+    Element addNodeCopy(Element copy, Point at) {
+        String suffix = copySuffix();
+        String base = attr(copy, "name");
+        String name = uniqueNodeName(base + "_" + suffix);
+        copy.addAttribute("name", name);
+        String fullClass = attr(copy, "fullClassName");
+        if (!fullClass.isBlank()) copy.addAttribute("fullClassName", fullClass + "_" + suffix);
+        String display = attr(copy, "displayName");
+        copy.addAttribute("displayName", display.isBlank() ? name : display + "（副本）");
+        if (isEntity(copy)) {
+            String table = attr(copy, "tableName");
+            if (!table.isBlank()) copy.addAttribute("tableName", uniqueTableName(table + "_" + suffix));
+            copy.addAttribute("isPrimary", "false");
+        }
+        copy.addAttribute("id", java.util.UUID.randomUUID().toString());
+        String nodeId = attr(copy, "id");
+        copy.addAttribute("componentID", attr(root, "id"));
+        Map<String, String> childIds = new LinkedHashMap<>();
+        Element list = copy.element(isEnum(copy) ? "enumitemlist" : "attributelist");
+        if (list != null) {
+            for (Element child : list.elements()) {
+                String oldId = attr(child, "id");
+                String itemId = attr(child, "itemId");
+                String newId = java.util.UUID.randomUUID().toString();
+                if (!oldId.isBlank()) childIds.put(oldId, newId);
+                if (!itemId.isBlank()) childIds.put(itemId, newId);
+                child.addAttribute("id", newId);
+                if (!itemId.isBlank()) child.addAttribute("itemId", newId);
+                child.addAttribute(isEnum(copy) ? "enumID" : "classID", nodeId);
+            }
+        }
+        String oldKey = attr(copy, "keyAttributeId");
+        if (!oldKey.isBlank() && childIds.containsKey(oldKey)) {
+            copy.addAttribute("keyAttributeId", childIds.get(oldKey));
+        }
+        move(copy, at);
+        section(root, "celllist").add(copy);
+        return copy;
+    }
+
+    private String uniqueNodeName(String wanted) {
+        Set<String> used = new LinkedHashSet<>();
+        for (Element node : nodes()) used.add(attr(node, "name").toLowerCase(java.util.Locale.ROOT));
+        if (!used.contains(wanted.toLowerCase(java.util.Locale.ROOT))) return wanted;
+        for (int i = 2; ; i++) {
+            String candidate = wanted + i;
+            if (!used.contains(candidate.toLowerCase(java.util.Locale.ROOT))) return candidate;
+        }
+    }
+
+    private String uniqueTableName(String wanted) {
+        Set<String> used = new LinkedHashSet<>();
+        for (Element node : nodes()) used.add(attr(node, "tableName").toLowerCase(java.util.Locale.ROOT));
+        if (!used.contains(wanted.toLowerCase(java.util.Locale.ROOT))) return wanted;
+        for (int i = 2; ; i++) {
+            String candidate = wanted + i;
+            if (!used.contains(candidate.toLowerCase(java.util.Locale.ROOT))) return candidate;
+        }
     }
 
     long nextVersion() {

@@ -9,10 +9,8 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Line2D;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
@@ -43,6 +41,13 @@ final class BmfCanvasGraph extends JComponent {
     private Point panStart;
     private Point panViewportStart;
     private static final Cursor PAN_CURSOR = Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR);
+    // 搜索命中的节点集合，绘制时用醒目边框高亮。
+    // Search hits, drawn with a highlight border.
+    private Set<Element> searchMatches = java.util.Collections.emptySet();
+    // 拖动节点时的对齐参考线（模型坐标），松开鼠标后清空。
+    // Alignment guide lines in model coordinates, cleared when the drag ends.
+    private java.util.List<java.awt.geom.Line2D> snapGuides = java.util.Collections.emptyList();
+    private static final int SNAP_SCREEN_DISTANCE = 6;
 
     BmfCanvasGraph(BmfCanvasDocument model, Consumer<Element> select, Runnable changed,
                    Function<Element, String> tooltip) {
@@ -106,7 +111,8 @@ final class BmfCanvasGraph extends JComponent {
                 }
                 if (dragging == null) return;
                 Point mouse = toModel(event.getPoint());
-                dragAt = new Point(Math.max(0, mouse.x - press.x), Math.max(0, mouse.y - press.y));
+                Point raw = new Point(Math.max(0, mouse.x - press.x), Math.max(0, mouse.y - press.y));
+                dragAt = snapWithGuides(dragging, raw);
                 repaint();
             }
 
@@ -135,6 +141,7 @@ final class BmfCanvasGraph extends JComponent {
                 }
                 dragging = null;
                 dragAt = null;
+                snapGuides = java.util.Collections.emptyList();
                 revalidate();
                 repaint();
             }
@@ -185,6 +192,17 @@ final class BmfCanvasGraph extends JComponent {
             }
         }
         repaint();
+    }
+
+    void setSearchMatches(Set<Element> matches) {
+        searchMatches = matches == null ? java.util.Collections.emptySet() : matches;
+        repaint();
+    }
+
+    // 返回节点中心在视口中的位置，供搜索栏显示命中序号。
+    // Return node bounds for search result tracking.
+    Rectangle boundsOf(Element node) {
+        return positions().get(node);
     }
 
     void setZoom(int percentage) {
@@ -285,6 +303,15 @@ final class BmfCanvasGraph extends JComponent {
                 }
             }
             boxes.forEach((node, box) -> drawNode(canvas, node, box));
+            // 对齐参考线画在节点之上，虚线在任意缩放下保持约 4px 屏幕宽度。
+            // Draw alignment guides above nodes; dashes stay about 4 screen px at any zoom.
+            if (!snapGuides.isEmpty()) {
+                canvas.setColor(new JBColor(new Color(255, 60, 150), new Color(255, 125, 180)));
+                float width = (float) (1.2 / scale);
+                canvas.setStroke(new BasicStroke(width, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 1,
+                        new float[]{4f / (float) scale, 3f / (float) scale}, 0));
+                for (java.awt.geom.Line2D guide : snapGuides) canvas.draw(guide);
+            }
         } finally {
             canvas.dispose();
         }
@@ -371,6 +398,14 @@ final class BmfCanvasGraph extends JComponent {
         canvas.setColor(accent);
         canvas.setStroke(new BasicStroke(node == active || node == connectionStart ? 2.8f : 1.1f));
         canvas.drawRoundRect(box.x, box.y, box.width, box.height, 12, 12);
+        if (!searchMatches.isEmpty() && searchMatches.contains(node)) {
+            // 搜索命中：外扩 4px 的醒目高亮框，与选中态可同时显示。
+            // Search hit: a bright outer frame that can coexist with the selection state.
+            Color highlight = new JBColor(new Color(255, 145, 0), new Color(255, 190, 90));
+            canvas.setColor(highlight);
+            canvas.setStroke(new BasicStroke(3f));
+            canvas.drawRoundRect(box.x - 4, box.y - 4, box.width + 8, box.height + 8, 14, 14);
+        }
         canvas.setFont(getFont().deriveFont(Font.BOLD, 11f));
         String kind = BmfCanvasDocument.isEntity(node) ? "实体" : BmfCanvasDocument.isEnum(node) ? "枚举"
                 : BmfCanvasDocument.isReference(node) ? "外部引用"
@@ -418,6 +453,85 @@ final class BmfCanvasGraph extends JComponent {
             index++;
         }
         return result;
+    }
+
+    // 拖动时把节点的左/中/右边、上/中/下边与其他节点对齐，命中则吸附并记录参考线。
+    // Snap the dragged node's left/center/right and top/middle/bottom edges to other nodes.
+    private Point snapWithGuides(Element dragged, Point raw) {
+        snapGuides = new ArrayList<>();
+        int width = nodeWidth(dragged);
+        int height = nodeHeight(dragged);
+        int threshold = Math.max(1, (int) Math.round(SNAP_SCREEN_DISTANCE / scale));
+        List<Rectangle> others = new ArrayList<>();
+        int index = 0;
+        for (Element node : model.nodes()) {
+            if (node != dragged) {
+                Point p = new Point(integer(node, "x", 20 + index % 4 * 178),
+                        integer(node, "y", 20 + index / 4 * 106));
+                others.add(new Rectangle(p.x, p.y, nodeWidth(node), nodeHeight(node)));
+            }
+            index++;
+        }
+        int bestX = threshold + 1;
+        int bestY = threshold + 1;
+        int deltaX = 0;
+        int deltaY = 0;
+        for (Rectangle other : others) {
+            int[] targetsX = {other.x, other.x + other.width / 2, other.x + other.width};
+            int[] targetsY = {other.y, other.y + other.height / 2, other.y + other.height};
+            for (int edge : new int[]{raw.x, raw.x + width / 2, raw.x + width}) {
+                for (int target : targetsX) {
+                    int distance = Math.abs(target - edge);
+                    if (distance < bestX) {
+                        bestX = distance;
+                        deltaX = target - edge;
+                    }
+                }
+            }
+            for (int edge : new int[]{raw.y, raw.y + height / 2, raw.y + height}) {
+                for (int target : targetsY) {
+                    int distance = Math.abs(target - edge);
+                    if (distance < bestY) {
+                        bestY = distance;
+                        deltaY = target - edge;
+                    }
+                }
+            }
+        }
+        int x = Math.max(0, raw.x + (bestX <= threshold ? deltaX : 0));
+        int y = Math.max(0, raw.y + (bestY <= threshold ? deltaY : 0));
+        int[] snappedX = {x, x + width / 2, x + width};
+        int[] snappedY = {y, y + height / 2, y + height};
+        Rectangle moving = new Rectangle(x, y, width, height);
+        Set<String> drawn = new java.util.LinkedHashSet<>();
+        for (Rectangle other : others) {
+            for (int target : new int[]{other.x, other.x + other.width / 2, other.x + other.width}) {
+                if (matches(snappedX, target) && drawn.add("x:" + target)) {
+                    snapGuides.add(new java.awt.geom.Line2D.Double(target, Math.min(moving.y, other.y) - 12,
+                            target, Math.max(moving.getMaxY(), other.getMaxY()) + 12));
+                }
+            }
+            for (int target : new int[]{other.y, other.y + other.height / 2, other.y + other.height}) {
+                if (matches(snappedY, target) && drawn.add("y:" + target)) {
+                    snapGuides.add(new java.awt.geom.Line2D.Double(Math.min(moving.x, other.x) - 12, target,
+                            Math.max(moving.getMaxX(), other.getMaxX()) + 12, target));
+                }
+            }
+        }
+        return new Point(x, y);
+    }
+
+    private static boolean matches(int[] edges, int target) {
+        for (int edge : edges) if (edge == target) return true;
+        return false;
+    }
+
+    private static int nodeWidth(Element node) {
+        return Math.max(80, integer(node, "width", 156));
+    }
+
+    private static int nodeHeight(Element node) {
+        return Math.max(50, Math.min(82, integer(node, "height", 78)));
     }
 
     private Element hit(Point point) {
