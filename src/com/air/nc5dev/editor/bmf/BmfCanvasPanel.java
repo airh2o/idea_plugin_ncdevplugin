@@ -61,6 +61,10 @@ import javax.swing.UIManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.plaf.basic.BasicListUI;
 import javax.swing.plaf.basic.BasicTabbedPaneUI;
+import javax.swing.plaf.basic.BasicScrollBarUI;
+import javax.swing.plaf.basic.BasicSeparatorUI;
+import javax.swing.plaf.basic.BasicPopupMenuSeparatorUI;
+import javax.swing.plaf.basic.BasicComboBoxUI;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableCellEditor;
 import javax.swing.table.TableRowSorter;
@@ -126,6 +130,19 @@ final class BmfCanvasPanel extends JPanel {
     private final JComponent serializedTab;
     private boolean replacingTabs;
     private boolean detailMaximized;
+    private boolean canvasMaximized;
+    private JPanel workspace;
+    private JPanel navigation;
+    private JPanel tools;
+    private JButton maximizeDetails;
+    private JButton zoomButton;
+    private JPanel navRail;
+    private boolean navCollapsed;
+    private JComponent canvasArea;
+    private JPanel grid;
+    private JPanel wideDetails;
+    private JBSplitter vertical;
+    private JBSplitter layout;
     private NcSearchQuery fieldQuery = new NcSearchQuery("");
     private List<? extends RowSorter.SortKey> previousFieldSort = List.of();
     private final JBTable table = new AutoFitJBTable(rowModel) {
@@ -185,7 +202,7 @@ final class BmfCanvasPanel extends JPanel {
         objectsTab = detailViews.objects();
         serializedTab = detailViews.source();
 
-        JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        tools = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
         tools.add(button("新增实体…", () -> newNode(false)));
         tools.add(button("新增枚举…", () -> newNode(true)));
         tools.add(readTable);
@@ -193,14 +210,13 @@ final class BmfCanvasPanel extends JPanel {
         tools.add(button("重新加载元数据信息", this::confirmReloadMetadata));
         // 缩放使用轻量菜单，避免创建依赖 ScrollBarUI 的 Swing 下拉列表。
         // Use a lightweight zoom menu to avoid creating a Swing combo popup that needs ScrollBarUI.
-        JButton zoom = new JButton("100% ▾");
-        zoom.addActionListener(event -> choiceMenu(List.of(50, 65, 80, 100, 125, 150, 200),
-                percent -> percent + "%", percent -> {
-                    graph.setZoom(percent);
-                    zoom.setText(percent + "% ▾");
-                }).show(zoom, 0, zoom.getHeight()));
+        zoomButton = new JButton("100% ▾");
+        zoomButton.setToolTipText("缩放画板，也可按住 Ctrl 用鼠标滚轮以 1% 步进调整");
+        zoomButton.addActionListener(event -> choiceMenu(List.of(50, 65, 80, 100, 125, 150, 200),
+                percent -> percent + "%", graph::setZoom).show(zoomButton, 0, zoomButton.getHeight()));
+        graph.setZoomListener(percent -> zoomButton.setText(percent + "% ▾"));
         tools.add(new JBLabel("缩放"));
-        tools.add(zoom);
+        tools.add(zoomButton);
         tools.add(new JBLabel("Ctrl+S 保存"));
         add(tools, BorderLayout.NORTH);
 
@@ -231,8 +247,14 @@ final class BmfCanvasPanel extends JPanel {
                 if (menu != null) menu.show(outline, event.getX(), event.getY());
             }
         });
-        JPanel navigation = new JPanel(new BorderLayout(0, JBUI.scale(6)));
-        navigation.add(new JBLabel("模型对象"), BorderLayout.NORTH);
+        navigation = new JPanel(new BorderLayout(0, JBUI.scale(6)));
+        JPanel navHeader = new JPanel(new BorderLayout(JBUI.scale(8), 0));
+        navHeader.add(new JBLabel("模型对象"), BorderLayout.CENTER);
+        JButton collapseNav = new JButton("收起列表");
+        collapseNav.setToolTipText("收起左侧模型列表");
+        collapseNav.addActionListener(event -> setNavigationCollapsed(true));
+        navHeader.add(collapseNav, BorderLayout.EAST);
+        navigation.add(navHeader, BorderLayout.NORTH);
         navigation.add(new JBScrollPane(outline), BorderLayout.CENTER);
 
         filter.getTextEditor().getEmptyText().setText("筛选当前字段或枚举值");
@@ -242,12 +264,12 @@ final class BmfCanvasPanel extends JPanel {
         JPanel gridTools = new JPanel(new BorderLayout(JBUI.scale(8), JBUI.scale(4)));
         gridTools.add(rowActions, BorderLayout.WEST);
         gridTools.add(filter, BorderLayout.CENTER);
-        JPanel grid = new JPanel(new BorderLayout(0, JBUI.scale(5)));
+        grid = new JPanel(new BorderLayout(0, JBUI.scale(5)));
         JPanel detailHeader = new JPanel(new BorderLayout(JBUI.scale(8), 0));
         detailHeader.add(detailTitle, BorderLayout.CENTER);
-        JButton maximize = new JButton("最大化");
-        maximize.setToolTipText("最大化属性区");
-        detailHeader.add(maximize, BorderLayout.EAST);
+        maximizeDetails = new JButton("最大化");
+        maximizeDetails.setToolTipText("最大化属性区");
+        detailHeader.add(maximizeDetails, BorderLayout.EAST);
         grid.add(detailHeader, BorderLayout.NORTH);
         JPanel fields = new JPanel(new BorderLayout(0, JBUI.scale(5)));
         fields.add(gridTools, BorderLayout.NORTH);
@@ -271,42 +293,128 @@ final class BmfCanvasPanel extends JPanel {
         });
         table.getEmptyText().setText("当前节点暂无字段或枚举值");
 
-        JBSplitter vertical = new JBSplitter(true, 0.54f);
-        vertical.setFirstComponent(graphWithTools());
+        vertical = new JBSplitter(true, 0.54f);
+        canvasArea = graphWithTools();
+        vertical.setFirstComponent(canvasArea);
         vertical.setSecondComponent(grid);
         JBSplitter details = new JBSplitter(false, 0.80f);
         details.setFirstComponent(vertical);
-        JPanel wideDetails = withCollapsibleProperties(details);
-        JBSplitter layout = new JBSplitter(false, 0.17f);
+        wideDetails = withCollapsibleProperties(details);
+        layout = new JBSplitter(false, 0.17f);
         layout.setFirstComponent(navigation);
         layout.setSecondComponent(wideDetails);
-        JPanel workspace = new JPanel(new BorderLayout());
+        workspace = new JPanel(new BorderLayout());
         workspace.add(layout, BorderLayout.CENTER);
+        // 列表收起后只留一条窄边，点击即可展开，和右侧属性区的收起方式保持一致。
+        navRail = new JPanel(new BorderLayout());
+        JButton expandNav = button("›", () -> setNavigationCollapsed(false));
+        expandNav.setToolTipText("展开模型列表");
+        expandNav.getAccessibleContext().setAccessibleName("展开模型列表");
+        navRail.add(expandNav, BorderLayout.NORTH);
+        workspace.add(navRail, BorderLayout.WEST);
+        navRail.setVisible(false);
         add(workspace, BorderLayout.CENTER);
-        maximize.addActionListener(event -> {
-            if (!commitCell()) return;
-            // 移动同一个属性面板，保留已选择的标签、字段和表格状态。
-            // Move the same details panel so its active tab, field selection and table state survive.
-            detailMaximized = !detailMaximized;
-            if (detailMaximized) {
-                vertical.setSecondComponent(null);
-                workspace.remove(layout);
-                workspace.add(grid, BorderLayout.CENTER);
-            } else {
-                workspace.remove(grid);
-                vertical.setSecondComponent(grid);
-                workspace.add(layout, BorderLayout.CENTER);
-            }
-            tools.setVisible(!detailMaximized);
-            maximize.setText(detailMaximized ? "还原" : "最大化");
-            maximize.setToolTipText(detailMaximized ? "还原画板布局" : "最大化属性区");
-            workspace.revalidate();
-            workspace.repaint();
-        });
+        maximizeDetails.addActionListener(event -> toggleDetailMaximize());
         add(status, BorderLayout.SOUTH);
         rebuildOutline();
         select(outlineModel.isEmpty() ? null : outlineModel.get(0), false);
         refreshReferences(false);
+    }
+
+    // 左侧模型列表收起/展开：把整个 splitter 从容器里摘掉，让右侧区域独占 workspace，
+    // 而不是依赖 JBSplitter 对“首组件不可见”的隐式处理（那会残留原比例宽度）。
+    private void setNavigationCollapsed(boolean collapsed) {
+        if (navCollapsed == collapsed) return;
+        navCollapsed = collapsed;
+        if (collapsed) {
+            layout.setSecondComponent(null);
+            workspace.remove(layout);
+            workspace.add(wideDetails, BorderLayout.CENTER);
+            navRail.setVisible(true);
+        } else {
+            workspace.remove(wideDetails);
+            layout.setSecondComponent(wideDetails);
+            workspace.add(layout, BorderLayout.CENTER);
+            navRail.setVisible(false);
+        }
+        workspace.revalidate();
+        workspace.repaint();
+    }
+
+    // workspace 中央当前承载的主体：收起状态是 wideDetails，否则是左侧 splitter。
+    private JComponent mainArea() {
+        return navCollapsed ? wideDetails : layout;
+    }
+
+    // 属性区最大化：把字段表提到最外层，保留同一个 grid 实例以维持标签、选中行和表格状态。
+    private void toggleDetailMaximize() {
+        if (!commitCell()) return;
+        // 两种最大化互斥，先还原画板再切换属性区。
+        if (canvasMaximized) restoreCanvasLayout();
+        detailMaximized = !detailMaximized;
+        if (detailMaximized) {
+            vertical.setSecondComponent(null);
+            workspace.remove(mainArea());
+            workspace.add(grid, BorderLayout.CENTER);
+            navRail.setVisible(false);
+        } else {
+            workspace.remove(grid);
+            vertical.setSecondComponent(grid);
+            workspace.add(mainArea(), BorderLayout.CENTER);
+            navRail.setVisible(navCollapsed);
+        }
+        tools.setVisible(!detailMaximized);
+        maximizeDetails.setText(detailMaximized ? "还原" : "最大化");
+        maximizeDetails.setToolTipText(detailMaximized ? "还原画板布局" : "最大化属性区");
+        workspace.revalidate();
+        workspace.repaint();
+    }
+
+    // 画布最大化：隐藏模型目录和属性区，只留下画板；右键菜单再次点击即可还原。
+    private void toggleCanvasMaximize() {
+        if (!commitCell()) return;
+        if (detailMaximized) toggleDetailMaximize();
+        if (canvasMaximized) {
+            restoreCanvasLayout();
+            return;
+        }
+        canvasMaximized = true;
+        // 用空面板占位而不是 null，避免 JBSplitter 对空首组件的行为差异。
+        vertical.setFirstComponent(new JPanel());
+        vertical.setSecondComponent(null);
+        workspace.remove(mainArea());
+        workspace.add(canvasArea, BorderLayout.CENTER);
+        navRail.setVisible(false);
+        workspace.revalidate();
+        workspace.repaint();
+    }
+
+    private void restoreCanvasLayout() {
+        if (!canvasMaximized) return;
+        canvasMaximized = false;
+        workspace.remove(canvasArea);
+        vertical.setFirstComponent(canvasArea);
+        vertical.setSecondComponent(grid);
+        workspace.add(mainArea(), BorderLayout.CENTER);
+        navRail.setVisible(navCollapsed);
+        workspace.revalidate();
+        workspace.repaint();
+    }
+
+    // 某些 IDEA 沙箱/主题下 UIManager 缺少这些 Swing UI key，裸 JComboBox 弹层、
+    // JPopupMenu 分隔线在构造时会抛 “no ComponentUI class for ...”。只在缺失时补，
+    // 不覆盖平台已安装的 Darcula UI。
+    static void ensureSwingUiKeys() {
+        registerUiIfMissing("ListUI", BasicListUI.class);
+        registerUiIfMissing("ScrollBarUI", BasicScrollBarUI.class);
+        registerUiIfMissing("SeparatorUI", BasicSeparatorUI.class);
+        registerUiIfMissing("PopupMenuSeparatorUI", BasicPopupMenuSeparatorUI.class);
+        registerUiIfMissing("ComboBoxUI", BasicComboBoxUI.class);
+        registerUiIfMissing("TabbedPaneUI", BasicTabbedPaneUI.class);
+    }
+
+    private static void registerUiIfMissing(String key, Class<?> uiClass) {
+        if (UIManager.get(key) == null) UIManager.put(key, uiClass.getName());
     }
 
     static void ensureOutlineUi(JList<?> outline) {
@@ -386,6 +494,7 @@ final class BmfCanvasPanel extends JPanel {
     }
 
     private JPopupMenu canvasMenu(Element node) {
+        ensureSwingUiKeys();
         if (!commitCell()) return null;
         select(node, false);
         JPopupMenu menu = new JPopupMenu();
@@ -410,6 +519,7 @@ final class BmfCanvasPanel extends JPanel {
             }
         }
         addRowMenuItem(menu, "重新自动布局", this::autoLayout, file.isWritable());
+        addRowMenuItem(menu, canvasMaximized ? "还原画布布局" : "最大化画布", this::toggleCanvasMaximize, true);
         JMenuItem generateJava = new JMenuItem("生成 Java 源代码…");
         generateJava.addActionListener(event -> generateArtifacts(true));
         menu.add(generateJava);
@@ -705,6 +815,7 @@ final class BmfCanvasPanel extends JPanel {
     }
 
     private JPopupMenu createRowMenu() {
+        ensureSwingUiKeys();
         // 工具栏和右键共用动作，表格多选状态决定可执行的操作。
         // Share actions between the toolbar and the context menu, using the current row selection.
         JPopupMenu menu = new JPopupMenu();
@@ -1113,6 +1224,7 @@ final class BmfCanvasPanel extends JPanel {
             status.setText("请先选中要编辑的字段");
             return;
         }
+        ensureSwingUiKeys();
         BmfFieldBatchEditDialog dialog = new BmfFieldBatchEditDialog(project, file, document, document.items(selection),
                 selected, this::loadRefInfo, this::enumDefaults);
         if (!dialog.showAndGet() || !dialog.apply()) return;

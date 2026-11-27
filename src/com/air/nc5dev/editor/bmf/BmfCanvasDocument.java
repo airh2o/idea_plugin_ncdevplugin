@@ -432,9 +432,18 @@ final class BmfCanvasDocument {
         if ("REF".equalsIgnoreCase(attr(element, "dataTypeStyle"))) return "20";
         switch (type) {
             case BS000010000100001051: // UFID
+            case BS000010000100001001:                // 文本
+            case BS000010000100001033:
+            case BS000010000100001037:
+            case BS000010000100001038:
+            case BS000010000100001039:
+            case BS000010000100001034:
+            case BS000010000100001036:
             case TEXT:                // 文本
             case TEXT_MDD:            // 多语文本
                 return "20";
+            case BS000010000100001070:
+            case BS000010000100001058:
             case BS000010000100001056: // 自定义项
             case BS000010000100001059: // 自由项
                 return "500";

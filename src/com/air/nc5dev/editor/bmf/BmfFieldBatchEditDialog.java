@@ -3,6 +3,7 @@ package com.air.nc5dev.editor.bmf;
 import com.air.nc5dev.ui.DialogForm;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -13,7 +14,6 @@ import org.dom4j.Element;
 
 import javax.swing.JButton;
 import javax.swing.DefaultListCellRenderer;
-import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JPanel;
@@ -26,14 +26,17 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 final class BmfFieldBatchEditDialog extends DialogWrapper {
+    // 部分主题缺少下拉弹层 UI，初始化控件前补齐 IDEA 未提供的组件委托。
+    // Fill missing popup UI delegates before constructing the IDEA combo boxes.
+    static { BmfCanvasPanel.ensureSwingUiKeys(); }
     private final BmfCanvasDocument document;
     private final List<Element> all;
     private final Set<Element> selected;
-    private final JComboBox<String> columns = new JComboBox<>(BmfFieldEditing.LABELS);
-    private final JComboBox<String> flags = new JComboBox<>(new String[]{"是", "否"});
-    private final JComboBox<String> options = new JComboBox<>();
-    private final JComboBox<PropertyDataTypeEnum> scalars = new JComboBox<>(BmfFieldEditing.baseTypes().toArray(new PropertyDataTypeEnum[0]));
-    private final JComboBox<Object> references = new JComboBox<>();
+    private final ComboBox<String> columns = new ComboBox<>(BmfFieldEditing.LABELS);
+    private final ComboBox<String> flags = new ComboBox<>(new String[]{"是", "否"});
+    private final ComboBox<String> options = new ComboBox<>();
+    private final ComboBox<PropertyDataTypeEnum> scalars = new ComboBox<>(BmfFieldEditing.baseTypes().toArray(new PropertyDataTypeEnum[0]));
+    private final ComboBox<Object> references = new ComboBox<>();
     private final JBTextField text = new JBTextField(28);
     private final JBTextArea longText = new JBTextArea(4, 28);
     private final JPanel editorHost = new JPanel(new BorderLayout());

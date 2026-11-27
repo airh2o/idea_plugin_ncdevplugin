@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.attr;
 import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.integer;
@@ -46,6 +47,7 @@ final class BmfCanvasGraph extends JComponent {
     private Point press;
     private Point dragAt;
     private double scale = 1;
+    private IntConsumer zoomListener;
     private Consumer<Element> connect;
     private Element connectionStart;
     private Function<Element, JPopupMenu> contextMenu;
@@ -99,6 +101,17 @@ final class BmfCanvasGraph extends JComponent {
         };
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
+        // Ctrl + 滚轮以 1% 为步进缩放，未按住 Ctrl 时保留滚动条的默认滚动行为。
+        // Ctrl + wheel zooms in 1% steps; without Ctrl the scroll pane keeps its default scrolling.
+        addMouseWheelListener(event -> {
+            if (!event.isControlDown()) return;
+            int current = (int) Math.round(scale * 100);
+            setZoom(Math.max(10, Math.min(500, current - event.getWheelRotation())));
+        });
+    }
+
+    void setZoomListener(IntConsumer listener) {
+        zoomListener = listener;
     }
 
     void setContextMenu(Function<Element, JPopupMenu> contextMenu) {
@@ -138,6 +151,11 @@ final class BmfCanvasGraph extends JComponent {
         scale = percentage / 100.0;
         revalidate();
         repaint();
+        if (zoomListener != null) zoomListener.accept(percentage);
+    }
+
+    int zoomPercentage() {
+        return (int) Math.round(scale * 100);
     }
 
     Point nextNodePosition() {
