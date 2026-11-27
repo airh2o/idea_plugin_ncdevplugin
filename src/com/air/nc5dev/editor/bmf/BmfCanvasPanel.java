@@ -47,6 +47,7 @@ import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JSeparator;
 import javax.swing.JMenuItem;
 import javax.swing.JMenu;
 import javax.swing.JTable;
@@ -510,12 +511,12 @@ final class BmfCanvasPanel extends JPanel {
                 }, true);
             }
             addRowMenuItem(menu, "删除" + kind(node) + "…", () -> deleteNode(node), true);
-            menu.addSeparator();
+            menu.add(menuSeparator());
         } else {
             if (node == null) {
                 addRowMenuItem(menu, "新增实体…", () -> newNode(false), true);
                 addRowMenuItem(menu, "新增枚举…", () -> newNode(true), true);
-                menu.addSeparator();
+                menu.add(menuSeparator());
             }
         }
         addRowMenuItem(menu, "重新自动布局", this::autoLayout, file.isWritable());
@@ -526,7 +527,7 @@ final class BmfCanvasPanel extends JPanel {
         JMenuItem generateSql = new JMenuItem("生成 Oracle 建表语句…");
         generateSql.addActionListener(event -> generateArtifacts(false));
         menu.add(generateSql);
-        menu.addSeparator();
+        menu.add(menuSeparator());
         JMenuItem reload = new JMenuItem("重新加载元数据信息");
         reload.addActionListener(event -> confirmReloadMetadata());
         menu.add(reload);
@@ -837,7 +838,7 @@ final class BmfCanvasPanel extends JPanel {
             addRowMenuItem(menu, "选择引用类型…", () -> chooseReference(selectedItem()), single);
             addRowMenuItem(menu, "设为主键", this::setKey, single);
             addRowMenuItem(menu, "批量编辑…", this::editSelectedFields, hasSelection);
-            menu.addSeparator();
+            menu.add(menuSeparator());
             addRowMenuItem(menu, "复制行", this::copySelectedFields, hasSelection);
             addRowMenuItem(menu, "粘贴行", this::pasteSelectedFields, !copiedFields.isEmpty());
         } else {
@@ -852,7 +853,7 @@ final class BmfCanvasPanel extends JPanel {
             addRowMenuItem(order, "按编码排序", () -> moveItems(BmfFieldEditing.Order.CODE), hasSelection);
         }
         menu.add(order);
-        menu.addSeparator();
+        menu.add(menuSeparator());
         addRowMenuItem(menu, isFieldSelection() ? "删除字段" : "删除枚举值", this::deleteSelected, single);
         return menu;
     }
@@ -862,6 +863,20 @@ final class BmfCanvasPanel extends JPanel {
         item.setEnabled(enabled);
         item.addActionListener(event -> action.run());
         parent.add(item);
+    }
+
+    // JPopupMenu.addSeparator() 在部分 JBR + 主题组合下会因 UIManager 缺少
+    // PopupMenuSeparatorUI 抛 “no ComponentUI class for JPopupMenu$Separator”，
+    // 直接指定 Basic 分隔线 UI 绕开查表，且不覆盖 IDEA 的正常 LAF。
+    // Build the separator with an explicit Basic UI to avoid the UIManager lookup that
+    // fails as "no ComponentUI class for JPopupMenu$Separator" under some JBR/theme setups.
+    private static JSeparator menuSeparator() {
+        JSeparator separator = new JSeparator(JSeparator.HORIZONTAL) {
+            @Override public void updateUI() {
+                setUI(new BasicPopupMenuSeparatorUI());
+            }
+        };
+        return separator;
     }
 
     private JComponent fieldTab;
