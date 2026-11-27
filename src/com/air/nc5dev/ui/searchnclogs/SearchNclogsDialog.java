@@ -7,6 +7,7 @@ import com.air.nc5dev.ui.SearchTableFieldDialog;
 import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.air.nc5dev.util.IoUtil;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
+import com.air.nc5dev.util.StackTraceNavigator;
 import com.air.nc5dev.util.StringUtil;
 import com.google.common.base.Joiner;
 import com.google.common.base.Splitter;
@@ -433,7 +434,7 @@ public class SearchNclogsDialog extends DialogWrapper {
     /**
      * 默认日志目录：当前工程配置的 NCHOME 下 nclogs，其次 u8clogs，再次 biplogs。
      */
-    static String resolveDefaultLogDir(Project project) {
+    public static String resolveDefaultLogDir(Project project) {
         String home = null;
         try {
             home = ProjectNCConfigUtil.getNCHomePath(project);
@@ -1010,6 +1011,24 @@ public class SearchNclogsDialog extends DialogWrapper {
             JMenuItem find = new JMenuItem("查找");
             find.addActionListener(e -> new SearchTableFieldDialog(dialog.getProject(), dialog.table_result).show());
             popup.add(find);
+
+            JMenuItem jumpSource = new JMenuItem("跳转到源码（异常堆栈行）");
+            jumpSource.setToolTipText("选中结果是 at xxx.Yyy.method(Yyy.java:123) 形式的堆栈行时可直接跳转");
+            jumpSource.addActionListener(e -> {
+                String text = clicked == null ? null : clicked.getContent();
+                StackTraceNavigator.Frame frame = StackTraceNavigator.parse(text);
+                if (frame == null) {
+                    dialog.updateStatus("该行不是可识别的异常堆栈行");
+                    return;
+                }
+                if (StackTraceNavigator.navigate(dialog.getProject(), frame)) {
+                    dialog.updateStatus("已跳转到 " + frame.display());
+                } else {
+                    dialog.updateStatus("未找到源码：" + frame.className);
+                }
+            });
+            popup.add(jumpSource);
+            popup.add(menuSeparator());
 
             JMenuItem selectAll = new JMenuItem("全选/全消");
             selectAll.addActionListener(e -> {

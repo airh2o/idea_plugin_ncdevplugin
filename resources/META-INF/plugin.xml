@@ -104,6 +104,15 @@
         <action id="nc5dev.info.SearchNclogsAction" class="com.air.nc5dev.acion.SearchNclogsAction"
                 text="搜索nclogs文件" description="方便的搜索nc日志文件内容">
         </action>
+        <action id="nc5dev.info.LogTailAction" class="com.air.nc5dev.acion.LogTailAction"
+                text="实时日志跟踪(Tail)" description="tail -f 式实时跟踪日志，支持级别过滤/高亮/堆栈跳源码">
+        </action>
+        <action id="nc5dev.info.DuplicateClassAction" class="com.air.nc5dev.acion.DuplicateClassAction"
+                text="重复类/类冲突检测" description="扫描工程源码里全限定名重复的 Java 类，一键定位并导出报告">
+        </action>
+        <action id="nc5dev.info.DevToolboxAction" class="com.air.nc5dev.acion.DevToolboxAction"
+                text="NC开发者工具箱" description="时间戳/UUID/MD5/SHA/Base64/拼音等常用小工具">
+        </action>
         <action id="nc5dev.info.NCCJsonDecodeAction" class="com.air.nc5dev.acion.NCCJsonDecodeAction"
                 text="NCC(BIP)前端请求解码" description="NCC(BIP)前端请求解码">
         </action>
@@ -349,6 +358,9 @@
                 <reference ref="nc5dev.info.GenerApifoxDocByMetaFromDataBaseAction"/>
                 <reference ref="nc5dev.info.ExecuteSqlFileAction"/>
                 <reference ref="nc5dev.info.SearchNclogsAction"/>
+                <reference ref="nc5dev.info.LogTailAction"/>
+                <reference ref="nc5dev.info.DuplicateClassAction"/>
+                <reference ref="nc5dev.info.DevToolboxAction"/>
                 <reference ref="nc5dev.info.MstscOpenLastAction"/>
                 <separator/>
 
