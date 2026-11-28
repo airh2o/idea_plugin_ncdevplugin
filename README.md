@@ -5,9 +5,10 @@
 
 ## 注意，最新的插件安装包是 项目根目录的 idea_plugin_ncdevplugin文件名开头的 7z文件！ 安装需要 下载这个7z文件后解压，里面是个zip，直接安装这个zip即可！
 
-如果有多个 就都下载下来，加压，因为git限制文件大小，所以我可能会压缩zip成为 多个拆分大小的7z文件。                  
-如果没有7z 那就是 项目根目录的 几十MB大小的那个 zip 文件 。                             
-BIP以上版本 服务端运行选项的jvm参数会增加
+- 如果有多个 就都下载下来，加压，因为git限制文件大小，所以我可能会压缩zip成为 多个拆分大小的7z文件。                  
+  如果没有7z 那就是 项目根目录的 几十MB大小的那个 zip 文件 。
+- BIP以上版本 服务端运行选项的jvm参数会增加
+- 元数据设计功能 如果你发现 属性列表 等无法编辑 没有下拉框 是因为元数据全套信息还没有加载完 可以稍后 重新打开 元数据设计页签 就可以了！！！！
 
 ```text
     --add-opens java.base/java.lang=ALL-UNNAMED 
@@ -29,7 +30,7 @@ BIP以上版本 服务端运行选项的jvm参数会增加
 
 # 交个朋友，支持一杯咖啡:
 
-<img width="200px" height="200px" src="https://s1.ax1x.com/2020/03/30/GeyNdI.md.png"  alt="buy me a coffee"  />     
+<img width="200px" height="200px" src="bak/skm.png"  alt="buy me a coffee"  />     
 
 # 版本兼容性
 
