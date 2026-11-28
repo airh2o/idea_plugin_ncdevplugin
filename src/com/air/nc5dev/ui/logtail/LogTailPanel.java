@@ -15,8 +15,8 @@ import com.intellij.openapi.actionSystem.ActionManager;
 import com.intellij.openapi.actionSystem.ActionToolbar;
 import com.intellij.openapi.actionSystem.DefaultActionGroup;
 import com.intellij.openapi.actionSystem.Separator;
+import com.intellij.openapi.actionSystem.ToggleAction;
 import com.intellij.openapi.editor.Editor;
-import com.intellij.openapi.editor.EditorSettings;
 import com.intellij.openapi.editor.markup.TextAttributes;
 import com.intellij.openapi.project.Project;
 import com.intellij.ui.components.JBCheckBox;
@@ -55,6 +55,7 @@ import java.util.regex.Pattern;
 public class LogTailPanel extends JBPanel {
     private static final String CFG_DIR = "logtail_dir";
     private static final String CFG_DIR_PATTERN = "logtail_dir_pattern";
+    private static final String CFG_EXCLUDE = "logtail_exclude";
     private static final String CFG_RECURSIVE = "logtail_recursive";
     private static final String CFG_LEVEL = "logtail_level";
     private static final String CFG_KEYWORD = "logtail_keyword";
@@ -64,11 +65,27 @@ public class LogTailPanel extends JBPanel {
     private static final int MAX_BYTES_PER_ROUND = 4 * 1024 * 1024;
     private static final long POLL_INTERVAL_MS = 250L;
 
+    /** 打印到控制台第一行的用法提示（纯文本，console 不渲染 HTML）。 */
+    private static final String USAGE_TIP =
+            "用法提示：关键字多个用 逗号(,，)/分号/空格 隔开，勾选“只显示含关键字的行”后命中任意一个即显示、未勾选仅高亮；\n"
+                    + "排除文件填文件名 glob，多个用逗号/空格隔开，命中的日志不读取（默认已排除 nchc-*.log、pa-log.log、searchlogger-*.log、uapbdsearch-*.log）；\n"
+                    + "文件名匹配多个 glob 用逗号/空格隔开，! 前缀表示排除。\n";
+
     /** SQL 语句识别：覆盖常见的 DML/DDL 与 CTE 开头。 */
     private static final Pattern SQL_PATTERN = Pattern.compile(
             "(?i)(select\\s|insert\\s+into|update\\s+\\w+\\s+set|delete\\s+from|"
                     + "create\\s+table|alter\\s+table|drop\\s+table|with\\s+\\w+\\s+as\\s*\\()");
     private static final char REPLACEMENT_CHAR = (char) 0xFFFD;
+
+    /** 按统一分隔符拆分输入项，去空；大小写转换由调用方按需处理。 */
+    private static List<String> splitTerms(String text) {
+        List<String> terms = new ArrayList<>();
+        if (text == null) return terms;
+        for (String raw : TERM_SEPARATOR.split(text.trim())) {
+            if (!raw.isEmpty()) terms.add(raw);
+        }
+        return terms;
+    }
 
     /** 自定义 Console 内容类型（注册一次复用，避免每行 new）。 */
     private static final ConsoleViewContentType SQL_TYPE = new ConsoleViewContentType(
@@ -79,9 +96,16 @@ public class LogTailPanel extends JBPanel {
             "NC_LOG_KEYWORD", new TextAttributes(new Color(0x00, 0x60, 0x00), new Color(0xFF, 0xE0, 0x66),
                     null, null, Font.BOLD));
 
+    /** 默认排除的超大日志文件（glob）。 */
+    private static final String DEFAULT_EXCLUDE =
+            "nchc-*.log,pa-log.log,searchlogger-*.log,uapbdsearch-*.log";
+    /** 关键字/文件名匹配/排除项的统一分隔符：中英文逗号、分号与任意空白。 */
+    private static final Pattern TERM_SEPARATOR = Pattern.compile("[，,;；\\s]+");
+
     private final Project project;
     private final JBTextField textDir = new JBTextField();
     private final JBTextField textPattern = new JBTextField("*.log");
+    private final JBTextField textExclude = new JBTextField(DEFAULT_EXCLUDE);
     private final JBCheckBox checkRecursive = new JBCheckBox("递归子目录", true);
 
     private final JComboBox<String> comboLevel = new JComboBox<>(new String[]{
@@ -96,11 +120,13 @@ public class LogTailPanel extends JBPanel {
     /** 需要随状态切换图标的工具栏动作。 */
     private AnAction actionToggleStart;
     private AnAction actionTogglePause;
-    private AnAction actionToggleWrap;
+    private ToggleAction actionToggleWrap;
 
     private volatile DirectoryTailTask task;
     private volatile boolean paused;
-    private volatile String keyword = "";
+    /** 关键字输入框原始文本（用于配置保存/回显），以及拆分后的小写关键字列表。 */
+    private volatile String keywordText = "";
+    private volatile List<String> keywords = Collections.emptyList();
     private volatile String level = "全部";
     private volatile long lastUiFlush = 0;
     private volatile long printedLines = 0;
@@ -114,6 +140,7 @@ public class LogTailPanel extends JBPanel {
         this.consoleView = new ConsoleViewImpl(project, false);
         initUi();
         loadConfig();
+        printUsageTip();
     }
 
     private void initUi() {
@@ -121,7 +148,8 @@ public class LogTailPanel extends JBPanel {
         DialogForm.install(form);
         int row = 0;
 
-        textDir.setColumns(30);
+        // 行0：日志目录 + 浏览/恢复默认 + 级别过滤/关键字高亮，全部内联到同一行以压缩表单高度。
+        textDir.setColumns(24);
         DialogForm.addControl(form, new JBLabel("日志目录:"), 0, row, 1);
         JPanel dirPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
         dirPanel.add(textDir);
@@ -133,26 +161,9 @@ public class LogTailPanel extends JBPanel {
         buttonDefault.setToolTipText("恢复为当前工程 NCHOME 下的默认日志目录");
         buttonDefault.addActionListener(e -> restoreDefaultDir());
         dirPanel.add(buttonDefault);
-        DialogForm.addInput(form, dirPanel, 1, row, 0);
-        row++;
-
-        textPattern.setColumns(20);
-        textPattern.setToolTipText("逗号或分号分隔多个 glob；! 前缀表示排除，如 *.log,*.txt,!*error*");
-        DialogForm.addControl(form, new JBLabel("文件名匹配:"), 0, row, 1);
-        JPanel patternPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
-        patternPanel.add(textPattern);
-        checkRecursive.setToolTipText("同时扫描所有子目录中的匹配文件");
-        patternPanel.add(checkRecursive);
-        JButton buttonRefresh = new JButton("刷新文件列表");
-        buttonRefresh.addActionListener(e -> refreshFiles());
-        patternPanel.add(buttonRefresh);
-        DialogForm.addInput(form, patternPanel, 1, row, 0);
-        row++;
-
-        DialogForm.addControl(form, new JBLabel("级别过滤:"), 0, row, 1);
-        JPanel filterPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
-        filterPanel.add(comboLevel);
-        filterPanel.add(new JBLabel("关键字高亮:"));
+        dirPanel.add(new JBLabel("级别过滤:"));
+        dirPanel.add(comboLevel);
+        dirPanel.add(new JBLabel("关键字高亮:"));
         textKeyword.setColumns(14);
         textKeyword.setToolTipText("命中的关键字用醒目的绿字黄底标出（不影响显示）");
         textKeyword.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
@@ -168,14 +179,46 @@ public class LogTailPanel extends JBPanel {
                 updateFilter();
             }
         });
-        filterPanel.add(textKeyword);
+        dirPanel.add(textKeyword);
         checkKeywordFilter.setToolTipText("勾选后只显示包含上方关键字的日志行（关键字为空时不过滤）");
         checkKeywordFilter.addActionListener(e -> saveConfig());
-        filterPanel.add(checkKeywordFilter);
-        filterPanel.add(new JBLabel("SQL=紫色加粗"));
-        DialogForm.addInput(form, filterPanel, 1, row, 0);
+        dirPanel.add(checkKeywordFilter);
+        dirPanel.add(new JBLabel("SQL=紫色加粗"));
+        DialogForm.addInput(form, dirPanel, 1, row, 0);
         row++;
 
+        // 行1：文件名匹配 + 递归/刷新 + 排除文件，全部内联到同一行。
+        textPattern.setColumns(20);
+        textPattern.setToolTipText("逗号或分号分隔多个 glob；! 前缀表示排除，如 *.log,*.txt,!*error*");
+        DialogForm.addControl(form, new JBLabel("文件名匹配:"), 0, row, 1);
+        JPanel patternPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
+        patternPanel.add(textPattern);
+        checkRecursive.setToolTipText("同时扫描所有子目录中的匹配文件");
+        patternPanel.add(checkRecursive);
+        JButton buttonRefresh = new JButton("刷新文件列表");
+        buttonRefresh.addActionListener(e -> refreshFiles());
+        patternPanel.add(buttonRefresh);
+        patternPanel.add(new JBLabel("排除文件:"));
+        textExclude.setColumns(40);
+        textExclude.setToolTipText("命中的日志文件不会被读取；多个 glob 用逗号/空格隔开");
+        textExclude.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+        });
+        patternPanel.add(textExclude);
+        DialogForm.addInput(form, patternPanel, 1, row, 0);
+        row++;
+
+        // 行2：状态行保持原样。
         JPanel statusPanel = new JPanel(new BorderLayout());
         statusPanel.add(status, BorderLayout.WEST);
         DialogForm.addControl(form, new JBLabel("状态:"), 0, row, 1);
@@ -203,11 +246,24 @@ public class LogTailPanel extends JBPanel {
             }
         };
         group.add(actionTogglePause);
-        actionToggleWrap = new AnAction("自动折行", "切换控制台自动折行/软换行",
+        actionToggleWrap = new ToggleAction("自动折行", "切换控制台自动折行/软换行",
                 AllIcons.Actions.ToggleSoftWrap) {
             @Override
-            public void actionPerformed(AnActionEvent e) {
-                toggleSoftWrap();
+            public boolean isSelected(AnActionEvent e) {
+                Editor ed = consoleView.getEditor();
+                return ed != null && ed.getSettings() != null && ed.getSettings().isUseSoftWraps();
+            }
+
+            @Override
+            public void setSelected(AnActionEvent e, boolean state) {
+                Editor ed = consoleView.getEditor();
+                if (ed == null || ed.getSettings() == null) {
+                    setStatus("控制台尚未就绪，请稍后再试");
+                    return;
+                }
+                ed.getSettings().setUseSoftWraps(state);
+                setStatus(state ? "已开启自动折行" : "已关闭自动折行");
+                saveConfig();
             }
         };
         group.add(actionToggleWrap);
@@ -253,30 +309,15 @@ public class LogTailPanel extends JBPanel {
         setStatus(paused ? "已暂停显示（后台仍读取文件）" : "继续显示");
     }
 
-    /** 切换控制台软换行；editor 尚未初始化时安全跳过。 */
-    private void toggleSoftWrap() {
-        Editor editor = consoleView.getEditor();
-        if (editor == null) {
-            setStatus("控制台尚未就绪，请稍后再试");
-            return;
-        }
-        EditorSettings settings = editor.getSettings();
-        if (settings == null) {
-            setStatus("无法获取控制台编辑器设置");
-            return;
-        }
-        boolean next = !settings.isUseSoftWraps();
-        settings.setUseSoftWraps(next);
-        if (actionToggleWrap != null) {
-            actionToggleWrap.getTemplatePresentation().setText(next ? "关闭折行" : "自动折行");
-        }
-        setStatus(next ? "已开启自动折行" : "已关闭自动折行");
-        saveConfig();
+    /** 把用法提示打印到控制台第一行；不计入 printedLines，避免占用输出行数上限。 */
+    private void printUsageTip() {
+        consoleView.print(USAGE_TIP, ConsoleViewContentType.SYSTEM_OUTPUT);
     }
 
     private void clearOutput() {
         consoleView.clear();
         printedLines = 0;
+        printUsageTip();
         setStatus("输出已清空");
     }
 
@@ -287,7 +328,13 @@ public class LogTailPanel extends JBPanel {
     }
 
     private void updateFilter() {
-        keyword = textKeyword.getText() == null ? "" : textKeyword.getText().trim();
+        keywordText = textKeyword.getText() == null ? "" : textKeyword.getText().trim();
+        // 拆分后统一转小写，供过滤与高亮做大小写不敏感匹配。
+        List<String> parsed = new ArrayList<>();
+        for (String term : splitTerms(keywordText)) {
+            parsed.add(term.toLowerCase(Locale.ROOT));
+        }
+        keywords = parsed;
         Object selected = comboLevel.getSelectedItem();
         level = selected == null ? "全部" : String.valueOf(selected);
         saveConfig();
@@ -334,9 +381,9 @@ public class LogTailPanel extends JBPanel {
     private List<PathMatcher> buildMatchers() {
         List<PathMatcher> include = new ArrayList<>();
         String spec = textPattern.getText() == null ? "" : textPattern.getText();
-        for (String raw : spec.split("[,;]")) {
-            String pattern = raw.trim().toLowerCase(Locale.ROOT);
-            if (pattern.isEmpty() || pattern.startsWith("!")) continue;
+        for (String raw : splitTerms(spec)) {
+            String pattern = raw.toLowerCase(Locale.ROOT);
+            if (pattern.startsWith("!")) continue;
             try {
                 include.add(FileSystems.getDefault().getPathMatcher("glob:" + pattern));
             } catch (Throwable ignored) {
@@ -351,9 +398,20 @@ public class LogTailPanel extends JBPanel {
 
     private List<PathMatcher> buildExcludeMatchers() {
         List<PathMatcher> exclude = new ArrayList<>();
+        // 独立的“排除文件”输入框：每一项都作为 glob 排除规则。
+        String excludeSpec = textExclude.getText() == null ? "" : textExclude.getText();
+        for (String raw : splitTerms(excludeSpec)) {
+            try {
+                exclude.add(FileSystems.getDefault().getPathMatcher(
+                        "glob:" + raw.toLowerCase(Locale.ROOT)));
+            } catch (Throwable ignored) {
+                // 非法 glob 直接跳过
+            }
+        }
+        // 向后兼容：文件名匹配框里 ! 前缀的排除项。
         String spec = textPattern.getText() == null ? "" : textPattern.getText();
-        for (String raw : spec.split("[,;]")) {
-            String pattern = raw.trim().toLowerCase(Locale.ROOT);
+        for (String raw : splitTerms(spec)) {
+            String pattern = raw.toLowerCase(Locale.ROOT);
             if (pattern.startsWith("!") && pattern.length() > 1) {
                 try {
                     exclude.add(FileSystems.getDefault().getPathMatcher(
@@ -423,6 +481,7 @@ public class LogTailPanel extends JBPanel {
         consoleView.setOutputPaused(false);
         consoleView.clear();
         printedLines = 0;
+        printUsageTip();
         task = new DirectoryTailTask(dir);
         if (actionToggleStart != null) {
             actionToggleStart.getTemplatePresentation().setIcon(AllIcons.Actions.Suspend);
@@ -453,20 +512,23 @@ public class LogTailPanel extends JBPanel {
         }
         if (dir != null) textDir.setText(dir);
         textPattern.setText(cfg(CFG_DIR_PATTERN, "*.log"));
+        textExclude.setText(cfg(CFG_EXCLUDE, DEFAULT_EXCLUDE));
         checkRecursive.setSelected(Boolean.parseBoolean(cfg(CFG_RECURSIVE, "true")));
         String savedLevel = cfg(CFG_LEVEL, "全部");
         comboLevel.setSelectedItem(savedLevel);
         level = savedLevel;
-        keyword = cfg(CFG_KEYWORD, "");
-        textKeyword.setText(keyword);
+        keywordText = cfg(CFG_KEYWORD, "");
+        textKeyword.setText(keywordText);
+        List<String> parsed = new ArrayList<>();
+        for (String term : splitTerms(keywordText)) {
+            parsed.add(term.toLowerCase(Locale.ROOT));
+        }
+        keywords = parsed;
         checkKeywordFilter.setSelected(Boolean.parseBoolean(cfg(CFG_KEYWORD_FILTER, "false")));
-        boolean wrapSaved = Boolean.parseBoolean(cfg(CFG_WRAP, "true"));
+        boolean wrapSaved = Boolean.parseBoolean(cfg(CFG_WRAP, "false"));
         Editor editor = consoleView.getEditor();
         if (editor != null && editor.getSettings() != null) {
             editor.getSettings().setUseSoftWraps(wrapSaved);
-        }
-        if (actionToggleWrap != null) {
-            actionToggleWrap.getTemplatePresentation().setText(wrapSaved ? "关闭折行" : "自动折行");
         }
         refreshFiles();
     }
@@ -476,10 +538,12 @@ public class LogTailPanel extends JBPanel {
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_DIR, textDir.getText().trim());
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_DIR_PATTERN,
                     textPattern.getText().trim());
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_EXCLUDE,
+                    textExclude.getText().trim());
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_RECURSIVE,
                     String.valueOf(checkRecursive.isSelected()));
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_LEVEL, level);
-            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_KEYWORD, keyword);
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_KEYWORD, keywordText);
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_KEYWORD_FILTER,
                     String.valueOf(checkKeywordFilter.isSelected()));
             Editor editor = consoleView.getEditor();
@@ -634,6 +698,7 @@ public class LogTailPanel extends JBPanel {
         if (printedLines > MAX_LINES) {
             consoleView.clear();
             printedLines = 0;
+            printUsageTip();
             consoleView.print("【输出已达 " + MAX_LINES + " 行上限，已自动清空，请重新查看】\n",
                     ConsoleViewContentType.SYSTEM_OUTPUT);
         }
@@ -660,9 +725,13 @@ public class LogTailPanel extends JBPanel {
     /** 关键字过滤显示：仅勾选且关键字非空时才隐藏不含关键字的行。 */
     private boolean passesKeywordFilter(String line) {
         if (!checkKeywordFilter.isSelected()) return true;
-        String kw = keyword;
-        if (kw == null || kw.isEmpty()) return true; // 关键字为空时不过滤，避免误隐藏全部
-        return line.toLowerCase(Locale.ROOT).contains(kw.toLowerCase(Locale.ROOT));
+        List<String> terms = keywords;
+        if (terms == null || terms.isEmpty()) return true; // 关键字为空时不过滤，避免误隐藏全部
+        String lower = line.toLowerCase(Locale.ROOT);
+        for (String term : terms) {
+            if (lower.contains(term)) return true; // 命中任意一个即显示（OR 语义）
+        }
+        return false;
     }
 
     /** 把一行打印到原生控制台：灰色文件名前缀 + 按内容着色的正文 + 换行。 */
@@ -714,10 +783,14 @@ public class LogTailPanel extends JBPanel {
     /** 按内容选择 ConsoleViewContentType：SQL/关键字优先，其次级别；颜色跟随 IDEA 主题。 */
     private ConsoleViewContentType contentTypeOf(String line) {
         if (SQL_PATTERN.matcher(line).find()) return SQL_TYPE;
-        String l = line.toUpperCase(Locale.ROOT);
-        if (keyword != null && !keyword.isEmpty() && l.contains(keyword.toUpperCase(Locale.ROOT))) {
-            return KEYWORD_TYPE;
+        String lower = line.toLowerCase(Locale.ROOT);
+        List<String> terms = keywords;
+        if (terms != null) {
+            for (String term : terms) {
+                if (!term.isEmpty() && lower.contains(term)) return KEYWORD_TYPE; // OR 语义高亮
+            }
         }
+        String l = line.toUpperCase(Locale.ROOT);
         if (l.contains("ERROR") || l.contains("FATAL") || l.contains("错误")) {
             return ConsoleViewContentType.ERROR_OUTPUT;
         }

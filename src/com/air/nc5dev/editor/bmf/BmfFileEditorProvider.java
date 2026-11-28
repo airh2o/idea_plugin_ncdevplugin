@@ -2,6 +2,7 @@ package com.air.nc5dev.editor.bmf;
 
 import com.air.nc5dev.util.meta.BmfValidationUtil;
 import com.intellij.ide.actions.SaveAllAction;
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.ide.actions.SaveDocumentAction;
 import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
@@ -37,6 +38,8 @@ import java.util.Set;
 public final class BmfFileEditorProvider implements FileEditorProvider, DumbAware {
     public static final String EDITOR_TYPE_ID = "nc-bmf-metadata";
     private static final Key<Boolean> CLOSING_PROJECT = Key.create("nc.bmf.closing.project");
+    /** 元数据画板首次打开提示的持久化 key（全局只显示一次）。用 v2 让已提示过旧状态栏的用户也能再看到一次顶部 banner。 */
+    private static final String TIP_KEY = "nc.bmf.metadata.tip.shown.v2";
 
     // 画板在后台读取 BMF，不依赖 Java 索引；索引期间也可从双击或菜单进入。
     // BMF loading runs in the background without Java indexes, keeping both entry points available during indexing.
@@ -142,6 +145,8 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         private final Project project;
         private final VirtualFile file;
         private final JPanel component = new JPanel(new BorderLayout());
+        /** 元数据加载提示条：用户关闭后置 null，之后不再显示。 */
+        private JPanel tipBanner;
         private final PropertyChangeSupport changes = new PropertyChangeSupport(this);
         private BmfCanvasDocument model;
         private BmfCanvasPanel canvas;
@@ -154,7 +159,46 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         BmfFileEditor(Project project, VirtualFile file) {
             this.project = project;
             this.file = file;
+            initTipBanner();
             load();
+        }
+
+        /** 首次打开时构建可关闭的提示条，之后由 PropertiesComponent 记住不再显示。 */
+        private void initTipBanner() {
+            try {
+                if (PropertiesComponent.getInstance().getBoolean(TIP_KEY, false)) return;
+                JPanel banner = new JPanel(new BorderLayout(0, JBUI.scale(4)));
+                banner.setBorder(JBUI.Borders.empty(6, 8));
+                String html = "<html><div style='font-size:12px;'>"
+                        + "<b>元数据设计提示</b><br>"
+                        + "元数据设计功能：如果你发现属性列表等无法编辑、没有下拉框，"
+                        + "是因为元数据全套信息（HOME 文件、数据库、工程等）还没有加载完。"
+                        + "稍后重新打开元数据设计页签即可。"
+                        + "</div></html>";
+                banner.add(new JLabel(html), BorderLayout.CENTER);
+                JButton close = new JButton("知道了");
+                close.addActionListener(e -> dismissTipBanner());
+                banner.add(close, BorderLayout.EAST);
+                tipBanner = banner;
+            } catch (Throwable ignored) {
+                // 提示条构建失败不影响画板打开
+            }
+        }
+
+        /** 关闭提示条并持久化，之后不再自动显示。 */
+        private void dismissTipBanner() {
+            JPanel banner = tipBanner;
+            tipBanner = null;
+            try {
+                PropertiesComponent.getInstance().setValue(TIP_KEY, true);
+            } catch (Throwable ignored) {
+                // 持久化失败不影响本次关闭
+            }
+            if (banner != null) {
+                component.remove(banner);
+                component.revalidate();
+                component.repaint();
+            }
         }
 
         private void load() {
@@ -217,6 +261,8 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         private void replace(JComponent view) {
             component.removeAll();
             component.add(view, BorderLayout.CENTER);
+            // 加载阶段 replace(waiting) → replace(canvas) 时保留提示条，不被冲掉。
+            if (tipBanner != null) component.add(tipBanner, BorderLayout.NORTH);
             component.revalidate();
             component.repaint();
         }
