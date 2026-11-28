@@ -67,6 +67,8 @@ public class DataDictionaryAggVO implements Serializable, Cloneable {
          */
         @Builder.Default
         List<Module> childs = new ArrayList<>();
+        /** 离线字典左侧树拼音检索串（显示名/表名/类名等的全拼+首字母），仅导出时用。 */
+        String py;
         /**
          * 元数据
          */

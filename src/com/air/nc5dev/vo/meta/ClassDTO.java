@@ -72,6 +72,8 @@ public class ClassDTO implements Serializable, Cloneable {
 
     public transient List<PropertyDTO> perperties;
     public transient List<EnumValueDTO> enumValues;
+    /** 离线字典拼音检索串（类名/表名/引用模型名等的全拼+首字母），仅导出时用。 */
+    public String py;
     public transient List<BizItfMapDTO> bizItfMaps;
     public transient List<AccessorParameterDTO> accessorParameters;
 

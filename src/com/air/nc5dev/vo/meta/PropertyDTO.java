@@ -85,6 +85,8 @@ public class PropertyDTO implements Serializable, Cloneable {
     //字段类型描述
     String fileTypeDesc;
     int ordernum = 1000086;
+    /** 离线字典拼音检索串（属性名/编码/引用模型/枚举名等的全拼+首字母），仅导出时用。 */
+    String py;
 
     /**
      * @see VOStatus

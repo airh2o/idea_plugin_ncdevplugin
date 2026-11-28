@@ -648,7 +648,7 @@ public class BIPLoadDataDictionaryAggVOUtil {
                         .build());
             } else if (ClassDTO.CLASSTYPE_ENUMERATE.equals(entity.getClassType())) {
                 List<EnumValueDTO> ps = enumValueDTOList.stream()
-                        .filter(e -> entity.getId().equals(e.getId()))
+                        .filter(e -> entity.getId().equals(e.getResid()))
                         .collect(Collectors.toList());
                 agg.getClassId2EnumValuesMap().put(entity.getId(), ps);
             }
@@ -688,19 +688,13 @@ public class BIPLoadDataDictionaryAggVOUtil {
                     continue;
                 }
 
-                if (StrUtil.isBlank(p.getDataType()) || PropertyDataTypeEnum.ofType(p.getDataType()) != null) {
-                    //基本类型！
-                    if (p.getAttrLength() != null && p.getAttrLength() != 0) {
-                        p.setFileTypeDesc(p.getTypeName() + " (" + p.getAttrLength() + ')');
-                    }
-                    p.setRefModelName(null);
-                    continue;
-                }
-
                 //引用的其他元数据！！！
                 ClassDTO refc = agg.getClassMap().get(p.getRefModelName());
                 p.setRefModelName(StringUtil.get(p.getRefModelName(), ""));
-                if (refc == null) {//也许是枚举！
+                // BIP 可用基本类型保存枚举值，必须先检查枚举引用 URI。
+                // BIP can store enum values in primitive types, so resolve the enum URI before the primitive branch.
+                if (StrUtil.isNotBlank(p.getRefModelName())
+                        && (refc == null || ClassDTO.CLASSTYPE_ENUMERATE.equals(refc.getClassType()))) {
                     //枚举!
                     List<EnumValueDTO> vs = agg.getClassId2EnumValuesMap().get(p.getRefModelName());
                     if (vs == null) {
@@ -721,6 +715,14 @@ public class BIPLoadDataDictionaryAggVOUtil {
                         p.setRefModelName(null);
                         continue;
                     }
+                }
+
+                if (StrUtil.isBlank(p.getDataType()) || PropertyDataTypeEnum.ofType(p.getDataType()) != null) {
+                    if (p.getAttrLength() != null && p.getAttrLength() != 0) {
+                        p.setFileTypeDesc(p.getTypeName() + " (" + p.getAttrLength() + ')');
+                    }
+                    p.setRefModelName(null);
+                    continue;
                 }
 
                 if (false && refc == null) {

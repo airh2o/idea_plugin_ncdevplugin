@@ -4,6 +4,7 @@ import com.air.nc5dev.ui.TemporaryDatabaseDialog;
 import com.air.nc5dev.ui.DialogForm;
 import cn.hutool.core.io.FileUtil;
 import com.air.nc5dev.util.CollUtil;
+import com.air.nc5dev.util.OfflineDictPinyinUtil;
 import com.air.nc5dev.util.NCPropXmlUtil;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
 import com.air.nc5dev.util.StringUtil;
@@ -277,6 +278,8 @@ public class NCDataDictionaryDialog extends DialogWrapper {
                 return;
             }
 
+            // 导出前注入拼音检索串，供离线页面做中文/全拼/首字母搜索（含枚举名）。
+            OfflineDictPinyinUtil.enrich(agg);
             String str = JSON.toJSONString(agg, SerializerFeature.DisableCircularReferenceDetect);
 
             /*try {

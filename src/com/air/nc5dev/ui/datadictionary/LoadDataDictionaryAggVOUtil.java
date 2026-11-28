@@ -501,7 +501,9 @@ public class LoadDataDictionaryAggVOUtil {
                     //引用的其他元数据！！！
                     ClassDTO refc = agg.getClassMap().get(p.getDataType());
 
-                    if (refc == null) {//也许是枚举！
+                    // 枚举本身也可能已经进入 classMap，仍需把取值写入离线字段。
+                    // A registered enum can already be in classMap and still needs its values embedded in the exported field.
+                    if (refc == null || ClassDTO.CLASSTYPE_ENUMERATE.equals(refc.getClassType())) {
                         //枚举!
                         List<EnumValueDTO> vs = agg.getClassId2EnumValuesMap().get(p.getDataType());
                         if (vs == null) {

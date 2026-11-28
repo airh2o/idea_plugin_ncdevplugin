@@ -22,7 +22,6 @@ import com.intellij.ui.components.JBTextField;
 import com.intellij.util.ui.UIUtil;
 import lombok.Getter;
 import lombok.Setter;
-import org.jdesktop.swingx.JXComboBox;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.tangsu.mstsc.service.MstscEntitServiceImpl;
@@ -179,7 +178,7 @@ public class NCCActionURLSearchUI extends DialogWrapper {
             label = new JBLabel("搜索类型:");
             DialogForm.addControl(panel_main, label, 0, 2, 1);
             comboBoxModel_type = new DefaultComboBoxModel(TYPE_DESC);
-            comboBox_type = new JXComboBox(comboBoxModel_type) {
+            comboBox_type = new JComboBox(comboBoxModel_type) {
                 @Override
                 public String getToolTipText() {
                     switch (getSelectedIndex()) {

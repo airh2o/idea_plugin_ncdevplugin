@@ -43,10 +43,11 @@
           </div>
           <dictionary-field-description v-else-if="column.key === 'description'"
                                         :values="enumValues(row)" :description="String(row.description || '')"/>
-          <el-button v-else-if="column.key === 'refModelDesc' && hasReference(row.dataType)"
+          <el-button v-else-if="column.key === 'refModelDesc' && isEntityReference(row)"
                      type="text" size="mini" class="advanced-field-action" @click="$emit('open-reference', row.fieldSource)">
             {{ cellText(row, column.key) || row.dataType }}
           </el-button>
+          <span v-else-if="column.key === 'refModelDesc'" class="advanced-field-type">{{ cellText(row, column.key) }}</span>
           <span v-else-if="column.key === 'fileTypeDesc' && row.fileTypeDesc"
                 class="advanced-field-type">{{ row.fileTypeDesc }}</span>
           <span v-else>{{ cellText(row, column.key) }}</span>
@@ -275,10 +276,12 @@ export default {
       this.$delete(state.lazyTreeNodeMap, key)
     },
     onReferenceExpanded(row, expanded) {
+      console.log('[NC_DICT][高级表格] 展开/收起引用字段', { fieldName: row && row.fieldName, expanded, 子字段数: row && row.targetFields ? row.targetFields.length : 0 })
       if (!expanded) this.dropChildren(this.$refs.grid.store.states, row.treeKey)
       this.queuePinLayout()
     },
     showReferencePage(page, change) {
+      console.log('[NC_DICT][高级表格] 引用字段翻页', change)
       const state = this.$refs.grid.store.states
       const key = page.parent.treeKey
       for (const child of state.lazyTreeNodeMap[key] || []) this.dropChildren(state, child.treeKey)
@@ -298,6 +301,13 @@ export default {
         this.queuePinLayout()
       })
     },
+    // 只有真实实体（classType 201 且有物理表）才是可跳转的蓝色引用，基础类型只显示名称。
+    // hasReference prop is the classById function: it returns a class object, not a boolean.
+    isEntityReference(row) {
+      const target = this.hasReference(row && row.dataType)
+      return !!(target && target.defaultTableName &&
+        (target.classType == null || Number(target.classType) === 201))
+    },
     cellText(row, key) {
       if (key === 'refModelDesc') return String(this.referenceLabel(row) || '')
       if (key === 'nullable' && (row.nullable === true || row.nullable === false)) return row.nullable ? '可空' : '必填'
@@ -311,8 +321,12 @@ export default {
       return [row.isKey ? 'table-row-pk' : '', row.ancestors.length > 1 ? 'advanced-reference-field' : '',
         row.page ? 'advanced-reference-page' : ''].join(' ')
     },
-    clearFilter(key) { this.$delete(this.queries, key) },
+    clearFilter(key) {
+      console.log('[NC_DICT][高级表格] 清除列筛选', key)
+      this.$delete(this.queries, key)
+    },
     moveColumn(index, offset) {
+      console.log('[NC_DICT][高级表格] 调整列顺序', { index, offset })
       const from = this.order.indexOf(this.activeColumns[index].key)
       const to = this.order.indexOf(this.activeColumns[index + offset].key)
       const order = this.order.slice()

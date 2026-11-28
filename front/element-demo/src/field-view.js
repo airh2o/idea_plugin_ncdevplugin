@@ -45,7 +45,9 @@ export function filterFields(fields, query, options = {}) {
     return true
   })
   return matcher.empty ? visible : visible.map(field => ({
-    field, score: matcher.score(FIELD_COLUMNS.map(([key]) => field[key])),
+    // 拼音检索串 py 由导出时预生成（属性名/编码/引用模型/枚举名等的全拼+首字母）。
+    // Include the pre-generated pinyin index so full-pinyin and initial queries match.
+    field, score: matcher.score([...FIELD_COLUMNS.map(([key]) => field[key]), field.py]),
   })).filter(item => item.score >= 0).sort((a, b) => b.score - a.score).map(item => item.field)
 }
 
@@ -146,4 +148,23 @@ export function fieldsCsv(fields) {
 export function fieldRows(fields) {
   const header = FIELD_COLUMNS.map(([, title]) => title)
   return [header, ...fields.map(field => FIELD_COLUMNS.map(([key]) => field[key]))]
+}
+const decodedEnumValues = new WeakMap()
+
+// 普通表和树表复用原始字段的枚举解析结果。 Share enum decoding across regular and tree rows.
+export function enumValuesForField(row) {
+  const field = row && (row.fieldSource || row)
+  if (!field || typeof field !== 'object') return []
+  const raw = field.description
+  const cached = decodedEnumValues.get(field)
+  if (cached && cached.raw === raw) return cached.values
+  let values = []
+  try {
+    const entries = typeof raw === 'string' && raw.trim().startsWith('[') ? JSON.parse(raw) : raw
+    if (Array.isArray(entries)) values = entries.filter(entry => entry && entry.name != null && entry.value != null)
+  } catch (error) {
+    // 保留非枚举说明文本。 Keep non-enum descriptions as plain text.
+  }
+  decodedEnumValues.set(field, { raw, values })
+  return values
 }

@@ -409,8 +409,8 @@
                       <template slot-scope="scope">
                         <el-link
                             link
-                            :type="classById(scope.row.dataType) ? 'primary' : 'info'"
-                            :disabled="!classById(scope.row.dataType)"
+                            :type="isEntityReference(scope.row) ? 'primary' : 'info'"
+                            :disabled="!isEntityReference(scope.row)"
                             v-on:click="gotoClass(scope.row, 1)"
                         >
                           {{
@@ -469,9 +469,10 @@
 <script>
 import AdvancedFieldTable from './AdvancedFieldTable.vue'
 import DictionaryFieldDescription from './DictionaryFieldDescription.vue'
-import { columnOptions, fieldColumnWidths, fieldsCsv, fieldsJsonExample, fieldsSelect, filterFields, scrollHorizontally } from '../field-view'
+import { columnOptions, enumValuesForField, fieldColumnWidths, fieldsCsv, fieldsJsonExample, fieldsSelect, filterFields, scrollHorizontally } from '../field-view'
 import { fieldsExcel } from '../field-excel'
 import { searchQuery } from '../search-query'
+
 export default {
   name: "DataDictionary",
   components: { AdvancedFieldTable, DictionaryFieldDescription },
@@ -511,13 +512,27 @@ export default {
     favorites: "savePreferences",
     recentObjects: "savePreferences",
     sidebarWidth: "savePreferences",
-    showLeftTree: "savePreferences",
-    showTabsValue: "observeFieldViewport",
-    pinObjectHeader() {
+    showLeftTree(val) {
+      console.log('[NC_DICT] 显示方式切换: 左侧目录=', val)
+      this.savePreferences()
+    },
+    showSettingPanel(val) {
+      console.log('[NC_DICT] 显示设置面板切换=', val)
+    },
+    filterText(val) {
+      console.log('[NC_DICT] 搜索框输入=', val)
+    },
+    showTabsValue(val) {
+      console.log('[NC_DICT] 当前页签切换为=', val)
+      this.observeFieldViewport()
+    },
+    pinObjectHeader(val) {
+      console.log('[NC_DICT] 固定对象标题切换=', val)
       this.savePreferences()
       this.observeFieldViewport()
     },
-    advancedFieldView() {
+    advancedFieldView(val) {
+      console.log('[NC_DICT] 增强字段视图切换=', val)
       this.savePreferences()
       this.observeFieldViewport()
     },
@@ -577,12 +592,15 @@ export default {
       }
     },
     toggleFavorite(id) {
+      console.log('[NC_DICT] 点击收藏/取消收藏', id)
       this.favorites = this.favorites.includes(id) ? this.favorites.filter(value => value !== id) : [id, ...this.favorites]
     },
     openSavedObject(id) {
+      console.log('[NC_DICT] 打开收藏对象', id)
       this.gotoClass({ id }, 2)
     },
     trackVisit(id) {
+      console.log('[NC_DICT] 记录访问', id)
       if (this.historyClassIds[this.historyClassIdsIndex] !== id) {
         this.historyClassIds = [...this.historyClassIds.slice(0, this.historyClassIdsIndex + 1), id]
         this.historyClassIdsIndex = this.historyClassIds.length - 1
@@ -590,11 +608,13 @@ export default {
       this.recentObjects = [id, ...this.recentObjects.filter(other => other !== id)].slice(0, 12)
     },
     tabSelected(tab) {
+      console.log('[NC_DICT] 切换页签 tab', { name: tab && tab.name, label: tab && tab.label })
       this.trackVisit(tab.name)
     },
     // 优先用系统剪贴板 API，离线浏览器权限受限时走旧版复制方式。
     // Use the clipboard API first and fall back to legacy copy when offline browser permissions limit it.
     copyText(text) {
+      console.log('[NC_DICT] 点击复制', text)
       if (!text) return
       const fallback = () => {
         const input = document.createElement('textarea')
@@ -616,6 +636,7 @@ export default {
       return Array.isArray(reference) ? reference[0] : reference
     },
     switchFieldView(item) {
+      console.log('[NC_DICT] 切换字段视图', { name: item && item.name, 切换后增强视图: !this.advancedFieldView })
       this.advancedFieldView = !this.advancedFieldView
       if (!this.advancedFieldView) {
         this.$nextTick(() => {
@@ -669,22 +690,31 @@ export default {
       return table && table.store ? table.store.states.data : this.visibleFields(item)
     },
     copySelect(item) {
+      console.log('[NC_DICT] 点击复制 SELECT', { name: item && item.name, table: item && item.nowClass && item.nowClass.defaultTableName })
       const sql = fieldsSelect(item.nowClass.defaultTableName, this.currentTableRows(item))
+      console.log('[NC_DICT] SELECT 生成结果', { sqlLen: sql ? sql.length : 0 })
       if (sql) this.copyText(sql)
       else this.$message.info('当前筛选条件下没有数据库字段')
     },
     copyJsonExample(item) {
-      const json = fieldsJsonExample(this.currentTableRows(item), this.enumValues)
+      console.log('[NC_DICT] 点击复制 JSON 案例', { name: item && item.name })
+      const rows = this.currentTableRows(item)
+      console.log('[NC_DICT] JSON 案例字段数=', rows.length)
+      rows.slice(0, 3).forEach((r, idx) => console.log('[NC_DICT]   JSON字段' + idx + ' 枚举解析', r && r.fieldName, JSON.stringify(this.enumValues(r))))
+      const json = fieldsJsonExample(rows, this.enumValues)
+      console.log('[NC_DICT] JSON 案例生成结果', { jsonLen: json ? json.length : 0 })
       if (json) this.copyText(json)
       else this.$message.info('当前筛选条件下没有可复制的字段')
     },
     downloadFields(item) {
+      console.log('[NC_DICT] 点击导出字段 CSV', { name: item && item.name })
       const rows = this.currentTableRows(item)
       if (rows.length) {
         this.saveFieldsFile(item, new Blob(['\uFEFF', fieldsCsv(rows)], { type: 'text/csv;charset=utf-8' }), 'csv')
       }
     },
     downloadExcel(item) {
+      console.log('[NC_DICT] 点击导出 Excel', { name: item && item.name })
       const rows = this.currentTableRows(item)
       if (!rows.length) {
         this.$message.info('当前筛选条件下没有可导出的字段')
@@ -710,23 +740,7 @@ export default {
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     },
-    enumValues(row) {
-      const field = row.fieldSource || row
-      const type = this.classById(row.dataType)
-      if (!row.description || (!/^枚举(?:$|[-\s])/.test(row.refModelDesc || '') && Number(type && type.classType) !== 203)) return []
-      // 同一字段在普通表和树表中共享解析结果。 Share decoded enum values across both table views.
-      if (!this.decodedEnums) this.decodedEnums = new WeakMap()
-      if (this.decodedEnums.has(field)) return this.decodedEnums.get(field)
-      let entries = []
-      try {
-        const values = typeof row.description === 'string' ? JSON.parse(row.description) : row.description
-        if (Array.isArray(values)) entries = values.filter(value => value && value.value != null && value.name != null)
-      } catch (error) {
-        // 说明文本保留为普通文本。 Leave invalid enum payloads as plain descriptions.
-      }
-      this.decodedEnums.set(field, entries)
-      return entries
-    },
+    enumValues: enumValuesForField,
     treeNodeScore(query, node) {
       const entity = this.classById(node.id) || {}
       const fields = [
@@ -735,7 +749,9 @@ export default {
         this.treeSearchPlaces.some(place => Number(place) === 8) && entity.perperties ? JSON.stringify(entity.perperties) : '',
         entity.fun_name, entity.paramvalue, entity.pagecode, entity.pageurl,
       ]
-      return query.score(this.treeSearchPlaces.map(place => fields[Number(place) - 1]))
+      // 拼音索引（导出时预生成）追加为独立匹配项，中文/全拼/首字母均可命中左侧树。
+      const pinyin = [node.py, entity.py].filter(Boolean)
+      return query.score([...this.treeSearchPlaces.map(place => fields[Number(place) - 1]), ...pinyin])
     },
     scrollRelated: scrollHorizontally,
     /**
@@ -744,7 +760,9 @@ export default {
      */
     gotoClass(row, type) {
       const id = type === 1 ? row.dataType : row.id
+      console.log('[NC_DICT] 点击跳转类', { id, type, rowName: row && (row.displayName || row.name) })
       if (!this.classById(id)) {
+        console.log('[NC_DICT] 跳转失败: 当前字典中找不到该类', id)
         this.$message.warning('此对象未包含在当前数据字典中')
         return
       }
@@ -753,8 +771,10 @@ export default {
       this.showTabsValue = id
     },
     openEntity2Tab(id) {
+      console.log('[NC_DICT] 打开实体页签', id)
       const entity = this.classById(id)
       const tableData = Array.isArray(entity.perperties) ? entity.perperties : []
+      console.log('[NC_DICT] 实体字段数=', tableData.length, ' 其中枚举字段数=', tableData.filter(p => p && typeof p.description === 'string' && p.description.trim().startsWith('[')).length)
       const columns = ['name', 'displayName', 'fieldName', 'fileTypeDesc', 'nullable', 'refModelDesc', 'defaultValue', 'description']
       const columnFilters = {}
       columns.forEach(key => { columnFilters[key] = columnOptions(tableData, key) })
@@ -776,7 +796,7 @@ export default {
       this.$refs.tree.$el.scrollTop = 0;
     },
     handleTreeNodeClick(data, node, treeNode, e) {
-
+      console.log('[NC_DICT] 点击左侧树节点', { name: data && data.name, displayname: data && data.displayname, type: data && data.type })
       if (!data || data.type == 0) {
         return;
       }
@@ -787,6 +807,7 @@ export default {
      * 后退
      */
     gotoBack() {
+      console.log('[NC_DICT] 点击后退', { index: this.historyClassIdsIndex })
       if (this.historyClassIdsIndex > 0) {
         --this.historyClassIdsIndex
         this.gotoClass({ id: this.historyClassIds[this.historyClassIdsIndex] }, 4)
@@ -802,6 +823,7 @@ export default {
       return row && String(row[attr]) === String(value)
     },
     expandByOpenTabs() {
+      console.log('[NC_DICT] 点击在树中定位', this.showTabsValue)
       this.showLeftTree = true
       this.$nextTick(() => {
         if (!this.$refs.tree) return
@@ -818,6 +840,7 @@ export default {
       })
     },
     switchExpandAll() {
+      console.log('[NC_DICT] 点击全展开/收起, 切换后=', !this.treeExpanded)
       this.treeExpanded = !this.treeExpanded;
 
       this.$refs.tree.store.defaultExpandAll = this.treeExpanded;
@@ -855,21 +878,27 @@ export default {
       }
       return "";
     },
+    // 只有真实实体（classType 201 且有物理表）才是可跳转的蓝色引用，基础类型只显示名称。
+    // Only real entities are clickable references; primitive types only show their name.
+    isEntityReference(row) {
+      const mdclass = this.classById(row && row.dataType)
+      return !!(mdclass && mdclass.defaultTableName &&
+        (mdclass.classType == null || Number(mdclass.classType) === 201))
+    },
     buildTableRefModelDescColumnValue(row) {
-      if (row.refModelDesc == "枚举") {
-        return row.refModelDesc + "-" + row.dataType;
-      }
+      if (!row) return ''
+      const refDesc = String(row.refModelDesc || '')
+      if (refDesc === '枚举') return refDesc + '-' + (row.dataType || '')
 
-      let mdclass = this.classById(row.dataType);
-      if (mdclass) {
-        return mdclass.displayName + ' ' + mdclass.defaultTableName;
+      const mdclass = this.classById(row.dataType)
+      if (mdclass && mdclass.defaultTableName &&
+          (mdclass.classType == null || Number(mdclass.classType) === 201)) {
+        return [mdclass.displayName, mdclass.defaultTableName].filter(Boolean).join(' ')
       }
-
-      return row.refModelDesc;
+      return (mdclass && mdclass.displayName) || refDesc
     },
     handleTabsEdit(targetName, action) {
-
-
+      console.log('[NC_DICT] 页签编辑操作', { targetName, action })
       if (action === "remove") {
         let tabs = this.tabsList;
         let activeName = this.showTabsValue;
@@ -896,6 +925,7 @@ export default {
       })  (${this.classTypeName[item.nowClass.classType] || "未知类型"})`;
     },
     closeAllTab() {
+      console.log('[NC_DICT] 点击关闭全部页签')
       this.tabsList = [];
       this.showTabsValue = "";
       this.historyClassIds = [];
@@ -919,6 +949,12 @@ export default {
     }
   },
   mounted() {
+    console.log('[NC_DICT] ========== 组件 mounted ==========', {
+      classMap数量: this.agg && this.agg.classMap ? Object.keys(this.agg.classMap).length : 0,
+      modules数量: this.treeData ? this.treeData.length : 0,
+      ncVersion: this.agg && this.agg.ncVersion,
+      高级视图默认: this.advancedFieldView
+    })
     if (typeof ResizeObserver !== 'undefined') this.fieldViewportObserver = new ResizeObserver(this.sizeFieldViewport)
     window.addEventListener('resize', this.sizeFieldViewport)
     this.observeFieldViewport()
@@ -930,6 +966,23 @@ export default {
   },
   data() {
     let agg = window.agg;
+    console.log('[NC_DICT] ========== 数据初始化 data() ==========', {
+      hasAgg: !!agg,
+      classMap数量: agg && agg.classMap ? Object.keys(agg.classMap).length : 0,
+      modules数量: agg && Array.isArray(agg.modules) ? agg.modules.length : 0
+    })
+    // 统计全量枚举字段，便于确认数据里本来就有枚举
+    if (agg && agg.classMap) {
+      let enumCnt = 0, totalField = 0
+      Object.keys(agg.classMap).forEach(k => {
+        const ps = agg.classMap[k] && agg.classMap[k].perperties
+        if (Array.isArray(ps)) ps.forEach(p => {
+          totalField++
+          if (p && typeof p.description === 'string' && p.description.trim().startsWith('[')) enumCnt++
+        })
+      })
+      console.log('[NC_DICT] 全量字段数=', totalField, ' 疑似枚举字段数(description以[开头)=', enumCnt)
+    }
 
     return {
       filterText: "",
