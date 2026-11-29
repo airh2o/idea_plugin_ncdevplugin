@@ -27,14 +27,11 @@ import javax.swing.*;
 import javax.swing.border.LineBorder;
 import javax.swing.plaf.basic.BasicPopupMenuSeparatorUI;
 import javax.swing.table.DefaultTableModel;
-import javax.swing.table.JTableHeader;
-import javax.swing.table.TableColumn;
 import java.awt.*;
 import java.awt.datatransfer.Clipboard;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.util.Enumeration;
 import java.util.List;
 import java.util.Vector;
 import java.util.concurrent.TimeUnit;
@@ -444,25 +441,6 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
         }
     }
 
-    public void fitTableColumns(JTable myTable) {
-        if (myTable == null) {
-            return;
-        }
-        JTableHeader header = myTable.getTableHeader();
-        Enumeration columns = myTable.getColumnModel().getColumns();
-        while (columns.hasMoreElements()) {
-            TableColumn column = (TableColumn) columns.nextElement();
-            int col = header.getColumnModel().getColumnIndex(column.getIdentifier());
-            int width = (int) myTable.getTableHeader().getDefaultRenderer()
-                    .getTableCellRendererComponent(myTable, column.getIdentifier()
-                            , false, false, -1, col).getPreferredSize().getWidth();
-            // 原实现在此逐行计算 preferedWidth 却从未使用，纯属 O(行数×列数) 浪费，已删除。
-            // The old per-row preferred-width loop computed a value that was never used; removed.
-            header.setResizingColumn(column); // 此行很重要
-            column.setWidth(width + myTable.getIntercellSpacing().width + 5);
-        }
-    }
-
     volatile List<SearchResultVO> SearchResultVOs;
 
     public void setSelectTableDatas(List<SearchResultVO> rows) {
@@ -481,8 +459,8 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
                 v[4] = row.getSql();
                 defaultTableModel.addRow(v);
             }
-
-            fitTableColumns(selectTable);
+            // selectTable 是 AutoFitJBTable，TableModel 变更会触发 TableColumnWidths 自适应。
+            // No manual fitting here: a leftover resizingColumn used to block all auto sizing.
         });
     }
 

@@ -40,6 +40,14 @@ public class DevToolboxDialog extends DialogWrapper {
         tabs.addTab("Unicode", unicodeTab());
         tabs.addTab("URL 编解码", urlTab());
         tabs.addTab("日期计算", dateTab());
+        tabs.addTab("JSON→实体类", jsonToClassTab());
+        tabs.addTab("JSON→CSV", jsonToCsvTab());
+        tabs.addTab("SQL 工具", sqlTab());
+        tabs.addTab("人民币大写", rmbTab());
+        tabs.addTab("字数统计", countTab());
+        tabs.addTab("进制转换", radixTab());
+        tabs.addTab("文本处理", textProcessTab());
+        tabs.addTab("时间差计算", dateDiffTab());
         return tabs;
     }
 
@@ -385,6 +393,288 @@ public class DevToolboxDialog extends DialogWrapper {
         buttons.add(button("相差天数", () -> {
             try {
                 output.setText(DevToolboxUtil.dateDiffDays(input.getText()));
+            } catch (Throwable e) {
+                output.setText("计算失败: " + e.getMessage());
+            }
+        }));
+        DialogForm.addControl(form, new JBLabel("操作:"), 0, row, 1);
+        DialogForm.addInput(form, buttons, 1, row, 0);
+        row++;
+        DialogForm.addControl(form, new JBLabel("结果:"), 0, row, 1);
+        row++;
+        return withOutput(form, output, row);
+    }
+
+    private JComponent jsonToClassTab() {
+        JBTextArea input = new JBTextArea(5, 40);
+        input.setLineWrap(true);
+        input.setWrapStyleWord(true);
+        JBTextField className = new JBTextField("Demo");
+        className.setColumns(12);
+        JBTextField packageName = new JBTextField();
+        packageName.setColumns(14);
+        JBCheckBox lombok = new JBCheckBox("Lombok @Data", true);
+        JBTextArea output = outputArea();
+
+        JBPanel form = new JBPanel();
+        DialogForm.install(form);
+        int row = 0;
+        DialogForm.addControl(form, new JBLabel("JSON 文本:"), 0, row, 1);
+        row++;
+        DialogForm.addContent(form, new JBScrollPane(input), row);
+        row++;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        buttons.add(new JBLabel("类名:"));
+        buttons.add(className);
+        buttons.add(new JBLabel("包名:"));
+        buttons.add(packageName);
+        buttons.add(lombok);
+        buttons.add(button("生成实体类", () -> {
+            try {
+                output.setText(DevToolboxUtil.jsonToJavaClass(input.getText(),
+                        className.getText().trim(), packageName.getText().trim(), lombok.isSelected()));
+            } catch (Throwable e) {
+                output.setText("生成失败: " + e.getMessage());
+            }
+        }));
+        DialogForm.addControl(form, new JBLabel("选项:"), 0, row, 1);
+        DialogForm.addInput(form, buttons, 1, row, 0);
+        row++;
+        DialogForm.addControl(form, new JBLabel("结果:"), 0, row, 1);
+        row++;
+        return withOutput(form, output, row);
+    }
+
+    private JComponent jsonToCsvTab() {
+        JBTextArea input = new JBTextArea(5, 40);
+        input.setLineWrap(true);
+        input.setWrapStyleWord(true);
+        JComboBox<String> separator = new JComboBox<>(new String[]{"逗号(CSV)", "制表符(Excel)"});
+        JBTextArea output = outputArea();
+
+        JBPanel form = new JBPanel();
+        DialogForm.install(form);
+        int row = 0;
+        DialogForm.addControl(form, new JBLabel("JSON 文本:"), 0, row, 1);
+        row++;
+        DialogForm.addContent(form, new JBScrollPane(input), row);
+        row++;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        buttons.add(new JBLabel("分隔符:"));
+        buttons.add(separator);
+        buttons.add(button("转 CSV", () -> {
+            try {
+                output.setText(DevToolboxUtil.jsonToCsv(input.getText(), ","));
+            } catch (Throwable e) {
+                output.setText("转换失败: " + e.getMessage());
+            }
+        }));
+        buttons.add(button("转 Excel(TSV)", () -> {
+            try {
+                output.setText(DevToolboxUtil.jsonToCsv(input.getText(), "\t"));
+            } catch (Throwable e) {
+                output.setText("转换失败: " + e.getMessage());
+            }
+        }));
+        DialogForm.addControl(form, new JBLabel("选项:"), 0, row, 1);
+        DialogForm.addInput(form, buttons, 1, row, 0);
+        row++;
+        DialogForm.addControl(form, new JBLabel("结果:"), 0, row, 1);
+        row++;
+        return withOutput(form, output, row);
+    }
+
+    private JComponent sqlTab() {
+        JBTextArea input = new JBTextArea(5, 40);
+        input.setLineWrap(true);
+        input.setWrapStyleWord(true);
+        JBTextField className = new JBTextField("Demo");
+        className.setColumns(12);
+        JBTextField packageName = new JBTextField();
+        packageName.setColumns(14);
+        JBCheckBox lombok = new JBCheckBox("Lombok @Data", true);
+        JBTextArea output = outputArea();
+
+        JBPanel form = new JBPanel();
+        DialogForm.install(form);
+        int row = 0;
+        DialogForm.addControl(form, new JBLabel("SQL 文本:"), 0, row, 1);
+        row++;
+        DialogForm.addContent(form, new JBScrollPane(input), row);
+        row++;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        buttons.add(new JBLabel("类名:"));
+        buttons.add(className);
+        buttons.add(new JBLabel("包名:"));
+        buttons.add(packageName);
+        buttons.add(lombok);
+        buttons.add(button("SQL→实体类", () -> {
+            try {
+                output.setText(DevToolboxUtil.sqlToJavaClass(input.getText(),
+                        className.getText().trim(), packageName.getText().trim(), lombok.isSelected()));
+            } catch (Throwable e) {
+                output.setText("生成失败: " + e.getMessage());
+            }
+        }));
+        buttons.add(button("INSERT→JSON", () -> {
+            try {
+                output.setText(DevToolboxUtil.sqlToJson(input.getText()));
+            } catch (Throwable e) {
+                output.setText("转换失败: " + e.getMessage());
+            }
+        }));
+        DialogForm.addControl(form, new JBLabel("选项:"), 0, row, 1);
+        DialogForm.addInput(form, buttons, 1, row, 0);
+        row++;
+        DialogForm.addControl(form, new JBLabel("结果:"), 0, row, 1);
+        row++;
+        return withOutput(form, output, row);
+    }
+
+    private JComponent rmbTab() {
+        JBTextField input = new JBTextField();
+        input.setColumns(30);
+        JBTextArea output = outputArea();
+
+        JBPanel form = new JBPanel();
+        DialogForm.install(form);
+        int row = 0;
+        DialogForm.addControl(form, new JBLabel("金额:"), 0, row, 1);
+        DialogForm.addInput(form, input, 1, row, 0);
+        row++;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        buttons.add(button("转换", () -> {
+            try {
+                output.setText(DevToolboxUtil.rmbUpper(input.getText()));
+            } catch (Throwable e) {
+                output.setText("转换失败: " + e.getMessage());
+            }
+        }));
+        DialogForm.addControl(form, new JBLabel("操作:"), 0, row, 1);
+        DialogForm.addInput(form, buttons, 1, row, 0);
+        row++;
+        DialogForm.addControl(form, new JBLabel("结果:"), 0, row, 1);
+        row++;
+        return withOutput(form, output, row);
+    }
+
+    private JComponent countTab() {
+        JBTextArea input = new JBTextArea(5, 40);
+        input.setLineWrap(true);
+        input.setWrapStyleWord(true);
+        JBTextArea output = outputArea();
+
+        JBPanel form = new JBPanel();
+        DialogForm.install(form);
+        int row = 0;
+        DialogForm.addControl(form, new JBLabel("文本:"), 0, row, 1);
+        row++;
+        DialogForm.addContent(form, new JBScrollPane(input), row);
+        row++;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        buttons.add(button("统计", () -> {
+            try {
+                output.setText(DevToolboxUtil.countText(input.getText()));
+            } catch (Throwable e) {
+                output.setText("统计失败: " + e.getMessage());
+            }
+        }));
+        DialogForm.addControl(form, new JBLabel("操作:"), 0, row, 1);
+        DialogForm.addInput(form, buttons, 1, row, 0);
+        row++;
+        DialogForm.addControl(form, new JBLabel("结果:"), 0, row, 1);
+        row++;
+        return withOutput(form, output, row);
+    }
+
+    private JComponent radixTab() {
+        JBTextField input = new JBTextField();
+        input.setColumns(30);
+        JComboBox<String> from = new JComboBox<>(new String[]{"2", "8", "10", "16"});
+        JComboBox<String> to = new JComboBox<>(new String[]{"2", "8", "10", "16"});
+        JBTextArea output = outputArea();
+
+        JBPanel form = new JBPanel();
+        DialogForm.install(form);
+        int row = 0;
+        DialogForm.addControl(form, new JBLabel("数值:"), 0, row, 1);
+        DialogForm.addInput(form, input, 1, row, 0);
+        row++;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        buttons.add(new JBLabel("源进制:"));
+        buttons.add(from);
+        buttons.add(new JBLabel("目标进制:"));
+        buttons.add(to);
+        buttons.add(button("转换", () -> {
+            try {
+                int fromRadix = Integer.parseInt((String) from.getSelectedItem());
+                int toRadix = Integer.parseInt((String) to.getSelectedItem());
+                output.setText(DevToolboxUtil.radixConvert(input.getText().trim(), fromRadix, toRadix));
+            } catch (Throwable e) {
+                output.setText("转换失败: " + e.getMessage());
+            }
+        }));
+        DialogForm.addControl(form, new JBLabel("选项:"), 0, row, 1);
+        DialogForm.addInput(form, buttons, 1, row, 0);
+        row++;
+        DialogForm.addControl(form, new JBLabel("结果:"), 0, row, 1);
+        row++;
+        return withOutput(form, output, row);
+    }
+
+    private JComponent textProcessTab() {
+        JBTextArea input = new JBTextArea(5, 40);
+        input.setLineWrap(true);
+        input.setWrapStyleWord(true);
+        String[] labels = {"按行去重", "升序排序", "降序排序", "去首尾空格", "删除空行",
+                "删除所有空格", "转大写", "转小写", "首字母大写", "行反转"};
+        String[] ops = {"dedup", "sort", "sortDesc", "trim", "removeBlankLines",
+                "removeSpaces", "upper", "lower", "capitalize", "reverse"};
+        JComboBox<String> operation = new JComboBox<>(labels);
+        JBTextArea output = outputArea();
+
+        JBPanel form = new JBPanel();
+        DialogForm.install(form);
+        int row = 0;
+        DialogForm.addControl(form, new JBLabel("文本:"), 0, row, 1);
+        row++;
+        DialogForm.addContent(form, new JBScrollPane(input), row);
+        row++;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        buttons.add(new JBLabel("操作:"));
+        buttons.add(operation);
+        buttons.add(button("处理", () -> {
+            try {
+                int index = operation.getSelectedIndex();
+                String op = index >= 0 && index < ops.length ? ops[index] : ops[0];
+                output.setText(DevToolboxUtil.processText(input.getText(), op));
+            } catch (Throwable e) {
+                output.setText("处理失败: " + e.getMessage());
+            }
+        }));
+        DialogForm.addControl(form, new JBLabel("选项:"), 0, row, 1);
+        DialogForm.addInput(form, buttons, 1, row, 0);
+        row++;
+        DialogForm.addControl(form, new JBLabel("结果:"), 0, row, 1);
+        row++;
+        return withOutput(form, output, row);
+    }
+
+    private JComponent dateDiffTab() {
+        JBTextField input = new JBTextField();
+        input.setColumns(40);
+        JBTextArea output = outputArea();
+
+        JBPanel form = new JBPanel();
+        DialogForm.install(form);
+        int row = 0;
+        DialogForm.addControl(form, new JBLabel("两个时间(用 ; 或 ； 分隔):"), 0, row, 1);
+        DialogForm.addInput(form, input, 1, row, 0);
+        row++;
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
+        buttons.add(button("计算时间差", () -> {
+            try {
+                output.setText(DevToolboxUtil.dateDiffDetail(input.getText()));
             } catch (Throwable e) {
                 output.setText("计算失败: " + e.getMessage());
             }

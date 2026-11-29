@@ -48,6 +48,7 @@ import com.intellij.psi.impl.source.PsiClassImpl;
 import com.intellij.psi.impl.source.PsiJavaFileImpl;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.air.nc5dev.ui.compoment.AutoFitJBTable;
+import com.air.nc5dev.ui.compoment.TableColumnWidths;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.Getter;
@@ -134,55 +135,12 @@ public class ActionResultListTable extends AutoFitJBTable {
         return column > 1;
     }
 
+    /**
+     * 列宽统一交给 TableColumnWidths 计算；旧实现遗留 resizingColumn 会彻底阻塞自适应。
+     */
     public void fitTableColumns() {
-        JTable myTable = this;
-        JTableHeader header = myTable.getTableHeader();
-        int rowCount = myTable.getRowCount();
-        Enumeration columns = myTable.getColumnModel().getColumns();
-        while (columns.hasMoreElements()) {
-            TableColumn column = (TableColumn) columns.nextElement();
-            int col = header.getColumnModel().getColumnIndex(
-                    column.getIdentifier());
-            if (MainPanel.tableAttrs[col].equals("pk")) {
-                column.setWidth(50);
-                header.setResizingColumn(column);
-                continue;
-            } else if (MainPanel.tableAttrs[col].equals("title")) {
-                column.setWidth(400);
-                header.setResizingColumn(column);
-                continue;
-            } else if (MainPanel.tableAttrs[col].equals("ip")) {
-                column.setWidth(200);
-                header.setResizingColumn(column);
-                continue;
-            } else {
-                column.setWidth(50);
-                header.setResizingColumn(column);
-                continue;
-            }
-
-            /*int width = (int) myTable.getTableHeader().getDefaultRenderer()
-                    .getTableCellRendererComponent(myTable,
-                            column.getIdentifier(), false, false, -1, col)
-                    .getPreferredSize().getWidth();
-            for (int row = 0; row < rowCount; row++) {
-                int preferedWidth = (int) myTable.getCellRenderer(row, col)
-                        .getTableCellRendererComponent(myTable,
-                                myTable.getValueAt(row, col), false, false,
-                                row, col).getPreferredSize().getWidth();
-                width = Math.max(width, preferedWidth);
-            }
-            header.setResizingColumn(column);
-            column.setWidth(width + myTable.getIntercellSpacing().width);*/
-        }
-
-        //行背景色
-       /* DefaultTableCellRenderer dtcr = new MyDefaultTableCellRenderer();
-        // 对每行的每一个单元格
-        int columnCount = myTable.getColumnCount();
-        for (int i = 0; i < columnCount; i++) {
-            myTable.getColumn(myTable.getColumnName(i)).setCellRenderer(dtcr);
-        }*/
+        TableColumnWidths.install(this);
+        TableColumnWidths.fitNow(this);
     }
 
     public void openXml(ActionResultDTO vo) {

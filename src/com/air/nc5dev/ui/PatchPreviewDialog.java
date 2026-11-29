@@ -136,6 +136,9 @@ final class PatchPreviewDialog extends DialogWrapper {
             });
         }
         super.show();
+        // 树表在 pack/show 之后才真正有表头与视口宽度，显示后立即重算一次列宽。
+        // The tree table only has a real header/viewport after show; size columns then.
+        TableColumnWidths.fitNow(table);
     }
 
     @NotNull

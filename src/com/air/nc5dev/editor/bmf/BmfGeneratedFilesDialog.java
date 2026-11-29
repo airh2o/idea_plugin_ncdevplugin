@@ -3,7 +3,6 @@ package com.air.nc5dev.editor.bmf;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
-import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.components.JBTextArea;
@@ -43,6 +42,7 @@ final class BmfGeneratedFilesDialog extends DialogWrapper {
 
     private BmfGeneratedFilesDialog(Project project, String title, Map<String, String> files, BmfOracleDdl ddl) {
         super(project);
+        setModal(false);
         this.project = project;
         this.files = files;
         this.ddl = ddl;
@@ -85,6 +85,35 @@ final class BmfGeneratedFilesDialog extends DialogWrapper {
         return panel;
     }
 
+    /** 非模态提示框：替代模态 Messages.showErrorDialog，不阻断流程。 */
+    private void notice(String message, String title) {
+        DialogWrapper dialog = new DialogWrapper(project) {
+            {
+                setModal(false);
+                setTitle(title);
+                setOKButtonText("确定");
+                init();
+            }
+
+            @Override
+            protected JComponent createCenterPanel() {
+                JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(6)));
+                JBTextArea area = new JBTextArea(message == null ? "" : message);
+                area.setEditable(false);
+                area.setLineWrap(true);
+                area.setWrapStyleWord(true);
+                panel.add(new JBScrollPane(area), BorderLayout.CENTER);
+                return panel;
+            }
+
+            @Override
+            protected Action[] createActions() {
+                return new Action[]{getOKAction()};
+            }
+        };
+        dialog.show();
+    }
+
     private void showCurrentFile() {
         preview.setText(files.get(currentFileName()));
         preview.setCaretPosition(0);
@@ -117,7 +146,7 @@ final class BmfGeneratedFilesDialog extends DialogWrapper {
             }
             super.doOKAction();
         } catch (Exception error) {
-            Messages.showErrorDialog(project, error.getMessage(), "生成文件导出失败");
+            notice(error.getMessage(), "生成文件导出失败");
         }
     }
 }

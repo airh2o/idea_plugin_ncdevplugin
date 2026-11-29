@@ -110,31 +110,25 @@ public class SimpleListJBTable<T> extends BaseSimpleListTable {
 
     @Override
     public void fitTableColumns() {
-        JTable myTable = this;
-        JTableHeader header = myTable.getTableHeader();
-        int rowCount = myTable.getRowCount();
-        Enumeration columns = myTable.getColumnModel().getColumns();
-        while (columns.hasMoreElements()) {
-            TableColumn column = (TableColumn) columns.nextElement();
-            int col = header.getColumnModel().getColumnIndex(column.getIdentifier());
-            if (mcs.get(col).isHide() == true) {
+        JTableHeader header = getTableHeader();
+        if (header == null || mcs == null) return;
+        int count = Math.min(getColumnCount(), mcs.size());
+        for (int col = 0; col < count; col++) {
+            TableColumn column = getColumnModel().getColumn(col);
+            MsgTableDialogColumnDTO c = mcs.get(col);
+            if (c.isHide()) {
+                // 隐藏列锁定为 0 宽，TableColumnWidths.fit() 会跳过 max<=min 的列。
+                column.setMaxWidth(0);
+                column.setMinWidth(0);
+                column.setPreferredWidth(0);
                 column.setWidth(0);
-            } else if (mcs.get(col).getWidth() != null) {
-                column.setWidth(mcs.get(col).getWidth());
             } else {
-                continue;
+                column.setMaxWidth(Integer.MAX_VALUE);
+                if (c.getWidth() != null) column.setPreferredWidth(c.getWidth());
             }
-
-            header.setResizingColumn(column);
         }
-
-//        //行背景色
-//        DefaultTableCellRenderer dtcr = new MyDefaultTableCellRenderer();
-//        // 对每行的每一个单元格
-//        int columnCount = myTable.getColumnCount();
-//        for (int i = 0; i < columnCount; i++) {
-//            myTable.getColumn(myTable.getColumnName(i)).setCellRenderer(dtcr);
-//        }
+        // 绝不能遗留 resizingColumn，否则 TableColumnWidths.fit() 会整体跳过。
+        header.setResizingColumn(null);
     }
 
     @Override

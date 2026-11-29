@@ -33,6 +33,10 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.PathMatcher;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -42,6 +46,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -59,23 +64,57 @@ public class LogTailPanel extends JBPanel {
     private static final String CFG_RECURSIVE = "logtail_recursive";
     private static final String CFG_LEVEL = "logtail_level";
     private static final String CFG_KEYWORD = "logtail_keyword";
-    private static final String CFG_KEYWORD_FILTER = "logtail_keyword_filter";
+    /** 旧版“只显示含关键字的行”布尔配置，仅用于迁移读取，不再写入。 */
+    private static final String CFG_KEYWORD_FILTER_LEGACY = "logtail_keyword_filter";
+    private static final String CFG_KEYWORD_MODE = "logtail_keyword_mode";
+    private static final String CFG_TIME_FROM = "logtail_time_from";
+    private static final String CFG_TIME_TO = "logtail_time_to";
     private static final String CFG_WRAP = "logtail_wrap";
     private static final int MAX_LINES = 20000;
     private static final int MAX_BYTES_PER_ROUND = 4 * 1024 * 1024;
     private static final long POLL_INTERVAL_MS = 250L;
 
+    /** 关键字过滤三态选项文字（同时作为持久化值，界面固定显示这三档）。 */
+    private static final String KEYWORD_MODE_ALL = "全部";
+    private static final String KEYWORD_MODE_ONLY = "只显示包含关键字行";
+    private static final String KEYWORD_MODE_EXCLUDE = "不显示包含关键字行";
+
     /** 打印到控制台第一行的用法提示（纯文本，console 不渲染 HTML）。 */
     private static final String USAGE_TIP =
-            "用法提示：关键字多个用 逗号(,，)/分号/空格 隔开，勾选“只显示含关键字的行”后命中任意一个即显示、未勾选仅高亮；\n"
-                    + "排除文件填文件名 glob，多个用逗号/空格隔开，命中的日志不读取（默认已排除 nchc-*.log、pa-log.log、searchlogger-*.log、uapbdsearch-*.log）；\n"
-                    + "文件名匹配多个 glob 用逗号/空格隔开，! 前缀表示排除。\n";
+            "用法提示：\n"
+                    + "1) 关键字多个用 逗号(,，)/分号/空格 隔开；支持通配符 * (任意长) 和 ? (单个字符)，如 err*、*timeout*、?xception；不含通配符即按包含匹配。\n"
+                    + "2) 关键字模式：全部=仅高亮不过滤；只显示包含关键字行=命中任意一个才显示；不显示包含关键字行=命中任意一个就隐藏（关键字为空时三种模式都不过滤）。\n"
+                    + "3) 时间过滤：填“时间从/到”按 $$ts 过滤，闭区间，一端留空即不限；可直接输入/粘贴任意格式时间戳；支持 yyyy-MM-dd HH:mm:ss（如 2026-08-05 01:02:05）、yyyy-MM-dd'T'HH:mm:ss.SSS、yyyyMMddHHmmss 等，解析失败按数字字典序比较；无 $$ts 的行不受时间过滤影响。\n"
+                    + "4) 排除文件填文件名 glob，多个用逗号/空格隔开，命中的日志不读取（默认已排除 nchc-*.log、pa-log.log、searchlogger-*.log、uapbdsearch-*.log）。\n"
+                    + "5) 文件名匹配多个 glob 用逗号/空格隔开，! 前缀表示排除。\n"
+                    + "6) 颜色图例：SQL 语句=紫色加粗；文件名前缀=灰色可点击；关键字命中=绿字黄底；$$callid=青色加粗、$$thread=深蓝、$$host=深青、$$userid=橙棕、$$ts=灰蓝、$$debuglevel=按级别(ERROR红/WARN橙/INFO蓝/DEBUG灰)、$$msg=内容按 SQL/关键字/级别着色。\n";
 
     /** SQL 语句识别：覆盖常见的 DML/DDL 与 CTE 开头。 */
     private static final Pattern SQL_PATTERN = Pattern.compile(
             "(?i)(select\\s|insert\\s+into|update\\s+\\w+\\s+set|delete\\s+from|"
                     + "create\\s+table|alter\\s+table|drop\\s+table|with\\s+\\w+\\s+as\\s*\\()");
     private static final char REPLACEMENT_CHAR = (char) 0xFFFD;
+
+    /** $$ 变量分隔符：捕获组保留 $$key= 本身，split 后得到「普通段, 变量前缀, 普通段, ...」交替序列。 */
+    private static final Pattern VAR_SPLIT_PATTERN = Pattern.compile(
+            "(\\$\\$(?:callid|thread|host|userid|ts|debuglevel|msg)=)");
+    /** 提取 $$ts= 的时间值：基于 $$ts=([^\s$]+) 放宽为允许空格，兼容 "yyyy-MM-dd HH:mm:ss"。 */
+    private static final Pattern TS_PATTERN = Pattern.compile("\\$\\$ts=([^$]+)");
+    /** 支持的时间格式：优先按这些模式解析为毫秒时间戳。 */
+    private static final DateTimeFormatter[] TS_FORMATTERS = {
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyyMMddHHmmss"),
+            DateTimeFormatter.ofPattern("yyyyMMdd HHmmss")
+    };
+    /** 仅日期的格式：解析为当天 00:00:00。 */
+    private static final DateTimeFormatter[] TS_DATE_FORMATTERS = {
+            DateTimeFormatter.ofPattern("yyyy-MM-dd"),
+            DateTimeFormatter.ofPattern("yyyyMMdd")
+    };
 
     /** 按统一分隔符拆分输入项，去空；大小写转换由调用方按需处理。 */
     private static List<String> splitTerms(String text) {
@@ -96,11 +135,46 @@ public class LogTailPanel extends JBPanel {
             "NC_LOG_KEYWORD", new TextAttributes(new Color(0x00, 0x60, 0x00), new Color(0xFF, 0xE0, 0x66),
                     null, null, Font.BOLD));
 
+    /** $$ 变量分段着色：每类变量一个固定类型，注册一次复用。 */
+    private static final ConsoleViewContentType CALLID_TYPE = new ConsoleViewContentType(
+            "NC_LOG_CALLID", new TextAttributes(new Color(0x00, 0x95, 0x95), null, null, null, Font.BOLD));
+    private static final ConsoleViewContentType THREAD_TYPE = new ConsoleViewContentType(
+            "NC_LOG_THREAD", new TextAttributes(new Color(0x1A, 0x3C, 0x8C), null, null, null, Font.PLAIN));
+    private static final ConsoleViewContentType HOST_TYPE = new ConsoleViewContentType(
+            "NC_LOG_HOST", new TextAttributes(new Color(0x00, 0x64, 0x64), null, null, null, Font.PLAIN));
+    private static final ConsoleViewContentType USERID_TYPE = new ConsoleViewContentType(
+            "NC_LOG_USERID", new TextAttributes(new Color(0xB5, 0x60, 0x00), null, null, null, Font.PLAIN));
+    private static final ConsoleViewContentType TS_TYPE = new ConsoleViewContentType(
+            "NC_LOG_TS", new TextAttributes(new Color(0x5A, 0x74, 0x94), null, null, null, Font.PLAIN));
+    private static final ConsoleViewContentType MSG_KEY_TYPE = new ConsoleViewContentType(
+            "NC_LOG_MSG_KEY", new TextAttributes(new Color(0x50, 0x50, 0x50), null, null, null, Font.BOLD));
+    private static final ConsoleViewContentType LEVEL_ERROR_TYPE = new ConsoleViewContentType(
+            "NC_LOG_LEVEL_ERROR", new TextAttributes(new Color(0xC0, 0x00, 0x00), null, null, null, Font.BOLD));
+    private static final ConsoleViewContentType LEVEL_WARN_TYPE = new ConsoleViewContentType(
+            "NC_LOG_LEVEL_WARN", new TextAttributes(new Color(0xD0, 0x70, 0x00), null, null, null, Font.BOLD));
+    private static final ConsoleViewContentType LEVEL_INFO_TYPE = new ConsoleViewContentType(
+            "NC_LOG_LEVEL_INFO", new TextAttributes(new Color(0x00, 0x70, 0xC0), null, null, null, Font.PLAIN));
+    private static final ConsoleViewContentType LEVEL_DEBUG_TYPE = new ConsoleViewContentType(
+            "NC_LOG_LEVEL_DEBUG", new TextAttributes(new Color(0x80, 0x80, 0x80), null, null, null, Font.PLAIN));
+    private static final ConsoleViewContentType LEVEL_DEFAULT_TYPE = new ConsoleViewContentType(
+            "NC_LOG_LEVEL_DEFAULT", new TextAttributes(new Color(0x40, 0x40, 0x40), null, null, null, Font.PLAIN));
+
     /** 默认排除的超大日志文件（glob）。 */
     private static final String DEFAULT_EXCLUDE =
             "nchc-*.log,pa-log.log,searchlogger-*.log,uapbdsearch-*.log";
     /** 关键字/文件名匹配/排除项的统一分隔符：中英文逗号、分号与任意空白。 */
     private static final Pattern TERM_SEPARATOR = Pattern.compile("[，,;；\\s]+");
+
+    /** 关键字项：小写文本 + 预编译 glob 匹配器（非法 glob 时 matcher 为 null，回退 contains）。 */
+    private static final class KeywordTerm {
+        final String lower;
+        final PathMatcher matcher;
+
+        KeywordTerm(String lower, PathMatcher matcher) {
+            this.lower = lower;
+            this.matcher = matcher;
+        }
+    }
 
     private final Project project;
     private final JBTextField textDir = new JBTextField();
@@ -111,7 +185,10 @@ public class LogTailPanel extends JBPanel {
     private final JComboBox<String> comboLevel = new JComboBox<>(new String[]{
             "全部", "ERROR", "WARN", "INFO", "DEBUG", "仅异常(Exception/错误)"});
     private final JBTextField textKeyword = new JBTextField();
-    private final JBCheckBox checkKeywordFilter = new JBCheckBox("只显示含关键字的行", false);
+    private final JComboBox<String> comboKeywordMode = new JComboBox<>(new String[]{
+            KEYWORD_MODE_ALL, KEYWORD_MODE_ONLY, KEYWORD_MODE_EXCLUDE});
+    private final JBTextField textTimeFrom = new JBTextField();
+    private final JBTextField textTimeTo = new JBTextField();
     private final JBLabel status = new JBLabel("就绪");
 
     /** IDEA 原生控制台输出区。 */
@@ -124,10 +201,13 @@ public class LogTailPanel extends JBPanel {
 
     private volatile DirectoryTailTask task;
     private volatile boolean paused;
-    /** 关键字输入框原始文本（用于配置保存/回显），以及拆分后的小写关键字列表。 */
+    /** 关键字输入框原始文本（用于配置保存/回显），以及拆分+预编译后的关键字项列表。 */
     private volatile String keywordText = "";
-    private volatile List<String> keywords = Collections.emptyList();
+    private volatile List<KeywordTerm> keywords = Collections.emptyList();
+    private volatile String keywordMode = KEYWORD_MODE_ALL;
     private volatile String level = "全部";
+    /** loadConfig 期间抑制 saveConfig，避免各输入框的 DocumentListener 用默认值覆盖已恢复的配置。 */
+    private volatile boolean loadingConfig = false;
     private volatile long lastUiFlush = 0;
     private volatile long printedLines = 0;
     private final List<String> pendingLines = Collections.synchronizedList(new ArrayList<>());
@@ -165,7 +245,7 @@ public class LogTailPanel extends JBPanel {
         dirPanel.add(comboLevel);
         dirPanel.add(new JBLabel("关键字高亮:"));
         textKeyword.setColumns(14);
-        textKeyword.setToolTipText("命中的关键字用醒目的绿字黄底标出（不影响显示）");
+        textKeyword.setToolTipText("命中的关键字用醒目的绿字黄底标出（支持 * 和 ? 通配符）");
         textKeyword.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
                 updateFilter();
@@ -180,14 +260,16 @@ public class LogTailPanel extends JBPanel {
             }
         });
         dirPanel.add(textKeyword);
-        checkKeywordFilter.setToolTipText("勾选后只显示包含上方关键字的日志行（关键字为空时不过滤）");
-        checkKeywordFilter.addActionListener(e -> saveConfig());
-        dirPanel.add(checkKeywordFilter);
-        dirPanel.add(new JBLabel("SQL=紫色加粗"));
+        comboKeywordMode.setToolTipText("全部=仅高亮不过滤；只显示包含关键字行；不显示包含关键字行");
+        comboKeywordMode.addActionListener(e -> {
+            keywordMode = normalizeKeywordMode(comboKeywordMode.getSelectedItem());
+            saveConfig();
+        });
+        dirPanel.add(comboKeywordMode);
         DialogForm.addInput(form, dirPanel, 1, row, 0);
         row++;
 
-        // 行1：文件名匹配 + 递归/刷新 + 排除文件，全部内联到同一行。
+        // 行1：文件名匹配 + 递归/刷新 + 排除文件，内联到同一行。
         textPattern.setColumns(20);
         textPattern.setToolTipText("逗号或分号分隔多个 glob；! 前缀表示排除，如 *.log,*.txt,!*error*");
         DialogForm.addControl(form, new JBLabel("文件名匹配:"), 0, row, 1);
@@ -218,7 +300,48 @@ public class LogTailPanel extends JBPanel {
         DialogForm.addInput(form, patternPanel, 1, row, 0);
         row++;
 
-        // 行2：状态行保持原样。
+        // 行2：$$ts 时间范围单独成行。原先与文件名/排除文件同塞进一个 FlowLayout，
+        // 总宽超过单元格后自动换行，第二行的“到:”与结束时间输入框被裁切不可见。
+        JPanel timePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
+        timePanel.add(new JBLabel("时间从:"));
+        textTimeFrom.setColumns(19);
+        textTimeFrom.setToolTipText("按 $$ts 过滤起始时间（闭区间），格式 yyyy-MM-dd HH:mm:ss，留空不限");
+        textTimeFrom.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+        });
+        timePanel.add(textTimeFrom);
+        timePanel.add(new JBLabel("到:"));
+        textTimeTo.setColumns(19);
+        textTimeTo.setToolTipText("按 $$ts 过滤结束时间（闭区间），格式 yyyy-MM-dd HH:mm:ss，留空不限");
+        textTimeTo.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+        });
+        timePanel.add(textTimeTo);
+        DialogForm.addControl(form, new JBLabel("时间过滤:"), 0, row, 1);
+        DialogForm.addInput(form, timePanel, 1, row, 0);
+        row++;
+
+        // 行3：状态行保持原样。
         JPanel statusPanel = new JPanel(new BorderLayout());
         statusPanel.add(status, BorderLayout.WEST);
         DialogForm.addControl(form, new JBLabel("状态:"), 0, row, 1);
@@ -329,12 +452,8 @@ public class LogTailPanel extends JBPanel {
 
     private void updateFilter() {
         keywordText = textKeyword.getText() == null ? "" : textKeyword.getText().trim();
-        // 拆分后统一转小写，供过滤与高亮做大小写不敏感匹配。
-        List<String> parsed = new ArrayList<>();
-        for (String term : splitTerms(keywordText)) {
-            parsed.add(term.toLowerCase(Locale.ROOT));
-        }
-        keywords = parsed;
+        // 拆分后统一转小写并预编译 glob 匹配器，供过滤与高亮共用。
+        keywords = compileKeywords(keywordText);
         Object selected = comboLevel.getSelectedItem();
         level = selected == null ? "全部" : String.valueOf(selected);
         saveConfig();
@@ -505,35 +624,49 @@ public class LogTailPanel extends JBPanel {
     }
 
     private void loadConfig() {
-        String dir = cfg(CFG_DIR, null);
-        if (dir == null) {
-            String defaultDir = SearchNclogsDialog.resolveDefaultLogDir(project);
-            if (defaultDir != null && !defaultDir.isEmpty()) dir = defaultDir;
+        loadingConfig = true;
+        try {
+            String dir = cfg(CFG_DIR, null);
+            if (dir == null) {
+                String defaultDir = SearchNclogsDialog.resolveDefaultLogDir(project);
+                if (defaultDir != null && !defaultDir.isEmpty()) dir = defaultDir;
+            }
+            if (dir != null) textDir.setText(dir);
+            textPattern.setText(cfg(CFG_DIR_PATTERN, "*.log"));
+            textExclude.setText(cfg(CFG_EXCLUDE, DEFAULT_EXCLUDE));
+            checkRecursive.setSelected(Boolean.parseBoolean(cfg(CFG_RECURSIVE, "true")));
+            String savedLevel = cfg(CFG_LEVEL, "全部");
+            comboLevel.setSelectedItem(savedLevel);
+            level = savedLevel;
+            keywordText = cfg(CFG_KEYWORD, "");
+            textKeyword.setText(keywordText);
+            keywords = compileKeywords(keywordText);
+
+            // 关键字模式：优先新配置；兼容旧版 boolean "true"/"false"。
+            String savedMode = cfg(CFG_KEYWORD_MODE, null);
+            if (savedMode == null) {
+                savedMode = Boolean.parseBoolean(cfg(CFG_KEYWORD_FILTER_LEGACY, "false"))
+                        ? KEYWORD_MODE_ONLY : KEYWORD_MODE_ALL;
+            }
+            keywordMode = normalizeKeywordMode(savedMode);
+            comboKeywordMode.setSelectedItem(keywordMode);
+
+            textTimeFrom.setText(cfg(CFG_TIME_FROM, ""));
+            textTimeTo.setText(cfg(CFG_TIME_TO, ""));
+
+            boolean wrapSaved = Boolean.parseBoolean(cfg(CFG_WRAP, "false"));
+            Editor editor = consoleView.getEditor();
+            if (editor != null && editor.getSettings() != null) {
+                editor.getSettings().setUseSoftWraps(wrapSaved);
+            }
+            refreshFiles();
+        } finally {
+            loadingConfig = false;
         }
-        if (dir != null) textDir.setText(dir);
-        textPattern.setText(cfg(CFG_DIR_PATTERN, "*.log"));
-        textExclude.setText(cfg(CFG_EXCLUDE, DEFAULT_EXCLUDE));
-        checkRecursive.setSelected(Boolean.parseBoolean(cfg(CFG_RECURSIVE, "true")));
-        String savedLevel = cfg(CFG_LEVEL, "全部");
-        comboLevel.setSelectedItem(savedLevel);
-        level = savedLevel;
-        keywordText = cfg(CFG_KEYWORD, "");
-        textKeyword.setText(keywordText);
-        List<String> parsed = new ArrayList<>();
-        for (String term : splitTerms(keywordText)) {
-            parsed.add(term.toLowerCase(Locale.ROOT));
-        }
-        keywords = parsed;
-        checkKeywordFilter.setSelected(Boolean.parseBoolean(cfg(CFG_KEYWORD_FILTER, "false")));
-        boolean wrapSaved = Boolean.parseBoolean(cfg(CFG_WRAP, "false"));
-        Editor editor = consoleView.getEditor();
-        if (editor != null && editor.getSettings() != null) {
-            editor.getSettings().setUseSoftWraps(wrapSaved);
-        }
-        refreshFiles();
     }
 
     private void saveConfig() {
+        if (loadingConfig) return;
         try {
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_DIR, textDir.getText().trim());
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_DIR_PATTERN,
@@ -544,8 +677,11 @@ public class LogTailPanel extends JBPanel {
                     String.valueOf(checkRecursive.isSelected()));
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_LEVEL, level);
             ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_KEYWORD, keywordText);
-            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_KEYWORD_FILTER,
-                    String.valueOf(checkKeywordFilter.isSelected()));
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_KEYWORD_MODE, keywordMode);
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_TIME_FROM,
+                    textTimeFrom.getText() == null ? "" : textTimeFrom.getText().trim());
+            ProjectNCConfigUtil.setNCConfigPropertice(project, CFG_TIME_TO,
+                    textTimeTo.getText() == null ? "" : textTimeTo.getText().trim());
             Editor editor = consoleView.getEditor();
             boolean wrapOn = editor != null && editor.getSettings() != null
                     && editor.getSettings().isUseSoftWraps();
@@ -693,6 +829,7 @@ public class LogTailPanel extends JBPanel {
             if (paused) continue;
             if (!passesLevel(line)) continue;
             if (!passesKeywordFilter(line)) continue;
+            if (!passesTime(line)) continue;
             printLine(line);
         }
         if (printedLines > MAX_LINES) {
@@ -722,16 +859,135 @@ public class LogTailPanel extends JBPanel {
         }
     }
 
-    /** 关键字过滤显示：仅勾选且关键字非空时才隐藏不含关键字的行。 */
-    private boolean passesKeywordFilter(String line) {
-        if (!checkKeywordFilter.isSelected()) return true;
-        List<String> terms = keywords;
-        if (terms == null || terms.isEmpty()) return true; // 关键字为空时不过滤，避免误隐藏全部
-        String lower = line.toLowerCase(Locale.ROOT);
-        for (String term : terms) {
-            if (lower.contains(term)) return true; // 命中任意一个即显示（OR 语义）
+    /** 拆分关键字、转小写并预编译为包含式 glob（**term**），非法 pattern 保留 null 以回退 contains。 */
+    private static List<KeywordTerm> compileKeywords(String text) {
+        List<KeywordTerm> terms = new ArrayList<>();
+        for (String raw : splitTerms(text)) {
+            String lower = raw.toLowerCase(Locale.ROOT);
+            PathMatcher matcher = null;
+            try {
+                matcher = FileSystems.getDefault().getPathMatcher("glob:**" + lower + "**");
+            } catch (Throwable ignored) {
+                matcher = null;
+            }
+            terms.add(new KeywordTerm(lower, matcher));
+        }
+        return terms;
+    }
+
+    /** 归一化关键字模式，未知值一律当作“全部”。 */
+    private static String normalizeKeywordMode(Object selected) {
+        String mode = selected == null ? "" : String.valueOf(selected);
+        if (KEYWORD_MODE_ONLY.equals(mode) || KEYWORD_MODE_EXCLUDE.equals(mode)) return mode;
+        return KEYWORD_MODE_ALL;
+    }
+
+    /** 大小写不敏感的关键字命中判断：glob 与字面 contains 口径统一，供过滤与高亮复用。 */
+    private boolean matchesKeyword(String line) {
+        List<KeywordTerm> terms = keywords;
+        if (terms == null || terms.isEmpty()) return false;
+        String lower = line == null ? "" : line.toLowerCase(Locale.ROOT);
+        for (KeywordTerm term : terms) {
+            if (term.matcher != null) {
+                try {
+                    if (term.matcher.matches(java.nio.file.Paths.get(lower))) return true;
+                } catch (Throwable ignored) {
+                    // 路径非法（含控制字符等）时回退字面匹配
+                    if (!term.lower.isEmpty() && lower.contains(term.lower)) return true;
+                }
+            } else if (!term.lower.isEmpty() && lower.contains(term.lower)) {
+                return true;
+            }
         }
         return false;
+    }
+
+    /** 三态关键字过滤：全部=不过滤；只显示包含关键字行=命中任一关键字才显示；不显示包含关键字行=命中则隐藏。 */
+    private boolean passesKeywordFilter(String line) {
+        String mode = keywordMode;
+        if (KEYWORD_MODE_ALL.equals(mode)) return true;
+        List<KeywordTerm> terms = keywords;
+        if (terms == null || terms.isEmpty()) return true; // 关键字为空时三种模式都不过滤，避免误隐藏全部
+        boolean hit = matchesKeyword(line);
+        return KEYWORD_MODE_EXCLUDE.equals(mode) ? !hit : hit;
+    }
+
+    /** 从日志行提取 $$ts= 的时间值；基于 $$ts=([^\s$]+) 放宽为允许空格，兼容 "yyyy-MM-dd HH:mm:ss"。 */
+    private static String extractTs(String line) {
+        if (line == null) return null;
+        Matcher m = TS_PATTERN.matcher(line);
+        if (!m.find()) return null;
+        String v = m.group(1) == null ? "" : m.group(1).trim();
+        return v.isEmpty() ? null : v;
+    }
+
+    /** 尝试多种格式解析为毫秒时间戳；解析失败返回 null 以走字典序比较。 */
+    private static Long parseTsMillis(String text) {
+        if (text == null || text.isEmpty()) return null;
+        String v = text.trim();
+        for (DateTimeFormatter formatter : TS_FORMATTERS) {
+            try {
+                return LocalDateTime.parse(v, formatter)
+                        .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+            } catch (Throwable ignored) {
+                // 尝试下一种格式
+            }
+        }
+        for (DateTimeFormatter formatter : TS_DATE_FORMATTERS) {
+            try {
+                return LocalDate.parse(v, formatter)
+                        .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+            } catch (Throwable ignored) {
+                // 尝试下一种格式
+            }
+        }
+        return null;
+    }
+
+    /** 解析失败时的兜底：只保留数字并补齐到 14 位（yyyyMMddHHmmss）后按字典序比较。 */
+    private static int compareTsText(String a, String b) {
+        return normalize14(a).compareTo(normalize14(b));
+    }
+
+    private static String normalize14(String text) {
+        StringBuilder digits = new StringBuilder();
+        if (text != null) {
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c >= '0' && c <= '9') digits.append(c);
+            }
+        }
+        String value = digits.length() >= 14 ? digits.substring(0, 14) : digits.toString();
+        StringBuilder padded = new StringBuilder(value);
+        while (padded.length() < 14) padded.append('0');
+        return padded.toString();
+    }
+
+    /** $$ts 时间范围过滤：闭区间，空边界不限；无 $$ts 的行在时间过滤启用时仍显示。 */
+    private boolean passesTime(String line) {
+        String from = textTimeFrom.getText() == null ? "" : textTimeFrom.getText().trim();
+        String to = textTimeTo.getText() == null ? "" : textTimeTo.getText().trim();
+        if (from.isEmpty() && to.isEmpty()) return true;
+        String ts = extractTs(line);
+        if (ts == null) return true; // 没有 ts 的行不因时间过滤而隐藏，避免误杀
+        Long tsMillis = parseTsMillis(ts);
+        if (!from.isEmpty()) {
+            Long fromMillis = parseTsMillis(from);
+            if (tsMillis != null && fromMillis != null) {
+                if (tsMillis < fromMillis) return false;
+            } else if (compareTsText(ts, from) < 0) {
+                return false;
+            }
+        }
+        if (!to.isEmpty()) {
+            Long toMillis = parseTsMillis(to);
+            if (tsMillis != null && toMillis != null) {
+                if (tsMillis > toMillis) return false;
+            } else if (compareTsText(ts, to) > 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 把一行打印到原生控制台：灰色文件名前缀 + 按内容着色的正文 + 换行。 */
@@ -764,7 +1020,7 @@ public class LogTailPanel extends JBPanel {
 
         StackTraceNavigator.Frame frame = StackTraceNavigator.parse(line);
         if (frame != null) {
-            // 异常堆栈行：整行渲染为可点击超链接，点击跳转到对应源码。
+            // 异常堆栈行：整行渲染为可点击超链接，点击跳转到对应源码，不做 $$ 分段。
             final StackTraceNavigator.Frame target = frame;
             consoleView.printHyperlink(line, p -> {
                 if (!StackTraceNavigator.navigate(p, target)) {
@@ -774,22 +1030,72 @@ public class LogTailPanel extends JBPanel {
                 }
             });
         } else {
-            consoleView.print(line, contentTypeOf(line));
+            // $$ 变量分段着色：普通段与 $$msg= 内容走 contentTypeOf（含 SQL/关键字/级别），
+            // 其余 $$key=value 段按字段固定颜色整段输出，优先保留变量色不被高亮覆盖。
+            // 用 Matcher 的绝对下标切段，不依赖 Pattern.split 对捕获组的处理差异。
+            Matcher matcher = VAR_SPLIT_PATTERN.matcher(line);
+            if (!matcher.find()) {
+                consoleView.print(line, contentTypeOf(line));
+            } else {
+                int cursor = 0;
+                while (true) {
+                    int start = matcher.start();
+                    int end = matcher.end();
+                    if (start > cursor) {
+                        String plain = line.substring(cursor, start);
+                        consoleView.print(plain, contentTypeOf(plain));
+                    }
+                    boolean hasNext = matcher.find(); // 定位下一个 $$key= 作为本段变量值的终点
+                    int valueEnd = hasNext ? matcher.start() : line.length();
+                    String key = line.substring(start, end);
+                    String value = line.substring(end, valueEnd);
+                    if ("$$msg=".equals(key)) {
+                        consoleView.print(key, MSG_KEY_TYPE);
+                        if (!value.isEmpty()) consoleView.print(value, contentTypeOf(value));
+                    } else {
+                        consoleView.print(key + value, variableTypeOf(key, value));
+                    }
+                    cursor = valueEnd;
+                    if (!hasNext) break;
+                }
+            }
         }
         consoleView.print("\n", ConsoleViewContentType.NORMAL_OUTPUT);
         printedLines++;
     }
 
+    /** $$key= 前缀到 ConsoleViewContentType 的映射；debuglevel 值按级别语义着色。 */
+    private static ConsoleViewContentType variableTypeOf(String key, String value) {
+        switch (key) {
+            case "$$callid=":
+                return CALLID_TYPE;
+            case "$$thread=":
+                return THREAD_TYPE;
+            case "$$host=":
+                return HOST_TYPE;
+            case "$$userid=":
+                return USERID_TYPE;
+            case "$$ts=":
+                return TS_TYPE;
+            case "$$msg=":
+                return MSG_KEY_TYPE;
+            case "$$debuglevel=": {
+                String v = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+                if (v.startsWith("ERROR") || v.startsWith("FATAL")) return LEVEL_ERROR_TYPE;
+                if (v.startsWith("WARN")) return LEVEL_WARN_TYPE;
+                if (v.startsWith("INFO")) return LEVEL_INFO_TYPE;
+                if (v.startsWith("DEBUG")) return LEVEL_DEBUG_TYPE;
+                return LEVEL_DEFAULT_TYPE;
+            }
+            default:
+                return ConsoleViewContentType.NORMAL_OUTPUT;
+        }
+    }
+
     /** 按内容选择 ConsoleViewContentType：SQL/关键字优先，其次级别；颜色跟随 IDEA 主题。 */
     private ConsoleViewContentType contentTypeOf(String line) {
         if (SQL_PATTERN.matcher(line).find()) return SQL_TYPE;
-        String lower = line.toLowerCase(Locale.ROOT);
-        List<String> terms = keywords;
-        if (terms != null) {
-            for (String term : terms) {
-                if (!term.isEmpty() && lower.contains(term)) return KEYWORD_TYPE; // OR 语义高亮
-            }
-        }
+        if (matchesKeyword(line)) return KEYWORD_TYPE; // OR 语义高亮，过滤与高亮共用 matchesKeyword
         String l = line.toUpperCase(Locale.ROOT);
         if (l.contains("ERROR") || l.contains("FATAL") || l.contains("错误")) {
             return ConsoleViewContentType.ERROR_OUTPUT;

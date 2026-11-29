@@ -1,6 +1,7 @@
 package com.air.nc5dev.acion;
 
 import com.air.nc5dev.acion.base.AbstractIdeaAction;
+import com.air.nc5dev.ui.rename.NcHomeClassRenameOptionsDialog;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 
@@ -25,12 +26,17 @@ public class UnRenameHomeClassIfInProjectSrcAction extends AbstractIdeaAction {
 
     @Override
     protected void doHandler(AnActionEvent e) {
-        // 共用同一套限额、文件检查和部署暂停逻辑。 Share limits, file checks, and the deployment pause with rename.
-        RenameHomeClassIfInProjectSrcAction.runRename(e.getProject(), true);
+        // 共用同一套范围选项、限额、文件检查和部署暂停逻辑。
+        NcHomeClassRenameOptionsDialog dialog = new NcHomeClassRenameOptionsDialog(e.getProject(), true);
+        if (!dialog.showAndGet()) {
+            return;
+        }
+        RenameHomeClassIfInProjectSrcAction.runRename(e.getProject(), true, dialog.selectedDirs(),
+                dialog.includeClient(), dialog.includePublic(), dialog.includePrivate());
     }
 
     @Override
     public boolean showConform() {
-        return true;
+        return false;
     }
 }

@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -76,6 +77,28 @@ public final class DuplicateClassScanner {
         return false;
     }
 
+    /**
+     * 内置排除规则叠加用户自定义排除文件夹。rel / abs 均为小写、'/' 分隔、无首尾斜杠。
+     * 单段项按路径段精确匹配，多段项按路径前缀匹配；严禁用子串匹配，避免排除 test 误杀 test_source。
+     */
+    private static boolean excluded(String rel, String abs, Collection<String> excludeDirs) {
+        if (excluded(rel)) return true;
+        if (excludeDirs == null || excludeDirs.isEmpty()) return false;
+        String[] relSegments = rel.split("/");
+        String[] absSegments = abs.split("/");
+        for (String exclude : excludeDirs) {
+            if (exclude == null || exclude.isEmpty()) continue;
+            if (!exclude.contains("/")) {
+                for (String segment : relSegments) if (exclude.equals(segment)) return true;
+                for (String segment : absSegments) if (exclude.equals(segment)) return true;
+            } else if (rel.equals(exclude) || rel.startsWith(exclude + "/")
+                    || abs.equals(exclude) || abs.startsWith(exclude + "/")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static String md5(File file) {
         try {
             java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
@@ -89,8 +112,14 @@ public final class DuplicateClassScanner {
         }
     }
 
-    /** 扫描单个根目录。 */
+    /** 扫描单个根目录（兼容旧调用）。 */
     public static Result scan(File root, com.intellij.openapi.progress.ProgressIndicator indicator) {
+        return scan(root, indicator, Collections.emptySet());
+    }
+
+    /** 扫描单个根目录，并叠加用户自定义的排除文件夹。 */
+    public static Result scan(File root, com.intellij.openapi.progress.ProgressIndicator indicator,
+                              Collection<String> excludeDirs) {
         Result result = new Result();
         if (root == null || !root.isDirectory()) return result;
         Map<String, List<Occurrence>> groups = new HashMap<>();
@@ -107,7 +136,8 @@ public final class DuplicateClassScanner {
                 }
                 File file = path.toFile();
                 String rel = root.toPath().relativize(path).toString().replace('\\', '/');
-                if (excluded(rel)) continue;
+                String abs = path.toAbsolutePath().toString().replace('\\', '/');
+                if (excluded(rel.toLowerCase(Locale.ROOT), abs.toLowerCase(Locale.ROOT), excludeDirs)) continue;
                 result.totalJava++;
                 String text;
                 try {

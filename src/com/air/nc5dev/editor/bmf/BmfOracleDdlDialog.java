@@ -11,17 +11,19 @@ import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
-import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.ui.ValidationInfo;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextArea;
+import com.intellij.util.ui.JBUI;
 import org.jetbrains.annotations.NotNull;
 
 import javax.swing.Action;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JMenuItem;
+import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -53,7 +55,7 @@ final class BmfOracleDdlDialog extends DialogWrapper {
         try {
             confirmation = new BmfOracleDdlDialog(project, ddl);
         } catch (RuntimeException error) {
-            Messages.showErrorDialog(project, error.getMessage(), "读取数据源失败");
+            notice(project, error.getMessage(), "读取数据源失败");
             return;
         }
         if (!confirmation.showAndGet()) return;
@@ -75,19 +77,18 @@ final class BmfOracleDdlDialog extends DialogWrapper {
 
             @Override
             public void onSuccess() {
-                Messages.showInfoMessage(project, "已创建 " + created.size() + " 张表\n" + String.join("、", created),
-                        "建表完成");
+                notice(project, "已创建 " + created.size() + " 张表\n" + String.join("、", created), "建表完成");
             }
 
             @Override
             public void onThrowable(@NotNull Throwable error) {
                 LogUtil.error("执行 Oracle 建表语句失败", error);
-                Messages.showErrorDialog(project, error.getMessage() + createdMessage(), "建表失败");
+                notice(project, error.getMessage() + createdMessage(), "建表失败");
             }
 
             @Override
             public void onCancel() {
-                Messages.showInfoMessage(project, "已停止后续建表语句" + createdMessage(), "建表取消");
+                notice(project, "已停止后续建表语句" + createdMessage(), "建表取消");
             }
 
             @Override
@@ -154,5 +155,34 @@ final class BmfOracleDdlDialog extends DialogWrapper {
 
     private static String caption(NCDataSourceVO source) {
         return source == null ? "选择数据源…" : source.getDataSourceName() + " / " + source.getUser();
+    }
+
+    /** 非模态提示框：替代模态 Messages.showErrorDialog/showInfoMessage，不阻断流程。 */
+    private static void notice(Project project, String message, String title) {
+        DialogWrapper dialog = new DialogWrapper(project) {
+            {
+                setModal(false);
+                setTitle(title);
+                setOKButtonText("确定");
+                init();
+            }
+
+            @Override
+            protected JComponent createCenterPanel() {
+                JPanel panel = new JPanel(new java.awt.BorderLayout(0, JBUI.scale(6)));
+                JBTextArea area = new JBTextArea(message == null ? "" : message);
+                area.setEditable(false);
+                area.setLineWrap(true);
+                area.setWrapStyleWord(true);
+                panel.add(new JScrollPane(area), java.awt.BorderLayout.CENTER);
+                return panel;
+            }
+
+            @Override
+            protected Action[] createActions() {
+                return new Action[]{getOKAction()};
+            }
+        };
+        dialog.show();
     }
 }

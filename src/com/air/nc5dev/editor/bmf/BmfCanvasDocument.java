@@ -24,6 +24,15 @@ final class BmfCanvasDocument {
     final Element root;
     private final Map<Element, Set<String>> changedProperties = new LinkedHashMap<>();
     private long importedDatabaseVersion;
+    /** 本次粘贴中 001~999 后缀全部冲突的标识，供 UI 读取后提示用户手工修改。 */
+    private final java.util.List<String> pasteConflicts = new java.util.ArrayList<>();
+
+    /** 取走并清空本次粘贴的冲突清单（读一次即清空）。 */
+    public java.util.List<String> consumePasteConflicts() {
+        java.util.List<String> copy = new java.util.ArrayList<>(pasteConflicts);
+        pasteConflicts.clear();
+        return copy;
+    }
 
     private BmfCanvasDocument(Document xml) {
         this.xml = xml;
@@ -122,6 +131,10 @@ final class BmfCanvasDocument {
     Element cloneEntity(Element source, Point at) {
         if (!isEntity(source)) throw new IllegalArgumentException("只能克隆实体");
         Element copy = source.createCopy();
+        // 当前文档已有主实体时，克隆体降级为非主实体并剥掉主实体专属的 AggVO accessor；
+        // 否则保留（例如空 BMF 里还没有主实体的场景）。
+        boolean demotePrimary = hasPrimaryEntity();
+        if (demotePrimary) stripPrimaryAccessor(copy);
         String baseName = attr(source, "name");
         String name = uniqueNodeName(baseName + "_copy");
         defaults(copy);
@@ -131,9 +144,15 @@ final class BmfCanvasDocument {
         copy.addAttribute("displayName", display.isBlank() ? name : display + "（副本）");
         String table = attr(source, "tableName");
         if (!table.isBlank()) copy.addAttribute("tableName", uniqueTableName(table + suffix));
-        String fullClass = attr(source, "fullClassName");
-        if (!fullClass.isBlank()) copy.addAttribute("fullClassName", fullClass + suffix);
-        copy.addAttribute("isPrimary", "false");
+        // 真实 BMF 里类名属性可能写成全小写（aggfullclassname），按大小写不敏感查找并写回原属性名。
+        // Class-name attributes may be all-lowercase in real BMF files; keep the original spelling.
+        String fullClass = attrIgnoreCase(source, "fullClassName");
+        if (!fullClass.isBlank())
+            copy.addAttribute(attributeName(copy, "fullClassName"), fullClass + suffix);
+        String aggClass = attrIgnoreCase(source, "aggFullClassName");
+        if (!aggClass.isBlank())
+            copy.addAttribute(attributeName(copy, "aggFullClassName"), aggClass + suffix);
+        if (demotePrimary) copy.addAttribute("isPrimary", "false");
         // 重新生成每个字段 id，并把 classID / keyAttributeId 指向克隆后的新 id。
         // Regenerate field ids and repoint classID / keyAttributeId to the new ids.
         Map<String, String> idMap = new LinkedHashMap<>();
@@ -156,12 +175,87 @@ final class BmfCanvasDocument {
     }
 
     /**
+     * 主实体专属的聚合访问器：accessor 同时满足
+     * classFullname="nc.md.model.access.javamap.AggVOStyle" 且 name="AggVO" 时，
+     * 该 accessor 只会出现在主实体（isPrimary=true）上。
+     * 当实体被降级为非主实体时（目标 BMF 已有主实体）必须整节点移除，否则会带出第二个 AggVO
+     * 包装类名（property[name=wrapclsname]，其 classid 还指向源实体导致 UUID 重复）。其它 accessor 一律保留。
+     */
+    private static final String PRIMARY_AGG_ACCESSOR_CLASS =
+            "nc.md.model.access.javamap.AggVOStyle";
+    private static final String PRIMARY_AGG_ACCESSOR_NAME = "AggVO";
+
+    /**
+     * 当前文档是否已有主实体。isPrimary 标记可能被界面操作改写而不可靠，
+     * 而主实体专属的 AggVO accessor 只会出现在主实体上，因此两者满足其一即认定已有主实体。
+     */
+    private boolean hasPrimaryEntity() {
+        for (Element node : nodes()) {
+            if (!isEntity(node)) continue;
+            if (Boolean.parseBoolean(attr(node, "isPrimary").trim())) return true;
+            for (Element accessor : node.elements()) {
+                if (isPrimaryAggAccessor(accessor)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** accessor 是否为主实体专属的 AggVO 访问器（两个属性同时匹配）。 */
+    private static boolean isPrimaryAggAccessor(Element accessor) {
+        if (!"accessor".equalsIgnoreCase(accessor.getName())) return false;
+        String classFull = attrIgnoreCase(accessor, "classFullname");
+        String accName = attrIgnoreCase(accessor, "name");
+        return PRIMARY_AGG_ACCESSOR_CLASS.equalsIgnoreCase(classFull.trim())
+                && PRIMARY_AGG_ACCESSOR_NAME.equalsIgnoreCase(accName.trim());
+    }
+
+    private static void stripPrimaryAccessor(Element node) {
+        for (Element accessor : new ArrayList<>(node.elements())) {
+            if (isPrimaryAggAccessor(accessor)) node.remove(accessor);
+        }
+    }
+
+    /** 取节点主实体 accessor 下 property[name=wrapclsname] 的包装类名 value；没有则空串。 */
+    static String wrapClassName(Element node) {
+        for (Element accessor : node.elements()) {
+            if (!isPrimaryAggAccessor(accessor)) continue;
+            for (Element props : accessor.elements()) {
+                if (!"properties".equalsIgnoreCase(props.getName())) continue;
+                for (Element property : props.elements()) {
+                    if ("wrapclsname".equalsIgnoreCase(attrIgnoreCase(property, "name"))) {
+                        String value = attrIgnoreCase(property, "value");
+                        if (!value.isBlank()) return value;
+                    }
+                }
+            }
+        }
+        return "";
+    }
+
+    /** 写回节点主实体 accessor 下 property[name=wrapclsname] 的包装类名 value（保留属性名大小写）。 */
+    private static void setWrapClassName(Element node, String value) {
+        for (Element accessor : node.elements()) {
+            if (!isPrimaryAggAccessor(accessor)) continue;
+            for (Element props : accessor.elements()) {
+                if (!"properties".equalsIgnoreCase(props.getName())) continue;
+                for (Element property : props.elements()) {
+                    if ("wrapclsname".equalsIgnoreCase(attrIgnoreCase(property, "name"))) {
+                        property.addAttribute(attributeName(property, "value"), value);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * 跨文件复制节点：深拷贝节点并重新生成节点、全部子项（字段/枚举值）的 UUID，
      * 同时把 componentID/classID/enumID/keyAttributeId 等内部引用改指向新 id。
      * 副本不写入当前文档，由调用方决定何时 addNodeCopy 放入画布。
      */
     Element copyNodeForClipboard(Element source) {
         Element copy = source.createCopy();
+        // 此处不剥 accessor：目标 BMF 是否已有主实体要等到 addNodeCopy 落地时才知道。
         String nodeId = java.util.UUID.randomUUID().toString();
         copy.addAttribute("id", nodeId);
         copy.addAttribute("componentID", attr(root, "id"));
@@ -186,30 +280,147 @@ final class BmfCanvasDocument {
         return copy;
     }
 
-    /** 粘贴副本的编码/类名称后缀：当前年月日 + 3 位随机数，如 20261127050。 */
-    private static String copySuffix() {
-        String date = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        int random = new java.util.Random().nextInt(1000);
-        return date + String.format(java.util.Locale.ROOT, "%03d", random);
+    /**
+     * 类名/接口名属性判断：fullClassName、accessorClassName、bizItfImpClassName、classFullname、
+     * aggFullClassName、voClassName 等凡是类名/接口名的属性都会加后缀。
+     */
+    private static boolean isClassNameKey(String key) {
+        String lower = key.toLowerCase(Locale.ROOT);
+        return lower.endsWith("classname") || lower.endsWith("fullname");
     }
 
-    /** 把剪贴板副本挂入当前文档：名称/类名称加时间戳后缀、去重名称/表名并重生成 id，确保不与目标文件冲突。 */
+    /** NC 框架自带访问器/样式类不是业务类名，加后缀会让运行时找不到类，保留原值。 */
+    private static boolean isFrameworkClass(String value) {
+        String lower = value.toLowerCase(Locale.ROOT);
+        return lower.startsWith("nc.md.") || lower.startsWith("java.") || lower.startsWith("javax.");
+    }
+
+    /**
+     * 生成 base_yyyyMMddXXX：从 001 顺序递增到 999，取第一个不与当前文档及外部来源冲突的值。
+     * internal / external 均使用小写形式比较；取到后回填 internal，避免同一次粘贴里同 base 的多个字段撞车。
+     * 001~999 全部冲突时不报错，记录到 pasteConflicts 并照常返回 999 的值，由 UI 提示用户手工修改。
+     */
+    private String freeValue(String base, Set<String> internal, Set<String> external, String label) {
+        String date = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
+        String last = base + "_" + date + "999";
+        for (int i = 1; i <= 999; i++) {
+            String candidate = base + "_" + date + String.format(Locale.ROOT, "%03d", i);
+            last = candidate;
+            String lower = candidate.toLowerCase(Locale.ROOT);
+            if (!internal.contains(lower) && !external.contains(lower)) {
+                internal.add(lower);
+                return candidate;
+            }
+        }
+        pasteConflicts.add(label + "=" + last);
+        return last;
+    }
+
+    /** 收集当前文档全部已用标识（节点/子项 id 及引用属性），保证副本 UUID 完全唯一。 */
+    private Set<String> usedIds() {
+        Set<String> used = new LinkedHashSet<>();
+        for (Element node : nodes()) collectIds(node, used);
+        Element links = root.element("connectlist");
+        if (links != null) for (Element link : links.elements()) collectIds(link, used);
+        return used;
+    }
+
+    private static void collectIds(Element element, Set<String> used) {
+        String id = attr(element, "id");
+        if (!id.isBlank()) used.add(id);
+        for (String key : new String[]{"componentID", "classID", "enumID", "itemId", "keyAttributeId", "refId",
+                "entityid"}) {
+            String value = attr(element, key);
+            if (!value.isBlank()) used.add(value);
+        }
+        for (Element child : element.elements()) collectIds(child, used);
+    }
+
+    private static String freshId(Set<String> used) {
+        String id;
+        do {
+            id = UUID.randomUUID().toString();
+        } while (used.contains(id));
+        used.add(id);
+        return id;
+    }
+
+    /** 把剪贴板副本挂入当前文档：编码/类名/表名加后缀去重，全部 UUID 重新生成且不与文档已用标识冲突。 */
     Element addNodeCopy(Element copy, Point at) {
-        String suffix = copySuffix();
+        return addNodeCopy(copy, at, Set.of(), Set.of(), Set.of());
+    }
+
+    /** 同上，并额外避开工程 / NC HOME / 数据库中已存在的编码、表名和类名。 */
+    Element addNodeCopy(Element copy, Point at, Set<String> externalNames, Set<String> externalTables,
+                        Set<String> externalClasses) {
+        pasteConflicts.clear();
+        // 粘贴进来的实体是否降级为非主实体，取决于目标元数据里是否已有主实体：
+        // 已有时设 isPrimary=false 并剥掉主实体专属的 AggVO accessor；否则保留原主实体标记与 accessor。
+        boolean demotePrimary = isEntity(copy) && hasPrimaryEntity();
+        if (demotePrimary) stripPrimaryAccessor(copy);
+        Set<String> internalNames = new LinkedHashSet<>();
+        Set<String> internalTables = new LinkedHashSet<>();
+        Set<String> internalClasses = new LinkedHashSet<>();
+        for (Element node : nodes()) {
+            internalNames.add(attr(node, "name").toLowerCase(Locale.ROOT));
+            internalTables.add(attr(node, "tableName").toLowerCase(Locale.ROOT));
+            // 包装类名也是类名，纳入内部查重集合。
+            String wrap = wrapClassName(node);
+            if (!wrap.isBlank()) internalClasses.add(wrap.toLowerCase(Locale.ROOT));
+            for (Attribute attribute : node.attributes()) {
+                if (!isClassNameKey(attribute.getName())) continue;
+                String value = attribute.getValue();
+                if (value != null && !value.isBlank() && !isFrameworkClass(value)) {
+                    internalClasses.add(value.toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+        // name：有值才加后缀（用户实测未生效，这里显式覆盖），且当前文档与外部元数据都不重复。
         String base = attr(copy, "name");
-        String name = uniqueNodeName(base + "_" + suffix);
-        copy.addAttribute("name", name);
-        String fullClass = attr(copy, "fullClassName");
-        if (!fullClass.isBlank()) copy.addAttribute("fullClassName", fullClass + "_" + suffix);
+        if (!base.isBlank()) copy.addAttribute("name", freeValue(base, internalNames, externalNames, "name"));
+        // 成为主实体时保留 accessor，但包装类名是业务类名，必须和 fullClassName 一样全局唯一：加后缀去重。
+        if (isEntity(copy) && !demotePrimary) {
+            String wrap = wrapClassName(copy);
+            if (!wrap.isBlank() && !isFrameworkClass(wrap)) {
+                setWrapClassName(copy, freeValue(wrap, internalClasses, externalClasses, "wrapClassName@accessor"));
+            }
+        }
+        // entity / Enumerate 的 fullClassName、aggFullClassName 是业务标识，必须全局唯一，不套框架类跳过。
+        boolean namedNode = isEntity(copy) || isEnum(copy);
+        if (namedNode) {
+            for (String key : new String[]{"fullClassName", "aggFullClassName"}) {
+                String value = attrIgnoreCase(copy, key);
+                if (!value.isBlank()) {
+                    // 写回 XML 里的实际属性名（可能是全小写），保持原有大小写不变。
+                    copy.addAttribute(attributeName(copy, key),
+                            freeValue(value, internalClasses, externalClasses, key));
+                }
+            }
+        }
+        // 其余类名/接口名属性加后缀；跳过上面已强制处理的属性，避免重复加后缀。
+        // 跳过判断也按大小写不敏感，否则全小写 aggfullclassname 会被 namedNode 分支和本循环各加一次后缀。
+        for (Attribute attribute : new ArrayList<>(copy.attributes())) {
+            String key = attribute.getName();
+            String lower = key.toLowerCase(Locale.ROOT);
+            if (!isClassNameKey(key) || "name".equals(key)
+                    || (namedNode && ("fullclassname".equals(lower) || "aggfullclassname".equals(lower)))) continue;
+            String value = attribute.getValue();
+            if (value == null || value.isBlank() || isFrameworkClass(value)) continue;
+            copy.addAttribute(key, freeValue(value, internalClasses, externalClasses, key));
+        }
         String display = attr(copy, "displayName");
-        copy.addAttribute("displayName", display.isBlank() ? name : display + "（副本）");
+        copy.addAttribute("displayName", display.isBlank() ? attr(copy, "name") : display + "（副本）");
         if (isEntity(copy)) {
             String table = attr(copy, "tableName");
-            if (!table.isBlank()) copy.addAttribute("tableName", uniqueTableName(table + "_" + suffix));
-            copy.addAttribute("isPrimary", "false");
+            if (!table.isBlank()) copy.addAttribute("tableName", freeValue(table, internalTables, externalTables,
+                    "tableName"));
+            // 仅当目标已有主实体时才把粘贴进来的实体降级；目标没有主实体时保留其原 isPrimary，
+            // 让它成为该 BMF 的主实体（配套的 AggVO accessor 也保留）。
+            if (demotePrimary) copy.addAttribute("isPrimary", "false");
         }
-        copy.addAttribute("id", java.util.UUID.randomUUID().toString());
-        String nodeId = attr(copy, "id");
+        Set<String> used = usedIds();
+        String nodeId = freshId(used);
+        copy.addAttribute("id", nodeId);
         copy.addAttribute("componentID", attr(root, "id"));
         Map<String, String> childIds = new LinkedHashMap<>();
         Element list = copy.element(isEnum(copy) ? "enumitemlist" : "attributelist");
@@ -217,12 +428,18 @@ final class BmfCanvasDocument {
             for (Element child : list.elements()) {
                 String oldId = attr(child, "id");
                 String itemId = attr(child, "itemId");
-                String newId = java.util.UUID.randomUUID().toString();
+                String newId = freshId(used);
                 if (!oldId.isBlank()) childIds.put(oldId, newId);
                 if (!itemId.isBlank()) childIds.put(itemId, newId);
                 child.addAttribute("id", newId);
                 if (!itemId.isBlank()) child.addAttribute("itemId", newId);
-                child.addAttribute(isEnum(copy) ? "enumID" : "classID", nodeId);
+                String refKey = isEnum(copy) ? "enumID" : "classID";
+                String oldRef = attr(child, refKey);
+                if (!oldRef.isBlank() && childIds.containsKey(oldRef)) {
+                    child.addAttribute(refKey, childIds.get(oldRef));
+                } else {
+                    child.addAttribute(refKey, nodeId);
+                }
             }
         }
         String oldKey = attr(copy, "keyAttributeId");
@@ -666,6 +883,25 @@ final class BmfCanvasDocument {
     static String attr(Element element, String name) {
         String value = element.attributeValue(name);
         return value == null ? "" : value;
+    }
+
+    /** 大小写不敏感取属性值：dom4j 的 attributeValue 区分大小写，真实 BMF 类名属性可能是全小写。 */
+    static String attrIgnoreCase(Element element, String name) {
+        for (Attribute attribute : element.attributes()) {
+            if (attribute.getName().equalsIgnoreCase(name)) {
+                String value = attribute.getValue();
+                return value == null ? "" : value;
+            }
+        }
+        return "";
+    }
+
+    /** 返回属性在 XML 中的实际名称（保留原有大小写）；不存在时回退到传入的逻辑名。 */
+    private static String attributeName(Element element, String name) {
+        for (Attribute attribute : element.attributes()) {
+            if (attribute.getName().equalsIgnoreCase(name)) return attribute.getName();
+        }
+        return name;
     }
 
     static int integer(Element element, String attribute, int fallback) {

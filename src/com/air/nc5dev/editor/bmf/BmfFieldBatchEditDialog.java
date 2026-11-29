@@ -51,11 +51,13 @@ final class BmfFieldBatchEditDialog extends DialogWrapper {
     private final Map<String, String> enumDefaults;
     private boolean requestedRefs;
     private BmfTypePicker.Type referenceType;
+    private Runnable onOk = () -> { };
 
     BmfFieldBatchEditDialog(Project project, VirtualFile file, BmfCanvasDocument document, List<Element> all,
                             Set<Element> selected, Consumer<Consumer<List<BmfRefInfoCatalog.Entry>>> refCatalog,
                             Function<Element, Map<String, String>> enumOptions) {
         super(project);
+        setModal(false);
         this.document = document;
         this.all = all;
         this.selected = selected;
@@ -101,13 +103,14 @@ final class BmfFieldBatchEditDialog extends DialogWrapper {
         JButton choose = new JButton("选择引用类型…");
         choose.addActionListener(event -> {
             BmfTypePicker picker = new BmfTypePicker(project, file, document);
-            if (picker.showAndGet()) {
+            picker.setOnOk(() -> {
                 referenceType = picker.selection();
                 if (referenceType != null) {
                     scalars.setSelectedIndex(-1);
                     selectedType.setText(referenceType.name);
                 }
-            }
+            });
+            picker.show();
         });
         scalars.addActionListener(event -> {
             if (scalars.getSelectedItem() == null) return;
@@ -208,6 +211,16 @@ final class BmfFieldBatchEditDialog extends DialogWrapper {
         } catch (IllegalArgumentException error) {
             return new ValidationInfo(error.getMessage(), editorHost);
         }
+    }
+
+    @Override
+    protected void doOKAction() {
+        super.doOKAction();
+        if (getExitCode() == OK_EXIT_CODE) onOk.run();
+    }
+
+    void setOnOk(Runnable onOk) {
+        this.onOk = onOk != null ? onOk : () -> { };
     }
 
     // 类型列复用单元格的标量与引用处理，避免只替换类型名而遗留旧类型 ID。

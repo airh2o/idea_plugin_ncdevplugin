@@ -3,6 +3,7 @@ package com.air.nc5dev.ui.dupclass;
 import com.air.nc5dev.ui.DialogForm;
 import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.air.nc5dev.util.DuplicateClassScanner;
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
@@ -37,10 +38,12 @@ import java.util.Map;
  */
 public class DuplicateClassDialog extends DialogWrapper {
     public static volatile DuplicateClassDialog me;
+    private static final String CFG_EXCLUDE_DIRS = "nc.dupclass.excludeDirs";
 
     private final Project project;
     private final JBTextField textRoot = new JBTextField();
     private final JBTextField textFilter = new JBTextField();
+    private final JBTextField textExcludeDirs = new JBTextField();
     private final JBCheckBox checkRealOnly = new JBCheckBox("只看真正源码重复（≥2 份在 src 树）", true);
     private final JButton buttonScan = new JButton("开始扫描");
     private final JBLabel status = new JBLabel("就绪");
@@ -71,6 +74,7 @@ public class DuplicateClassDialog extends DialogWrapper {
                 ? project.getBasePath() : System.getProperty("user.home");
         textRoot.setText(base);
         textFilter.getEmptyText().setText("过滤类名/路径（支持中文、拼音、首字母）");
+        textExcludeDirs.setText(PropertiesComponent.getInstance().getValue(CFG_EXCLUDE_DIRS, ""));
     }
 
     @Nullable
@@ -109,6 +113,14 @@ public class DuplicateClassDialog extends DialogWrapper {
         filterPanel.add(textFilter);
         filterPanel.add(checkRealOnly);
         DialogForm.addInput(form, filterPanel, 1, row, 0);
+        row++;
+
+        DialogForm.addControl(form, new JBLabel("排除文件夹:"), 0, row, 1);
+        textExcludeDirs.setColumns(24);
+        textExcludeDirs.getEmptyText().setText("多个用 ; 或 ； 隔开，按文件夹名/路径排除，如 target;build;test");
+        JPanel excludePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
+        excludePanel.add(textExcludeDirs);
+        DialogForm.addInput(form, excludePanel, 1, row, 0);
         row++;
 
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
@@ -179,6 +191,19 @@ public class DuplicateClassDialog extends DialogWrapper {
         textRoot.setText(chooser.getSelectedFile().getAbsolutePath());
     }
 
+    /** 解析排除文件夹：中英文分号分隔，去空、去首尾斜杠、转小写。 */
+    private java.util.Set<String> parseExcludeDirs(String text) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        if (text == null || text.isEmpty()) return out;
+        for (String part : text.split("[;；]")) {
+            String item = part.trim();
+            while (item.startsWith("/") || item.startsWith("\\")) item = item.substring(1);
+            while (item.endsWith("/") || item.endsWith("\\")) item = item.substring(0, item.length() - 1);
+            if (!item.isEmpty()) out.add(item.toLowerCase(java.util.Locale.ROOT));
+        }
+        return out;
+    }
+
     private void startScan() {
         String rootText = textRoot.getText().trim();
         File root = new File(rootText);
@@ -186,6 +211,9 @@ public class DuplicateClassDialog extends DialogWrapper {
             setStatus("扫描根目录不存在或不是文件夹");
             return;
         }
+        java.util.Set<String> excludes = parseExcludeDirs(textExcludeDirs.getText());
+        PropertiesComponent.getInstance().setValue(CFG_EXCLUDE_DIRS, textExcludeDirs.getText());
+        final java.util.Set<String> excludesForScan = excludes;
         buttonScan.setEnabled(false);
         setStatus("正在扫描…");
         ProgressManager.getInstance().run(new Task.Backgroundable(project, "重复类检测", true) {
@@ -193,7 +221,7 @@ public class DuplicateClassDialog extends DialogWrapper {
 
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
-                scanned = DuplicateClassScanner.scan(root, indicator);
+                scanned = DuplicateClassScanner.scan(root, indicator, excludesForScan);
             }
 
             @Override
@@ -203,7 +231,8 @@ public class DuplicateClassDialog extends DialogWrapper {
                 buttonScan.setEnabled(true);
                 setStatus("扫描完成：Java " + result.totalJava + " 个，重复类 "
                         + result.duplicates.size() + " 个，真正源码重复 "
-                        + DuplicateClassScanner.realSourceDuplicates(result).size() + " 个");
+                        + DuplicateClassScanner.realSourceDuplicates(result).size() + " 个"
+                        + (excludesForScan.isEmpty() ? "" : "，已排除 " + excludesForScan.size() + " 个文件夹"));
             }
 
             @Override

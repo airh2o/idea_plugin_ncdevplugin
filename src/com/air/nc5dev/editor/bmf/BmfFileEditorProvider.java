@@ -41,6 +41,35 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
     /** 元数据画板首次打开提示的持久化 key（全局只显示一次）。用 v2 让已提示过旧状态栏的用户也能再看到一次顶部 banner。 */
     private static final String TIP_KEY = "nc.bmf.metadata.tip.shown.v2";
 
+    /** 非模态提示框：替代模态 Messages.showErrorDialog，不阻断流程。 */
+    private static void notice(Project project, String message, String title) {
+        com.intellij.openapi.ui.DialogWrapper dialog = new com.intellij.openapi.ui.DialogWrapper(project) {
+            {
+                setModal(false);
+                setTitle(title);
+                setOKButtonText("确定");
+                init();
+            }
+
+            @Override
+            protected JComponent createCenterPanel() {
+                JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(6)));
+                JTextArea area = new JTextArea(message == null ? "" : message);
+                area.setEditable(false);
+                area.setLineWrap(true);
+                area.setWrapStyleWord(true);
+                panel.add(new JScrollPane(area), BorderLayout.CENTER);
+                return panel;
+            }
+
+            @Override
+            protected Action[] createActions() {
+                return new Action[]{getOKAction()};
+            }
+        };
+        dialog.show();
+    }
+
     // 画板在后台读取 BMF，不依赖 Java 索引；索引期间也可从双击或菜单进入。
     // BMF loading runs in the background without Java indexes, keeping both entry points available during indexing.
     public static boolean isBmf(VirtualFile file) {
@@ -306,7 +335,7 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                 setModified(false);
                 canvas.markSaved(version);
             } catch (IOException | IllegalArgumentException error) {
-                Messages.showErrorDialog(project, error.getMessage(), "保存 BMF");
+                notice(project, error.getMessage(), "保存 BMF");
             }
         }
 

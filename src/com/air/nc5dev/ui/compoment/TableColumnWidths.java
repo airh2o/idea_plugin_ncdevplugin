@@ -30,9 +30,27 @@ public final class TableColumnWidths {
     }
 
     public static void install(JTable table) {
+        if (table == null) return;
         if (table.getClientProperty(TableColumnWidths.class) == null) {
             table.putClientProperty(TableColumnWidths.class, new Sizing(table));
         }
+    }
+
+    /**
+     * 立即按当前数据重算列宽。供弹框显示后主动触发一次，避免只在
+     * 数据变更时才适配。Fit immediately after a dialog becomes visible.
+     */
+    public static void fitNow(JTable table) {
+        if (table == null) return;
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(() -> fitNow(table));
+            return;
+        }
+        install(table);
+        Sizing sizing = (Sizing) table.getClientProperty(TableColumnWidths.class);
+        // 未显示时表头/视口尺寸尚不可用，交给 HierarchyListener 在显示后重算。
+        // Wait for the hierarchy listener while the table is not showing yet.
+        if (sizing != null && table.isShowing()) sizing.fit();
     }
 
     private static final class Sizing implements TableColumnModelListener {

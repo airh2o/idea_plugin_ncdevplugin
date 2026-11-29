@@ -12,7 +12,6 @@ import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
-import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBScrollPane;
@@ -61,7 +60,7 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
         try {
             NCDataSourceVO source = BmfDatabaseMetadata.defaultSource(project);
             if (source == null) {
-                Messages.showWarningDialog(project, "请先在 NC HOME 配置中选择默认数据源", operation.label);
+                notice(project, "请先在 NC HOME 配置中选择默认数据源", operation.label);
                 return;
             }
             Path eclipse = vendorDirectory(project);
@@ -144,6 +143,35 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
         }.queue();
     }
 
+    /** 非模态提示框：替代模态 Messages.showWarningDialog/showErrorDialog，不阻断流程。 */
+    private static void notice(Project project, String message, String title) {
+        DialogWrapper dialog = new DialogWrapper(project) {
+            {
+                setModal(false);
+                setTitle(title);
+                setOKButtonText("确定");
+                init();
+            }
+
+            @Override
+            protected JComponent createCenterPanel() {
+                JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(6)));
+                JBTextArea area = new JBTextArea(message == null ? "" : message);
+                area.setEditable(false);
+                area.setLineWrap(true);
+                area.setWrapStyleWord(true);
+                panel.add(new JBScrollPane(area), BorderLayout.CENTER);
+                return panel;
+            }
+
+            @Override
+            protected Action[] createActions() {
+                return new Action[]{getOKAction()};
+            }
+        };
+        dialog.show();
+    }
+
     private static String detail(Throwable error) {
         Throwable current = error;
         while (current.getCause() != null && current.getCause() != current) current = current.getCause();
@@ -152,7 +180,7 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
 
     private static void report(Project project, String title, Throwable error) {
         LogUtil.error(title, error);
-        Messages.showErrorDialog(project, detail(error), title);
+        notice(project, detail(error), title);
     }
 
     @Override

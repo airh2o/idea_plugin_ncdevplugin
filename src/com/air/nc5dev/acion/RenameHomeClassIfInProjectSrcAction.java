@@ -1,6 +1,7 @@
 package com.air.nc5dev.acion;
 
 import com.air.nc5dev.acion.base.AbstractIdeaAction;
+import com.air.nc5dev.ui.rename.NcHomeClassRenameOptionsDialog;
 import com.air.nc5dev.util.IdeaProjectGenerateUtil;
 import com.air.nc5dev.util.ProjectNCConfigUtil;
 import com.air.nc5dev.util.NcHomeClassRenames;
@@ -46,10 +47,20 @@ public class RenameHomeClassIfInProjectSrcAction extends AbstractIdeaAction {
 
     @Override
     protected void doHandler(AnActionEvent e) {
-        runRename(e.getProject(), false);
+        NcHomeClassRenameOptionsDialog dialog = new NcHomeClassRenameOptionsDialog(e.getProject(), false);
+        if (!dialog.showAndGet()) {
+            return;
+        }
+        runRename(e.getProject(), false, dialog.selectedDirs(), dialog.includeClient(),
+                dialog.includePublic(), dialog.includePrivate());
     }
 
     static void runRename(Project project, boolean restore) {
+        runRename(project, restore, null, true, true, true);
+    }
+
+    static void runRename(Project project, boolean restore, List<Path> selectedDirs,
+                          boolean includeClient, boolean includePublic, boolean includePrivate) {
         File home = ProjectNCConfigUtil.getNCHome(project);
         String operation = restore ? "回滚 HOME 文件重命名" : "重命名 HOME 文件";
         ProgressManager.getInstance().run(new Task.Backgroundable(project, operation, true) {
@@ -65,7 +76,8 @@ public class RenameHomeClassIfInProjectSrcAction extends AbstractIdeaAction {
                     Map<Path, String> roots = restore ? Map.of() : ReadAction.compute(() -> sourceRoots(project));
                     indicator.setText("扫描并检查待处理文件（最多 100,000 个）");
                     List<Path> plan = NcHomeClassRenames.plan(home.getCanonicalFile().toPath(), roots,
-                            restore, indicator::checkCanceled);
+                            restore, indicator::checkCanceled, selectedDirs,
+                            includeClient, includePublic, includePrivate);
                     indicator.setText(operation + " · " + plan.size() + " 项");
                     int changed = NcHomeClassRenames.apply(plan, restore, indicator::checkCanceled,
                             file -> indicator.setText2(file.toString()), error -> LogUtil.error(error.getMessage(),
@@ -115,7 +127,7 @@ public class RenameHomeClassIfInProjectSrcAction extends AbstractIdeaAction {
 
     @Override
     public boolean showConform() {
-        return true;
+        return false;
     }
 
 }

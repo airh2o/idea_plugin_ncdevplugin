@@ -28,6 +28,16 @@ public final class NcHomeClassRenames {
 
     public static List<Path> plan(Path home, Map<Path, String> sourceRoots, boolean restore, Runnable checkCanceled)
             throws IOException {
+        return plan(home, sourceRoots, restore, checkCanceled, null, true, true, true);
+    }
+
+    /**
+     * 带范围过滤的重命名计划。selectedDirs 为 null 表示不限制目录；client/public/private 三个开关控制对应部署层级的取舍。
+     * 三个开关全开且目录不限时，行为与四参重载完全一致。
+     */
+    public static List<Path> plan(Path home, Map<Path, String> sourceRoots, boolean restore, Runnable checkCanceled,
+                                  List<Path> selectedDirs, boolean includeClient, boolean includePublic,
+                                  boolean includePrivate) throws IOException {
         Map<String, Set<String>> sourcePackages = new HashMap<>();
         if (!restore) {
             int[] sourceFiles = {0};
@@ -51,6 +61,10 @@ public final class NcHomeClassRenames {
             Path root = home.resolve(dir);
             if (!Files.isDirectory(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) continue;
             visit(root, checkCanceled, file -> {
+                // 目录范围过滤：selectedDirs 为空表示用户一个都没勾，直接不处理。
+                if (selectedDirs != null && !underAny(file, selectedDirs)) return;
+                // 部署层级过滤：路径中命中被取消勾选的 client/public/private 段时跳过。
+                if (!segmentAllowed(root, file, includeClient, includePublic, includePrivate)) return;
                 String name = file.getFileName().toString();
                 if (restore) {
                     if (!name.endsWith(SUFFIX)) return;
@@ -63,6 +77,29 @@ public final class NcHomeClassRenames {
             });
         }
         return plan;
+    }
+
+    /** 文件是否位于任一勾选目录之下。 */
+    private static boolean underAny(Path file, List<Path> selectedDirs) {
+        for (Path dir : selectedDirs) {
+            if (file.startsWith(dir)) return true;
+        }
+        return false;
+    }
+
+    /** 路径中若含被取消勾选的部署层级段则排除；没有这些段或全部勾选时保留原行为。 */
+    private static boolean segmentAllowed(Path root, Path file, boolean includeClient, boolean includePublic,
+                                          boolean includePrivate) {
+        Path relative = root.relativize(file);
+        for (Path part : relative) {
+            String segment = part.toString().toLowerCase(Locale.ROOT);
+            // 到 classes 根就进入包路径了，之后的段不再作为部署层级判断，避免误伤 nc.client 这类包名。
+            if ("classes".equals(segment)) break;
+            if ("client".equals(segment) && !includeClient) return false;
+            if ("public".equals(segment) && !includePublic) return false;
+            if ("private".equals(segment) && !includePrivate) return false;
+        }
+        return true;
     }
 
     private static boolean matches(Path root, Path file, String name, Map<String, Set<String>> sourcePackages) {

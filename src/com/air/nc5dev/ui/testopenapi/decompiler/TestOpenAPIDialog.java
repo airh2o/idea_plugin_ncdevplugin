@@ -23,6 +23,7 @@ import com.intellij.ui.components.JBTabbedPane;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
 import com.air.nc5dev.ui.compoment.AutoFitJBTable;
+import com.air.nc5dev.ui.compoment.TableColumnWidths;
 import com.intellij.ui.table.JBTable;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -333,22 +334,9 @@ public class TestOpenAPIDialog extends DialogWrapper {
         if (myTable == null) {
             return;
         }
-        JTableHeader header = myTable.getTableHeader();
-        int rowCount = myTable.getRowCount();
-        Enumeration columns = myTable.getColumnModel().getColumns();
-        while (columns.hasMoreElements()) {
-            TableColumn column = (TableColumn) columns.nextElement();
-            int col = header.getColumnModel().getColumnIndex(column.getIdentifier());
-            int width = (int) myTable.getTableHeader().getDefaultRenderer()
-                    .getTableCellRendererComponent(myTable, column.getIdentifier()
-                            , false, false, -1, col).getPreferredSize().getWidth();
-            for (int row = 0; row < rowCount; row++) {
-                int preferedWidth = (int) myTable.getCellRenderer(row, col).getTableCellRendererComponent(myTable,
-                        myTable.getValueAt(row, col), false, false, row, col).getPreferredSize().getWidth();
-            }
-            header.setResizingColumn(column); // 此行很重要
-            column.setWidth(width + myTable.getIntercellSpacing().width + 5);
-        }
+        // 统一由 TableColumnWidths 自适应；不再遗留 resizingColumn 阻塞列宽计算。
+        TableColumnWidths.install(myTable);
+        TableColumnWidths.fitNow(myTable);
     }
 
     @Data

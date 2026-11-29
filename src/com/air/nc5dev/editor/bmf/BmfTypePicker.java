@@ -75,9 +75,11 @@ final class BmfTypePicker extends DialogWrapper {
     private boolean rebuilding;
     private int activeKind;
     private Type selected;
+    private Runnable onOk = () -> { };
 
     BmfTypePicker(Project project, VirtualFile bmf, BmfCanvasDocument document) {
         super(project);
+        setModal(false);
         this.project = project;
         this.bmf = bmf;
         for (Element node : document.nodes()) {
@@ -362,6 +364,12 @@ final class BmfTypePicker extends DialogWrapper {
         if (table.getSelectedRow() < 0) return;
         selected = displayed.get(table.convertRowIndexToModel(table.getSelectedRow()));
         super.doOKAction();
+        if (getExitCode() == OK_EXIT_CODE) onOk.run();
+    }
+
+    /** 注册非模态确认后的回调，替代 showAndGet() 的同步返回值。 */
+    void setOnOk(Runnable onOk) {
+        this.onOk = onOk != null ? onOk : () -> { };
     }
 
     Type selection() {
