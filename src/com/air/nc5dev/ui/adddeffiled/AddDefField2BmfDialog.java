@@ -43,6 +43,7 @@ import java.util.regex.Pattern;
 import cn.hutool.core.convert.Convert;
 import cn.hutool.core.io.FileUtil;
 import com.air.nc5dev.ui.exportbmf.ExportbmfDialog;
+import com.air.nc5dev.util.BmfUtil;
 import com.air.nc5dev.util.CollUtil;
 import com.air.nc5dev.util.ReflectUtil;
 import com.air.nc5dev.util.StringUtil;
@@ -790,6 +791,9 @@ public class AddDefField2BmfDialog extends DialogWrapper {
                     XmlUtil.addAttr(doc, el, p, attributeNameMaping);
                     el.addAttribute("dataTypeStyle", p.getDataTypeStyleName());
                     el.addAttribute("visibility", p.getVisibilityName());
+                    // 官方发布服务会拆箱 isKey；DTO 未给出值时补 false，主键的 true 保留。
+                    if (StringUtil.isBlank(el.attributeValue("isKey"))) el.addAttribute("isKey", "false");
+                    BmfUtil.fillAttributeDefaults(el);
                 }
             }
 
@@ -803,6 +807,8 @@ public class AddDefField2BmfDialog extends DialogWrapper {
                     XmlUtil.addAttr(doc, el, p, attributeNameMaping);
                     el.addAttribute("dataTypeStyle", p.getDataTypeStyleName());
                     el.addAttribute("visibility", p.getVisibilityName());
+                    if (StringUtil.isBlank(el.attributeValue("isKey"))) el.addAttribute("isKey", "false");
+                    BmfUtil.fillAttributeDefaults(el);
                 }
             }
 

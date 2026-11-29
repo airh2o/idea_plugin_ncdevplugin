@@ -213,6 +213,11 @@ public class LogTailPanel extends JBPanel {
     private volatile long lastUiFlush = 0;
     private volatile long printedLines = 0;
     private final List<String> pendingLines = Collections.synchronizedList(new ArrayList<>());
+    /**
+     * 进入过刷新批次的原始行（过滤之前）缓存，供三个关键字模式复选框切换时重绘历史输出。
+     * 只在 EDT 访问；行数上限与控制台一致，避免无界增长。
+     */
+    private final List<String> renderedLines = new ArrayList<>();
     /** 文件名到来源文件的映射，供前缀超链接点击定位（同名文件以后扫到的为准）。 */
     private final ConcurrentHashMap<String, File> sourceFiles = new ConcurrentHashMap<>();
 
@@ -473,6 +478,7 @@ public class LogTailPanel extends JBPanel {
     private void clearOutput() {
         consoleView.clear();
         printedLines = 0;
+        renderedLines.clear();
         printUsageTip();
         setStatus("输出已清空");
     }
@@ -493,7 +499,12 @@ public class LogTailPanel extends JBPanel {
         keywordMode = normalizeKeywordMode(mode);
         updateFilter();
         flushOnEdt();
-        if (!loadingConfig) setStatus("关键字模式已切换为：" + keywordMode);
+        // 仅三个模式复选框切换时，用新条件重绘已输出的历史行；关键字文本/级别/时间变化不触发重绘。
+        // Only the three mode checkboxes re-render history; keyword text/level/time changes do not.
+        if (!loadingConfig) {
+            rerenderHistory();
+            setStatus("关键字模式已切换为：" + keywordMode + "（历史输出已重新过滤）");
+        }
     }
 
     private void updateFilter() {
@@ -647,6 +658,7 @@ public class LogTailPanel extends JBPanel {
         consoleView.setOutputPaused(false);
         consoleView.clear();
         printedLines = 0;
+        renderedLines.clear();
         printUsageTip();
         task = new DirectoryTailTask(dir);
         if (actionToggleStart != null) {
@@ -879,6 +891,13 @@ public class LogTailPanel extends JBPanel {
         }
         for (String line : batch) {
             if (paused) continue;
+            // 缓存过滤前的原始行，供三个模式复选框切换时按新条件重绘历史输出。
+            // Cache raw (unfiltered) lines so switching keyword mode can re-render history.
+            // 到上限时批量丢弃最旧的一批（而非逐行 remove(0)），避免持续 tail 时反复搬移数组。
+            if (renderedLines.size() >= MAX_LINES) {
+                renderedLines.subList(0, Math.min(2000, renderedLines.size())).clear();
+            }
+            renderedLines.add(line);
             if (!passesLevel(line)) continue;
             if (!passesKeywordFilter(line)) continue;
             if (!passesTime(line)) continue;
@@ -890,6 +909,24 @@ public class LogTailPanel extends JBPanel {
             printUsageTip();
             consoleView.print("【输出已达 " + MAX_LINES + " 行上限，已自动清空，请重新查看】\n",
                     ConsoleViewContentType.SYSTEM_OUTPUT);
+        }
+    }
+
+    /**
+     * 三个关键字模式复选框切换时，用当前过滤条件重绘已输出的历史行。
+     * ConsoleViewImpl 已打印的行是静态的，只能清空后从缓存的原始行重新过滤打印。
+     * 只在 EDT 调用（由 onModeCheck 的 ActionListener 触发）。
+     */
+    private void rerenderHistory() {
+        consoleView.clear();
+        printedLines = 0;
+        printUsageTip();
+        if (renderedLines.isEmpty()) return;
+        for (String line : renderedLines) {
+            if (!passesLevel(line)) continue;
+            if (!passesKeywordFilter(line)) continue;
+            if (!passesTime(line)) continue;
+            printLine(line);
         }
     }
 

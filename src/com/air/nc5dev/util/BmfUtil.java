@@ -393,7 +393,14 @@ public class BmfUtil {
         }
 
         doc = str2Xml(str);//根据替换后的XML内容重新生成DOM对象
-        writFile(doc, outfilepath + File.separatorChar + billtype + ".bmf");
+        // 目标文件已存在时明确报错，绝不静默覆盖用户已有的元数据文件。
+        // Refuse to silently overwrite an existing metadata file.
+        String outBmfPath = outfilepath + File.separatorChar + billtype + ".bmf";
+        if (new File(outBmfPath).exists()) {
+            throw new IOException("元数据文件已存在，未覆盖写入：" + outBmfPath
+                    + "\n请修改单据编码或输出路径后重试。");
+        }
+        writFile(doc, outBmfPath);
 
         processSkIfneed(replateMap);
     }
@@ -452,6 +459,57 @@ public class BmfUtil {
             def.addAttribute("typeName", "CUSTOM");
             def.addAttribute("versionType", "0");
             def.addAttribute("visibility", "public");
+        }
+    }
+
+    /** 新建/历史 BMF 字段节点缺失的官方默认属性：{属性名, 默认值}，仅补缺失或空值。 */
+    private static final String[][] ATTRIBUTE_DEFAULTS = {
+            {"accessStrategy", ""},
+            {"accesspower", "false"},
+            {"accesspowergroup", ""},
+            {"calculation", "false"},
+            {"defaultValue", ""},
+            {"description", ""},
+            {"dynamic", "false"},
+            {"dynamicTable", ""},
+            {"fixedLength", "false"},
+            {"forLocale", "false"},
+            {"help", ""},
+            {"isAuthorization", "true"},
+            {"isDefaultDimensionAttribute", "false"},
+            {"isDefaultMeasureAttribute", "false"},
+            {"isFeature", "false"},
+            {"isGlobalization", "false"},
+            {"isHide", "false"},
+            {"isReadOnly", "false"},
+            {"isShare", "false"},
+            {"maxValue", ""},
+            {"minValue", ""},
+            {"notSerialize", "false"},
+            {"precise", ""},
+            {"refModelName", ""},
+            {"resid", ""},
+            // 标品字段的固定默认值，缺失的 versionType 会使 Oracle 拒绝发布。
+            // These are standard field defaults. Oracle rejects publication when versionType is missing.
+            {"createIndustry", "0"},
+            {"modifyIndustry", "0"},
+            {"industryChanged", "false"},
+            {"isActive", "true"},
+            {"isSource", "false"},
+            {"versionType", "0"},
+            {"visibility", "public"}
+    };
+
+    /**
+     * 给新建的 BMF attribute 节点补齐官方/标品要求的默认属性；仅在属性缺失或值为空时补，不覆盖已有值。
+     *
+     * @param attribute 待补全的 attribute 节点，其它类型节点会被忽略
+     */
+    public static void fillAttributeDefaults(Element attribute) {
+        if (attribute == null || !"attribute".equalsIgnoreCase(attribute.getName())) return;
+        for (String[] entry : ATTRIBUTE_DEFAULTS) {
+            String value = attribute.attributeValue(entry[0]);
+            if (value == null || value.isBlank()) attribute.addAttribute(entry[0], entry[1]);
         }
     }
 

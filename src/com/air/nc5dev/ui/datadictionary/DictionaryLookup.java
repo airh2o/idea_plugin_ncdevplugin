@@ -3,8 +3,11 @@ package com.air.nc5dev.ui.datadictionary;
 import com.air.nc5dev.enums.NcVersionEnum;
 import com.air.nc5dev.util.NcSearchQuery;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
+import com.air.nc5dev.util.meta.consts.DataTypeStyleConverter;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.diagnostic.Logger;
+import org.dom4j.DocumentHelper;
+import org.dom4j.Element;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -148,6 +151,9 @@ final class DictionaryLookup implements DictionaryBackend {
                             value(result, columns, "refmodelname", "ref_model_name"),
                             value(result, columns, "description", "remark"))
                             .withReference(knownType == null ? type : null);
+                    if (name != null && !name.isBlank() && type != null && !type.isBlank()) {
+                        row.bmfAttribute = bmfAttribute(result, columns, row, type, knownType);
+                    }
                     String order = value(result, columns, "attrsequence", "sequence");
                     if (order != null && !order.isBlank()) {
                         try {
@@ -165,6 +171,32 @@ final class DictionaryLookup implements DictionaryBackend {
                 .thenComparing(row -> Objects.toString(row.name, "")));
         appendReferenceDescriptions(connection, rows, progress);
         return rows;
+    }
+
+    private static Element bmfAttribute(ResultSet result, Map<String, Integer> columns, FieldRow row, String type,
+                                        PropertyDataTypeEnum knownType) throws SQLException {
+        // 栏目中的类型是显示文字，BMF 要保存数据库返回的真实类型编码及物理字段信息。
+        // Use the raw metadata type ID and storage attributes for BMF, independent of the table labels.
+        Element field = DocumentHelper.createElement("attribute");
+        String style = value(result, columns, "datatypestyle", "data_type_style");
+        if (style != null && style.matches("30[0-5]")) style = new DataTypeStyleConverter().getConvertBefor(Integer.valueOf(style));
+        if (style == null || style.isBlank()) style = knownType == null ? "REF" : "SINGLE";
+        String fieldType = value(result, columns, "fieldtype", "field_type", "dbtype");
+        if (fieldType == null && knownType != null) fieldType = knownType.getFieldType();
+        field.addAttribute("dataType", type).addAttribute("dataTypeStyle", style)
+                .addAttribute("fieldType", fieldType).addAttribute("dbtype", fieldType)
+                .addAttribute("fieldName", row.name)
+                .addAttribute("name", (String) row.values[1]).addAttribute("displayName", (String) row.values[2])
+                .addAttribute("typeName", knownType == null ? value(result, columns, "typename", "type_name") : knownType.getTypeName())
+                .addAttribute("typeDisplayName", knownType == null ? value(result, columns, "typedisplayname", "type_display_name") : knownType.getTypeDisplayName())
+                .addAttribute("length", (String) row.values[4]).addAttribute("defaultValue", (String) row.values[6])
+                .addAttribute("refModelName", (String) row.values[7]).addAttribute("description", (String) row.values[8])
+                .addAttribute("precise", value(result, columns, "precise", "precision"))
+                .addAttribute("accessStrategy", value(result, columns, "accessstrategy", "access_strategy"));
+        Object nullable = row.values[5];
+        if (nullable != null) field.addAttribute("isNullable", Boolean.toString(
+                Set.of("y", "true", "1", "yes", "t").contains(nullable.toString().trim().toLowerCase(Locale.ROOT))));
+        return field;
     }
 
     private static void appendReferenceDescriptions(Connection connection, List<FieldRow> fields,

@@ -145,10 +145,29 @@ final class BmfFieldEditing {
         return true;
     }
 
+    // 把选中项（保持相对顺序）移动到目标下标，供表格拖拽排序使用。
+    // targetIndex 是原列表中的插入位置；返回是否真正改变了顺序。
+    static boolean moveTo(List<Element> original, Set<Element> selected, int targetIndex) {
+        if (selected.isEmpty()) return false;
+        List<Element> moving = new ArrayList<>();
+        for (Element row : original) if (selected.contains(row)) moving.add(row);
+        if (moving.isEmpty()) return false;
+        List<Element> rows = new ArrayList<>(original);
+        rows.removeIf(selected::contains);
+        // 目标位置需扣除原本排在目标之前的选中项，保证插入点语义与用户看到的一致。
+        int adjusted = targetIndex;
+        for (Element moved : moving) if (original.indexOf(moved) < targetIndex) adjusted--;
+        adjusted = Math.max(0, Math.min(adjusted, rows.size()));
+        rows.addAll(adjusted, moving);
+        if (rows.equals(original)) return false;
+        writeOrder(rows);
+        return true;
+    }
+
     // 粘贴的是独立属性副本。编码及显示名同时去重，主键标记和 UUID 按新行处理。
     // Paste independent attributes with unique names and IDs, leaving the entity's primary key unchanged.
     static List<Element> paste(BmfCanvasDocument document, Element entity, List<Element> clipboard,
-                               Set<Element> selection) {
+                               Set<Element> selection, boolean keepOriginalCodes) {
         if (clipboard.isEmpty()) return List.of();
         List<Element> order = document.items(entity);
         int insertAt = order.size();
@@ -160,23 +179,40 @@ final class BmfFieldEditing {
         }
         Set<String> codes = values(order, "name");
         Set<String> names = values(order, "displayName");
-        Set<String> columns = values(order, "fieldName");
+        Set<String> columns = values(keepOriginalCodes ? order.stream().filter(BmfCanvasDocument::hasPhysicalColumn)
+                .collect(Collectors.toList()) : order, "fieldName");
         List<Element> pasted = new ArrayList<>();
         for (Element source : clipboard) {
             Element copy = source.createCopy();
-            String code = candidate(codes, attr(source, "name"), "field");
-            String name = candidate(names, attr(source, "displayName"), code);
+            String originalCode = attr(source, "name");
+            String code = keepOriginalCodes ? originalCode : candidate(codes, originalCode, "field");
+            String name = keepOriginalCodes ? attr(source, "displayName") : candidate(names, attr(source, "displayName"), code);
             String originalColumn = attr(source, "fieldName");
-            String column = originalColumn.isBlank() ? "" : originalColumn.equalsIgnoreCase(attr(source, "name"))
+            String column = keepOriginalCodes || originalColumn.isBlank() ? originalColumn : originalColumn.equalsIgnoreCase(originalCode)
                     && columns.add(code.toLowerCase(Locale.ROOT)) ? code : candidate(columns, originalColumn, "field");
+            if (keepOriginalCodes) {
+                // 保留原编码时先检查整批冲突，失败时不插入任何字段或依赖。
+                // Check every preserved code before adding fields or dependencies, so conflicts leave the draft intact.
+                if (code.isBlank() || !codes.add(code.toLowerCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("属性编码为空或重复：" + code);
+                }
+                if (BmfCanvasDocument.hasPhysicalColumn(source) && !columns.add(column.toLowerCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("数据库字段编码重复：" + column);
+                }
+            }
             copy.addAttribute("id", UUID.randomUUID().toString());
             copy.addAttribute("classID", attr(entity, "id"));
             copy.addAttribute("name", code);
             copy.addAttribute("displayName", name);
             if (!column.isBlank()) copy.addAttribute("fieldName", column);
             copy.addAttribute("isKey", "false");
-            BmfCanvasDocument.section(entity, "attributelist").add(copy);
             pasted.add(copy);
+        }
+        for (Element copy : pasted) {
+            // 跨 BMF 粘贴的引用类型 dataType 在目标文件里没有对应对象，需登记依赖，
+            // 否则保存校验会把它当成"字段类型无效或未登记"。
+            document.ensureTypeDependency(attr(copy, "dataType"));
+            BmfCanvasDocument.section(entity, "attributelist").add(copy);
         }
         order.addAll(insertAt, pasted);
         writeOrder(order);
@@ -332,62 +368,22 @@ final class BmfFieldEditing {
             row.addAttribute("dbtype", "varchar");
             row.addAttribute("fieldType", "varchar");
             row.addAttribute("length", "20");
+            row.addAttribute("precise", ""); // 清掉旧类型遗留的小数位
         }
         row.addAttribute("typeDisplayName", type.name);
         return true;
     }
 
     private static void applyBaseStorage(Element row, PropertyDataTypeEnum type) {
-        // 类型选择采用官方 BMF 基础类型的列长和精度；枚举采用其返回类型。
-        // Use the official BMF base type's storage defaults, including an enum's return type.
-        String length;
-        String precision = "";
-        switch (type) {
-            case BS000010000100001001:
-                length = "50";
-                break;
-            case BS000010000100001051:
-                length = "20";
-                break;
-            case BS000010000100001032:
-                length = "1";
-                break;
-            case BS000010000100001033:
-            case BS000010000100001034:
-            case BS000010000100001037:
-            case BS000010000100001038:
-                length = "19";
-                break;
-            case BS000010000100001036:
-                length = "8";
-                break;
-            case BS000010000100001039:
-                length = "10";
-                break;
-            case BS000010000100001031:
-            case BS000010000100001040:
-            case BS000010000100001052:
-                length = "28";
-                precision = "8";
-                break;
-            case BS000010000100001056:
-            case BS000010000100001059:
-                length = "101";
-                break;
-            case BS000010000100001030:
-            case BS000010000100001058:
-            case BS000010000100001070:
-                length = "200";
-                break;
-            default:
-                length = "";
-        }
+        // 主动改类型时，用该类型的标准列长/精度覆盖旧值（旧值往往是前一类型遗留的，如文本 100）。
+        // An explicit type change overwrites length/precise with the new type's standard storage,
+        // since the old value usually belongs to the previous type (e.g. text length 100).
+        String[] storage = BmfCanvasDocument.typeStorage(type);
         row.addAttribute("dbtype", type.getDbtype());
         row.addAttribute("fieldType", type.getFieldType());
-        // setType 已按新规则补过默认值；这里只补它未覆盖的基础类型，不覆盖已有输入。
-        // setType has already filled its defaults; fill only the remaining base types and keep existing values.
-        if (attr(row, "length").isBlank() && !length.isEmpty()) row.addAttribute("length", length);
-        if (attr(row, "precise").isBlank() && !precision.isEmpty()) row.addAttribute("precise", precision);
+        if (!storage[0].isEmpty()) row.addAttribute("length", storage[0]);
+        // precise：数值类写成 8，整数/日期等写成 0，其它类型清空，避免遗留旧的小数位。
+        row.addAttribute("precise", storage[1]);
         if (type == PropertyDataTypeEnum.BS000010000100001058) row.addAttribute("forLocale", "true");
     }
 }

@@ -60,6 +60,7 @@ public interface DictionaryBackend {
         final Object[] values;
         int order = Integer.MAX_VALUE;
         String referenceTarget;
+        org.dom4j.Element bmfAttribute;
 
         public FieldRow(String name, Object... metadata) {
             this.name = name;

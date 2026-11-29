@@ -1,5 +1,6 @@
 package com.air.nc5dev.util.meta.xml;
 
+import com.air.nc5dev.util.BmfUtil;
 import com.air.nc5dev.util.CollUtil;
 import com.air.nc5dev.util.StringUtil;
 import com.air.nc5dev.util.V;
@@ -174,6 +175,9 @@ public class MetaAggVOConvertToXmlUtil {
                     XmlUtil.addAttr(doc, attribute, p, NAMEMAPING_ENTITY_ATTRIBUTE);
                     attribute.addAttribute("dataTypeStyle", p.getDataTypeStyleName());
                     attribute.addAttribute("visibility", p.getVisibilityName());
+                    // 官方发布服务会拆箱 isKey；DTO 未给出值时补 false，主键的 true 保留。
+                    if (StringUtil.isBlank(attribute.attributeValue("isKey"))) attribute.addAttribute("isKey", "false");
+                    BmfUtil.fillAttributeDefaults(attribute);
                 }
 
                 Element operationlist = entity.addElement("operationlist");
@@ -235,6 +239,8 @@ public class MetaAggVOConvertToXmlUtil {
                     XmlUtil.addAttr(doc, attribute, p, NAMEMAPING_ENTITY_ATTRIBUTE);
                     attribute.addAttribute("dataTypeStyle", p.getDataTypeStyleName());
                     attribute.addAttribute("visibility", p.getVisibilityName());
+                    if (StringUtil.isBlank(attribute.attributeValue("isKey"))) attribute.addAttribute("isKey", "false");
+                    BmfUtil.fillAttributeDefaults(attribute);
                 }
             } else if (ClassDTO.CLASSTYPE_ENUMERATE.equals(c.getClassType())) {
                 Element enumerate = celllist.addElement("Enumerate");

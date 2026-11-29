@@ -116,6 +116,8 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
          * 抑制回环：程序化移动光标/回填文本期间，不把动作当成用户输入广播回去。
          */
         private final AtomicBoolean programmatic = new AtomicBoolean(false);
+        private String renderedXml;
+        private final Timer applyTimer = new Timer(150, event -> applyToCanvas());
         private volatile boolean disposed;
 
         /**
@@ -165,14 +167,18 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
                     @Override
                     public void documentChanged(@NotNull com.intellij.openapi.editor.event.DocumentEvent e) {
                         if (disposed) return;
-                        if (!programmatic.get()) session.setViewDraft(document.getText().toString());
+                        if (!programmatic.get()) {
+                            session.recordViewEdit(document.getText(), renderedXml);
+                            if (session.viewDraft() == null) renderedXml = session.currentXml();
+                            applyTimer.restart();
+                        }
                         updateChangeHighlights();
                         // 编辑后重算折叠区域。本 editor 不在 FileEditorManager 注册，daemon 驱动的
                         // scheduleAsyncFoldingUpdate 不会为它工作，故用同步 updateFoldRegions。
                         // updateFoldRegions(applyDefaultState=false) 只更新区域、不重置用户折叠状态。
                         // 延迟到写命令结束后执行，避免在 documentChanged 里重入 commitDocument。
                         ApplicationManager.getApplication().invokeLater(() -> {
-                            if (disposed || editor.isDisposed()) return;
+                            if (!isUsable()) return;
                             try {
                                 // commitDocument 需要写权限，先在写动作里提交 PSI；
                                 // 提交后 updateFoldRegions 内部的 commitDocument 不再重复提交。
@@ -191,9 +197,11 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
             this.project = project;
             this.file = file;
             this.session = BmfEditorSession.get(file);
+            applyTimer.setRepeats(false);
 
-            String initialText = session.currentXml();
+            String initialText = session.viewDraft() == null ? session.currentXml() : session.viewDraft();
             if (initialText == null) initialText = "";
+            renderedXml = session.viewDraft() == null ? session.currentXml() : session.viewBaseXml();
             final String initial = initialText;
             // 用轻量 PSI 文件承载草稿，使 document 与 PSI 关联：折叠、括号匹配、缩进定位线
             // 全部由 PSI + CodeFoldingManager 驱动，裸 Document 只有语法高亮。
@@ -229,13 +237,14 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
             editor.getSettings().setIndentGuidesShown(true);
 
             JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4)));
-            toolbar.add(new JLabel("标准 XML 视图 · 蓝色=定位行，黄色=相对已保存版本的改动；切回画板或 Ctrl+S 应用"));
+            toolbar.add(new JLabel("标准 XML 视图 · 蓝色=定位行，黄色=未保存的改动 · Ctrl+S 保存"));
             JButton applyButton = new JButton("应用到画板");
             applyButton.addActionListener(e -> applyToCanvas());
             toolbar.add(applyButton);
             JButton reloadButton = new JButton("从画板重新载入");
             reloadButton.addActionListener(e -> {
-                session.setViewDraft(null);
+                applyTimer.stop();
+                session.clearViewEdit();
                 refresh();
             });
             toolbar.add(reloadButton);
@@ -256,7 +265,7 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
             // editor 组件已挂到界面后，再构建折叠并计算高亮/定位：
             // 过早调用 buildInitialFoldings（组件尚未 attach）会拿不到 FoldingModel，折叠不生效。
             runOnEdt(() -> {
-                if (disposed) return;
+                if (!isUsable()) return;
                 try {
                     CodeFoldingManager.getInstance(project).buildInitialFoldings(editor);
                 } catch (Throwable ignored) {
@@ -270,14 +279,14 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
          * 从共享会话读取草稿 XML 刷新文本（EDT）。
          */
         void refresh() {
-            if (disposed) return;
-            String xml = session.currentXml();
+            if (!isUsable()) return;
             Runnable update = () -> {
-                if (disposed) return;
-                String draft = session.viewDraft();
-                boolean focused = editor.getContentComponent().isFocusOwner();
-                // 用户正在编辑且有未应用草稿时，不用画板刷新覆盖输入。
-                if (focused && draft != null && !draft.equals(xml)) return;
+                if (!isUsable()) return;
+                // 保留未解析的用户输入；没有用户输入时，刷新始终读取最新共享草稿。
+                // Preserve pending user input and read the latest shared model when the refresh actually runs.
+                if (session.viewDraft() != null) return;
+                String xml = session.currentXml();
+                renderedXml = xml;
                 setTextProgrammatically(xml == null ? "" : xml);
                 updateChangeHighlights();
             };
@@ -288,12 +297,13 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
          * 无条件重载画板内容并归一草稿；用于应用/保存成功之后。
          */
         private void reloadFromCanvas() {
-            if (disposed) return;
-            String xml = session.currentXml();
+            if (!isUsable()) return;
             Runnable r = () -> {
-                if (disposed) return;
+                if (!isUsable()) return;
+                if (session.viewDraft() != null) return;
+                String xml = session.currentXml();
+                renderedXml = xml;
                 setTextProgrammatically(xml == null ? "" : xml);
-                session.setViewDraft(session.currentXml());
                 updateChangeHighlights();
             };
             runOnEdt(r);
@@ -303,6 +313,7 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
          * 程序化设置文本：期间抑制 document 监听把内容当成用户输入回写。
          */
         private void setTextProgrammatically(String text) {
+            if (!isUsable()) return;
             programmatic.set(true);
             try {
                 // PSI-backed document 的文本改动必须在写命令内，否则 PSI 不同步、折叠/高亮会错乱。
@@ -316,6 +327,9 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
                 }
                 // 文本整体替换后提交 PSI，使监听器里的折叠重建基于新结构计算。
                 // 折叠调度由 documentListener 统一负责（setText 也会触发 documentChanged）。
+                // 提交前再次确认 project 仍有效：setText 期间项目可能已被关闭/销毁，
+                // 对已关闭 project 提交 document 会触发 IDEA 内部 dispose 断言（EDT 黑屏）。
+                if (!isUsable()) return;
                 try {
                     PsiDocumentManager.getInstance(project).commitDocument(document);
                 } catch (Throwable ignored) {
@@ -330,13 +344,11 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
          */
         private void applyToCanvas() {
             if (disposed) return;
-            String draft = document.getText().toString();
-            String current = session.currentXml();
-            if (current == null || draft.equals(current)) return;
-            String err = session.applyXmlFromView(draft);
+            applyTimer.stop();
+            if (session.viewDraft() == null) return;
+            String err = session.applyPendingXml();
             if (err == null) {
                 // 应用成功后归一到规范化 XML，避免旧草稿在 focusLost 时回退内容。
-                session.fireXmlReloaded();
                 statusLabel.setText("已应用到画板 · Ctrl+S 保存");
             } else {
                 statusLabel.setText("未应用：" + err);
@@ -362,9 +374,9 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
          * 这样纯改顺序不会误报，纯新增/修改/删除均能标出变化行。
          */
         private void updateChangeHighlights() {
-            if (disposed) return;
+            if (!isUsable()) return;
             Runnable update = () -> {
-                if (disposed) return;
+                if (!isUsable()) return;
                 MarkupModel markup = editor.getMarkupModel();
                 for (RangeHighlighter h : changeHighlights) markup.removeHighlighter(h);
                 changeHighlights.clear();
@@ -440,11 +452,11 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
          * 画板选中节点变化 → 在 XML 中定位到该 id，移动光标并高亮该行。
          */
         private void revealSelectedNode() {
-            if (disposed) return;
+            if (!isUsable()) return;
             String id = BmfEditorSession.idFromKey(session.selectedKey());
             if (id == null) return;
             Runnable update = () -> {
-                if (disposed) return;
+                if (!isUsable()) return;
                 int offset = findIdOffset(id);
                 if (offset < 0) return;
                 programmatic.set(true);
@@ -477,6 +489,15 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
                 if (id.equals(idFromMatch(m))) return m.start(1) >= 0 ? m.start(1) : m.start(2);
             }
             return -1;
+        }
+
+        /**
+         * 项目/编辑器是否仍可用。项目关闭中或已 dispose 时禁止触碰 document/PSI：
+         * 此时 commitDocument 会重入 IDEA 的 dispose 树，触发 ProjectExImpl.dispose 断言。
+         */
+        private boolean isUsable() {
+            return !disposed && !editor.isDisposed()
+                    && !BmfFileEditorProvider.isProjectClosingOrDisposed(project);
         }
 
         private static void runOnEdt(Runnable r) {
@@ -549,13 +570,13 @@ public final class BmfXmlViewFileEditorProvider implements FileEditorProvider, D
         @Override
         public void dispose() {
             disposed = true;
+            applyTimer.stop();
             session.removeXmlListener(listener);
             session.removeXmlReloadListener(reloadListener);
             session.removeSelectionListener(selectionListener);
             editor.getCaretModel().removeCaretListener(caretListener);
             editor.getContentComponent().removeFocusListener(focusListener);
             document.removeDocumentListener(documentListener);
-            session.setViewDraft(null);
             try {
                 CodeFoldingManager.getInstance(project).releaseFoldings(editor);
             } catch (Throwable ignored) {

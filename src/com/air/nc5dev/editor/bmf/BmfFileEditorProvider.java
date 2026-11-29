@@ -1,5 +1,6 @@
 package com.air.nc5dev.editor.bmf;
 
+import com.air.nc5dev.util.BmfUtil;
 import com.air.nc5dev.util.meta.BmfValidationUtil;
 import com.intellij.ide.actions.SaveAllAction;
 import com.intellij.ide.util.PropertiesComponent;
@@ -40,6 +41,16 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
     private static final Key<Boolean> CLOSING_PROJECT = Key.create("nc.bmf.closing.project");
     /** 元数据画板首次打开提示的持久化 key（全局只显示一次）。用 v2 让已提示过旧状态栏的用户也能再看到一次顶部 banner。 */
     private static final String TIP_KEY = "nc.bmf.metadata.tip.shown.v2";
+
+    /**
+     * 项目是否已 dispose 或正在关闭。后台加载完成等异步回调必须用它守卫：
+     * 在关闭中的 project 上提交 document 会重入 IDEA 的 dispose 树，
+     * 触发 ProjectExImpl.dispose 断言并打断关闭/启动流程。
+     */
+    static boolean isProjectClosingOrDisposed(Project project) {
+        return project == null || project.isDisposed()
+                || Boolean.TRUE.equals(project.getUserData(CLOSING_PROJECT));
+    }
 
     /** 非模态提示框：替代模态 Messages.showErrorDialog，不阻断流程。 */
     private static void notice(Project project, String message, String title) {
@@ -278,7 +289,9 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
 
                 @Override
                 public void onSuccess() {
-                    if (disposed) return;
+                    // 项目已关闭/正在关闭时不再发布：否则会触发 XML视图刷新并对已关闭 project
+                    // 提交 document，在 IDEA 内部 dispose 树里抛出断言（EDT 黑屏）。
+                    if (disposed || isProjectClosingOrDisposed(project)) return;
                     snapshot = bytes;
                     model = loadedModel;
                     // 画板草稿就绪后发布给共享会话，让已经打开的 XML视图立即显示内容。
@@ -288,7 +301,7 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                     canvas = new BmfCanvasPanel(project, file, model, () -> {
                         setModified(true);
                         session.fireXmlChanged();
-                    }, () -> !disposed);
+                    }, () -> !disposed, BmfFileEditor.this::isModified);
                     // 登记画板，XML视图里的编辑才能反向应用回当前草稿。
                     session.registerCanvas(canvas);
                     replace(canvas);
@@ -324,18 +337,15 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
             if (canvas == null || !canvas.commitCell()) return;
             // 在 XML视图页签按 Ctrl+S 时，先把尚未应用的 XML 编辑写回画板再保存，避免丢修改。
             // 应用成功会触发 changed 回调把 modified 置为 true，随后的保存判断即可通过。
-            String draft = session.viewDraft();
-            String current = session.currentXml();
-            if (draft != null && current != null && !draft.equals(current)) {
-                String err = session.applyXmlFromView(draft);
-                if (err != null) {
-                    notice(project, err, "应用 XML 视图修改");
-                    return;
-                }
+            String err = session.applyPendingXml();
+            if (err != null) {
+                notice(project, err, "应用 XML 视图修改");
+                return;
             }
             if (!modified || model == null) return;
             try {
                 checkUnchanged();
+                String validatedDraft = session.currentXml();
                 var errors = model.validateNodeProperties();
                 // 在副本上生成候选版本，用户取消后草稿的版本和内容保持原样。
                 // Generate the candidate version on a copy so cancel leaves the draft unchanged.
@@ -345,6 +355,8 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                 } catch (IllegalArgumentException | ArithmeticException error) {
                     errors.add("无法生成下一版本：" + error.getMessage());
                 }
+                // 老字段缺的默认属性只在候选副本上补齐：用户取消预览时内存草稿完全不受影响。
+                fillAllAttributeDefaults(candidate);
                 String xml = candidate.asXML();
                 var decision = BmfSaveValidationDialog.confirm(project, file, xml, loadedExternalTypes, errors);
                 if (decision == BmfSaveValidationDialog.Decision.CANCEL) return;
@@ -355,6 +367,11 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                 WriteCommandAction.runWriteCommandAction(project, () -> {
                     try {
                         checkUnchanged();
+                        // 校验期间草稿若变化，旧候选版本不能覆盖它。
+                        // A validated snapshot must not overwrite draft changes made during validation.
+                        if (!java.util.Objects.equals(validatedDraft, session.currentXml()) || session.viewDraft() != null) {
+                            throw new IOException("校验期间 BMF 草稿已变化，请再次按 Ctrl+S 保存最新内容");
+                        }
                         file.setBinaryContent(bytes);
                     } catch (IOException error) {
                         failure[0] = error;
@@ -362,6 +379,9 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                 });
                 if (failure[0] != null) throw failure[0];
                 String version = candidate.getRootElement().attributeValue("version");
+                // 写盘成功后把同一批补全同步到内存草稿，保证 XML视图与磁盘一致。
+                // 不用 model.restore：它会替换全部子节点，令画板/XML视图持有的 Element 引用失效。
+                fillAllAttributeDefaults(model.xml);
                 model.root.addAttribute("version", version);
                 snapshot = bytes;
                 if (decision == BmfSaveValidationDialog.Decision.VALID)
@@ -371,7 +391,6 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                 canvas.markSaved(version);
                 // 保存成功写入新 version：先归一草稿，再强制重载 XML视图到已保存内容，
                 // 避免用户仍在 XML area 内按 Ctrl+S 时旧草稿在 focusLost 把内容/版本改回去。
-                session.setViewDraft(session.currentXml());
                 // 保存后的内容成为新的变更高亮基线，使已保存的改动不再显示为"变更"。
                 // 这是纯视图状态，不触碰 model 的 version（version 已在 candidate 上算好并写回）。
                 session.setBaseline(session.currentXml());
@@ -379,6 +398,17 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
             } catch (IOException | IllegalArgumentException error) {
                 notice(project, error.getMessage(), "保存 BMF");
             }
+        }
+
+        /** 补全整份 BMF 文档中所有 attribute 节点的默认属性；只补缺失/空值，不覆盖已有值。 */
+        private static void fillAllAttributeDefaults(org.dom4j.Document doc) {
+            if (doc != null) fillAllAttributeDefaults(doc.getRootElement());
+        }
+
+        private static void fillAllAttributeDefaults(org.dom4j.Element node) {
+            if (node == null) return;
+            if ("attribute".equalsIgnoreCase(node.getName())) BmfUtil.fillAttributeDefaults(node);
+            for (org.dom4j.Element child : node.elements()) fillAllAttributeDefaults(child);
         }
 
         private void checkUnchanged() throws IOException {
@@ -424,7 +454,7 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
 
         @Override
         public boolean isModified() {
-            return modified || (canvas != null && canvas.isEditing());
+            return modified || session.viewDraft() != null || (canvas != null && canvas.isEditing());
         }
 
         @Override

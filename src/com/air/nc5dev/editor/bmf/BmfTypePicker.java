@@ -60,7 +60,7 @@ final class BmfTypePicker extends DialogWrapper {
     private final SearchTextField search = new SearchTextField(false);
     private final JButton kind = new JButton(KINDS[0] + " ▾");
     private final JBLabel status = new JBLabel();
-    private final DefaultTableModel model = new DefaultTableModel(new Object[]{"名称", "类型", "来源", "版本", "ID / 类名"}, 0) {
+    private final DefaultTableModel model = new DefaultTableModel(new Object[]{"名称", "类型", "来源", "版本", "名称 / 表名 / ID"}, 0) {
         @Override
         public boolean isCellEditable(int row, int column) {
             return false;
@@ -183,7 +183,7 @@ final class BmfTypePicker extends DialogWrapper {
         split.setFirstComponent(new JBScrollPane(tree));
         split.setSecondComponent(new JBScrollPane(table));
         JPanel panel = new JPanel(new BorderLayout(0, JBUI.scale(8)));
-        panel.setPreferredSize(JBUI.size(1000, 540));
+        panel.setPreferredSize(JBUI.size(1200, 660));
         panel.add(bar, BorderLayout.NORTH);
         panel.add(split, BorderLayout.CENTER);
         panel.add(status, BorderLayout.SOUTH);
@@ -327,6 +327,35 @@ final class BmfTypePicker extends DialogWrapper {
         return path.replace('\\', '/');
     }
 
+    /**
+     * 最后一列的展示文本：名称 / 表名 / ID，ID 始终保留，表名缺失时只显示名称与 ID。
+     */
+    private static String referenceLabel(Type type) {
+        String name = type.name == null || type.name.isBlank() ? "—" : type.name;
+        String id = type.id == null || type.id.isBlank() ? "—" : type.id;
+        String table = tableName(type);
+        return table.isEmpty() ? name + " / " + id : name + " / " + table + " / " + id;
+    }
+
+    /**
+     * 数据库来源的 details 为 "schema / table"，取最后一段作为表名；其它来源仅在类名片段
+     * 明显是表名（如下划线形式的业务表名）时展示，避免把普通 Java 类名误当成表名。
+     */
+    private static String tableName(Type type) {
+        if (SOURCES[2].equals(type.source)) {
+            String[] parts = type.details.split(" / ");
+            for (int index = parts.length - 1; index >= 0; index--) {
+                String part = parts[index].trim();
+                if (!part.isEmpty() && !part.equals(type.name)) return part;
+            }
+            return "";
+        }
+        String className = type.className == null ? "" : type.className.trim();
+        int dot = className.lastIndexOf('.');
+        String simpleName = dot < 0 ? className : className.substring(dot + 1);
+        return simpleName.contains("_") && !simpleName.contains(" ") ? simpleName : "";
+    }
+
     private void refreshTable() {
         Object selectedNode = tree.getLastSelectedPathComponent();
         if (!(selectedNode instanceof DefaultMutableTreeNode)) return;
@@ -349,7 +378,7 @@ final class BmfTypePicker extends DialogWrapper {
             displayed.add(type);
             model.addRow(new Object[]{type.name, type.kind, type.source,
                     type.version == null || type.version.isBlank() ? "未标注" : type.version,
-                    type.className.isBlank() ? type.id : type.className + "  " + type.id});
+                    referenceLabel(type)});
         }
         if (!displayed.isEmpty()) table.setRowSelectionInterval(0, 0);
         getOKAction().setEnabled(!displayed.isEmpty());
@@ -414,7 +443,9 @@ final class BmfTypePicker extends DialogWrapper {
         }
 
         int score(NcSearchQuery query) {
-            return query.score(name, code, className, id, details);
+            // 表名既来自数据库 details，也从类名派生，仅用于展示；一并纳入检索输入，避免"看得到搜不到"。
+            // Include the derived table name as a search input, not only as display text.
+            return query.score(name, code, className, id, details, BmfTypePicker.tableName(this));
         }
     }
 }

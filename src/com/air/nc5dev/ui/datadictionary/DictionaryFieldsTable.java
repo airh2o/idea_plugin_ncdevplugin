@@ -1,12 +1,15 @@
 package com.air.nc5dev.ui.datadictionary;
 
 import com.air.nc5dev.util.NcSearchQuery;
+import com.air.nc5dev.editor.bmf.BmfFieldClipboard;
 import com.intellij.ui.JBColor;
 import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.util.ui.JBUI;
 
 import javax.swing.AbstractAction;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingUtilities;
@@ -43,7 +46,7 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
     DictionaryFieldsTable(Consumer<Node> load) {
         setModel(model);
         setAutoResizeMode(AUTO_RESIZE_OFF);
-        setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         getEmptyText().setText("字段显示在这里");
         int[] widths = {190, 130, 140, 100, 65, 65, 120, 160, 200};
         for (int i = 0; i < widths.length; i++) getColumnModel().getColumn(i).setPreferredWidth(JBUI.scale(widths[i]));
@@ -60,6 +63,9 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
             }
         });
         addMouseListener(new MouseAdapter() {
+            @Override public void mousePressed(MouseEvent event) { prepareCopySelection(event); }
+            @Override public void mouseReleased(MouseEvent event) { prepareCopySelection(event); }
+
             @Override
             public void mouseClicked(MouseEvent event) {
                 int row = rowAtPoint(event.getPoint());
@@ -95,6 +101,28 @@ final class DictionaryFieldsTable extends AutoFitJBTable {
                 getTableHeader().repaint();
             }
         });
+    }
+
+    private void prepareCopySelection(MouseEvent event) {
+        if (!event.isPopupTrigger() && !SwingUtilities.isRightMouseButton(event)) return;
+        int row = rowAtPoint(event.getPoint());
+        if (row >= 0 && !isRowSelected(row)) setRowSelectionInterval(row, row);
+    }
+
+    @Override public JPopupMenu getComponentPopupMenu() {
+        List<org.dom4j.Element> selected = new ArrayList<>();
+        for (int row : getSelectedRows()) {
+            org.dom4j.Element attribute = visible.get(row).field.bmfAttribute;
+            if (attribute != null) selected.add(attribute);
+        }
+        if (selected.isEmpty()) return super.getComponentPopupMenu();
+        // 复制原始元数据，保留引用 ID；画板粘贴时负责生成新的字段 UUID。
+        // Copy raw metadata and reference IDs. The canvas assigns new UUIDs when pasting.
+        JPopupMenu popup = new JPopupMenu();
+        JMenuItem copy = new JMenuItem("复制字段（" + selected.size() + "）");
+        copy.addActionListener(event -> BmfFieldClipboard.copy(selected));
+        popup.add(copy);
+        return popup;
     }
 
     @Override

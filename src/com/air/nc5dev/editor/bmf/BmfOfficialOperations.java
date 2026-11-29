@@ -1,5 +1,6 @@
 package com.air.nc5dev.editor.bmf;
 
+import com.air.nc5dev.util.BmfUtil;
 import com.air.nc5dev.util.meta.BmfValidationUtil;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.util.io.FileUtil;
@@ -54,6 +55,8 @@ final class BmfOfficialOperations {
         String xml = new String(bytes, StandardCharsets.UTF_8);
         var document = BmfValidationUtil.readXml(xml);
         Element root = document.getRootElement();
+        // 官方发布服务会拆箱 isKey；历史遗留字段缺该属性时先补全，避免发布 NPE。
+        patchIsKey(root);
         String id = BmfCanvasDocument.attr(root, "id");
         if (!id.matches("[A-Za-z0-9_-]+")) throw new IllegalArgumentException("BMF 组件 ID 无效");
         checkIdentityAttributes(root);
@@ -79,7 +82,9 @@ final class BmfOfficialOperations {
             if (!fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".bmf") || fileName.contains("/") || fileName.contains("\\")) {
                 throw new IllegalArgumentException("BMF 文件名无效");
             }
-            Path file = Files.write(temp.resolve(fileName), bytes);
+            // 官方服务只读取临时文件，写入补全 isKey 后的 XML；校验仍基于用户原始文本。
+            byte[] patched = document.asXML().getBytes(StandardCharsets.UTF_8);
+            Path file = Files.write(temp.resolve(fileName), patched);
             try (URLClassLoader engine = engine(eclipse, temp)) {
                 Thread thread = Thread.currentThread();
                 ClassLoader previous = thread.getContextClassLoader();
@@ -97,7 +102,7 @@ final class BmfOfficialOperations {
                                 .invoke(service, List.of(file.toString()), operation == Operation.FORCE);
                     }
                     return new Prepared(id, BmfCanvasDocument.label(root), BmfCanvasDocument.attr(root, "version"),
-                            snapshot, plan, plan.script());
+                            snapshot, plan, plan.script(), BmfCanvasDocument.attr(root, "name"));
                 } catch (InvocationTargetException error) {
                     Throwable cause = error.getCause();
                     if (cause instanceof Exception) throw (Exception) cause;
@@ -114,6 +119,38 @@ final class BmfOfficialOperations {
                 FileUtil.delete(temp.toFile());
             }
         }
+    }
+
+    /**
+     * 发布前补全字段的 isKey：官方 ColumnVO.pkey 由该属性映射，缺失会在拆箱时抛 NPE。
+     * 只补缺值/空值，不覆盖已有 true/false；并按 keyAttributeId 保证主键列为 true。
+     */
+    private static void patchIsKey(Element root) {
+        if (root == null) return;
+        fillIsKey(root);
+        Element cells = root.element("celllist");
+        if (cells == null) return;
+        for (Element entity : cells.elements()) {
+            if (!"entity".equalsIgnoreCase(entity.getName())) continue;
+            String key = BmfCanvasDocument.attr(entity, "keyAttributeId");
+            if (key.isBlank()) continue;
+            Element list = entity.element("attributelist");
+            if (list == null) continue;
+            for (Element field : list.elements("attribute")) {
+                if (key.equals(BmfCanvasDocument.attr(field, "id"))) {
+                    field.addAttribute("isKey", "true");
+                    break;
+                }
+            }
+        }
+    }
+
+    private static void fillIsKey(Element node) {
+        if ("attribute".equalsIgnoreCase(node.getName())) {
+            if (BmfCanvasDocument.attr(node, "isKey").isBlank()) node.addAttribute("isKey", "false");
+            BmfUtil.fillAttributeDefaults(node);
+        }
+        for (Element child : node.elements()) fillIsKey(child);
     }
 
     private static void checkIdentityAttributes(Element node) {
@@ -201,15 +238,17 @@ final class BmfOfficialOperations {
     static final class Prepared {
         final String id;
         final String name;
+        final String code;
         final String version;
         final List<List<String>> snapshot;
         final BmfPublishSqlPlan plan;
         final String script;
 
         Prepared(String id, String name, String version, List<List<String>> snapshot, BmfPublishSqlPlan plan,
-                 String script) {
+                 String script, String code) {
             this.id = id;
             this.name = name;
+            this.code = code;
             this.version = version;
             this.snapshot = snapshot;
             this.plan = plan;

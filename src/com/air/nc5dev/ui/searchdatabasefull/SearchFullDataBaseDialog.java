@@ -251,6 +251,15 @@ public class SearchFullDataBaseDialog extends DialogWrapper {
                 public Class<?> getColumnClass(int column) {
                     return column == 0 ? Boolean.class : String.class;
                 }
+
+                // 显式放开所有单元格的可编辑性：数据列便于选中/编辑/复制单元格内容，
+                // 第 0 列仍保留布尔勾选（原 MyTableCellEditor + setValueAt 回写逻辑不变）。
+                // Keep every cell editable so data cells can be selected/copied, while column 0
+                // retains its checkbox editing and VO write-back behaviour.
+                @Override
+                public boolean isCellEditable(int row, int column) {
+                    return true;
+                }
             };
             selectTable = new AutoFitJBTable(defaultTableModel);
             JBScrollPane jbScrollPane = new JBScrollPane(selectTable);

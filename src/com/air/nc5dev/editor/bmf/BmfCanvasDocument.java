@@ -1,5 +1,6 @@
 package com.air.nc5dev.editor.bmf;
 
+import com.air.nc5dev.util.BmfUtil;
 import com.air.nc5dev.util.meta.BmfValidationUtil;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import org.dom4j.Attribute;
@@ -584,7 +585,7 @@ final class BmfCanvasDocument {
         return enumItem && id.isBlank() ? attr(member, "itemId") : id;
     }
 
-    private static boolean hasPhysicalColumn(Element field) {
+    static boolean hasPhysicalColumn(Element field) {
         return !attr(field, "fieldName").isBlank()
                 && attr(field, "dynamicTable").isBlank() && !Boolean.parseBoolean(attr(field, "calculation"))
                 && !Set.of("ARRAY", "LIST", "SET", "VECTOR").contains(attr(field, "dataTypeStyle").toUpperCase(java.util.Locale.ROOT))
@@ -662,6 +663,8 @@ final class BmfCanvasDocument {
                 Element key = addField(node, "pk_" + table, "主键", PropertyDataTypeEnum.BS000010000100001051);
                 key.addAttribute("length", "20");
                 key.addAttribute("isNullable", "false");
+                // 官方 checkColumnsFirst 要求每个表恰有一个 pkey=true 的主键列。
+                key.addAttribute("isKey", "true");
                 node.addAttribute("keyAttributeId", attr(key, "id"));
             }
         }
@@ -685,6 +688,8 @@ final class BmfCanvasDocument {
         field.addAttribute("isActive", "true");
         field.addAttribute("isNullable", "true");
         field.addAttribute("visibility", "public");
+        // 官方发布服务会拆箱 ColumnVO.pkey；字段缺 isKey 时发布会 NPE。
+        field.addAttribute("isKey", "false");
         return field;
     }
 
@@ -765,6 +770,19 @@ final class BmfCanvasDocument {
         }
     }
 
+    /**
+     * 确保字段引用的外部类型在 refdepends 里登记。跨 BMF 粘贴字段时 dataType 被原样复制，
+     * 目标文件里既没有对应对象、也不在类型白名单中，保存校验会误判为"字段类型无效或未登记"。
+     * 内置标量类型、本组件已有的对象 ID / 引用 ID 无需登记。
+     */
+    void ensureTypeDependency(String typeId) {
+        if (typeId == null || typeId.isBlank() || PropertyDataTypeEnum.ofType(typeId) != null) return;
+        for (Element node : nodes()) {
+            if (typeId.equals(attr(node, "id")) || typeId.equals(attr(node, "refId"))) return;
+        }
+        addDependency(typeId);
+    }
+
     Set<String> referenceIds() {
         Set<String> ids = new LinkedHashSet<>();
         for (Element node : nodes()) {
@@ -796,66 +814,69 @@ final class BmfCanvasDocument {
 
     /**
      * 只在 length / precise 尚未设置时按类型补默认值，避免覆盖数据库导入或用户手工填写的值。
-     * Fill length / precise defaults only when absent, so imported or user-entered values survive.
+     * 主动"改类型"时由 BmfFieldEditing.applyBaseStorage 强制覆盖为新类型的标准值。
+     * Fill length / precise defaults only when absent; an explicit type change overwrites them.
      */
     private static void fillTypeDefaults(Element element, PropertyDataTypeEnum type) {
-        if (attr(element, "length").isBlank()) {
-            String length = defaultLength(element, type);
-            if (!length.isEmpty()) element.addAttribute("length", length);
-        }
-        if (isNumeric(type) && attr(element, "precise").isBlank()) {
-            element.addAttribute("precise", "8");
-        }
+        String[] storage = typeStorage(type);
+        if ("REF".equalsIgnoreCase(attr(element, "dataTypeStyle"))) storage = new String[]{"20", ""};
+        if (attr(element, "length").isBlank() && !storage[0].isEmpty())
+            element.addAttribute("length", storage[0]);
+        if (attr(element, "precise").isBlank() && !storage[1].isEmpty())
+            element.addAttribute("precise", storage[1]);
     }
 
-    private static String defaultLength(Element element, PropertyDataTypeEnum type) {
-        // 引用字段存放被引用对象的主键，与 UFID 一样按 20 位处理。
-        if ("REF".equalsIgnoreCase(attr(element, "dataTypeStyle"))) return "20";
+    /**
+     * 各基础类型的标准存储默认值 {length, precise}，统一供新增字段与改类型使用。
+     * 整数/数值长度 28，数值小数位 8；日期长度 19 小数位 0；文本类按官方列长。
+     * Standard storage defaults {length, precise} shared by field creation and type change.
+     */
+    static String[] typeStorage(PropertyDataTypeEnum type) {
         switch (type) {
-            case BS000010000100001051: // UFID
-            case BS000010000100001001:                // 文本
-            case BS000010000100001033:
-            case BS000010000100001037:
-            case BS000010000100001038:
-            case BS000010000100001039:
-            case BS000010000100001034:
-            case BS000010000100001036:
-            case TEXT:                // 文本
-            case TEXT_MDD:            // 多语文本
-                return "20";
-            case BS000010000100001070:
-            case BS000010000100001058:
-            case BS000010000100001056: // 自定义项
-            case BS000010000100001059: // 自由项
-                return "500";
-            case BIGTEXT: // 大文本
-                return "4000";
             case BS000010000100001031: // UFDouble
             case BS000010000100001040: // BigDecimal
             case BS000010000100001052: // UFMoney
             case NUMBER:               // 数值
-                return "28";
+                return new String[]{"28", "8"};
             case BS000010000100001004: // Integer
             case INTTYPE:
             case SHORTTYPE:
             case LONGTYPE:
             case SINGLEOPTION_INT:
             case MULTIPLEOPTION_INT:
-                return "28";
+                return new String[]{"28", "0"};
+            case BS000010000100001033: // UFDate
+            case BS000010000100001034: // UFDateTime
+            case BS000010000100001037:
+            case BS000010000100001038:
+            case BS000010000100001039: // UFLiteralDate
+            case BS000010000100001036: // UFTime
+            case DATE:
+            case DATE_MDD:
+            case DATETIME:
+            case TIMESTAMP:
+            case DATETIME_TIMESTAMP:
+                return new String[]{"19", "0"};
+            case BS000010000100001032: // UFBoolean
+            case SWITCHTYPE:
+                return new String[]{"1", "0"};
+            case BS000010000100001051: // UFID
+                return new String[]{"20", ""};
+            case BS000010000100001001: // String
+            case TEXT:
+            case TEXT_MDD:
+                return new String[]{"50", ""};
+            case BS000010000100001056: // 自定义项
+            case BS000010000100001059: // 自由项
+                return new String[]{"101", ""};
+            case BS000010000100001030: // 备注
+            case BS000010000100001058: // 多语文本
+            case BS000010000100001070: // 转换率
+                return new String[]{"200", ""};
+            case BIGTEXT: // 大文本
+                return new String[]{"4000", ""};
             default:
-                return "";
-        }
-    }
-
-    private static boolean isNumeric(PropertyDataTypeEnum type) {
-        switch (type) {
-            case BS000010000100001031:
-            case BS000010000100001040:
-            case BS000010000100001052:
-            case NUMBER:
-                return true;
-            default:
-                return false;
+                return new String[]{"", ""};
         }
     }
 
@@ -873,6 +894,12 @@ final class BmfCanvasDocument {
         element.addAttribute("industryChanged", "false");
         element.addAttribute("isSource", "false");
         element.addAttribute("versionType", "0");
+        // 兜住克隆等经 defaults 新建/重置的字段：只有 attribute 节点才需要 isKey，
+        // 且仅当缺值时补 false，避免覆盖已有的 true（主键）。
+        if ("attribute".equalsIgnoreCase(element.getName())) {
+            if (attr(element, "isKey").isEmpty()) element.addAttribute("isKey", "false");
+            BmfUtil.fillAttributeDefaults(element);
+        }
     }
 
     static Element section(Element parent, String name) {

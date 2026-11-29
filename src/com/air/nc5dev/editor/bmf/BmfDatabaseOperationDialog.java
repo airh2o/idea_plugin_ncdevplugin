@@ -6,6 +6,7 @@ import com.air.nc5dev.vo.NCDataSourceVO;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.fileChooser.FileChooser;
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.ide.CopyPasteManager;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
@@ -31,6 +32,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -56,15 +58,16 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
     }
 
     static void open(Project project, VirtualFile file, BmfOfficialOperations.Operation operation,
-                     BooleanSupplier active, Runnable refreshed) {
+                     BooleanSupplier active, BooleanSupplier unsaved, Consumer<String> completed) {
         try {
+            if (rejectUnsaved(project, file, operation, unsaved)) return;
             NCDataSourceVO source = BmfDatabaseMetadata.defaultSource(project);
             if (source == null) {
                 notice(project, "请先在 NC HOME 配置中选择默认数据源", operation.label);
                 return;
             }
             Path eclipse = vendorDirectory(project);
-            if (eclipse == null) return;
+            if (eclipse == null || rejectUnsaved(project, file, operation, unsaved)) return;
             byte[] saved = file.contentsToByteArray();
             new Task.Backgroundable(project, "只读预览 · " + operation.label, true) {
                 private BmfOfficialOperations.Prepared prepared;
@@ -83,8 +86,10 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
 
                 @Override
                 public void onSuccess() {
-                    if (active.getAsBoolean() && new BmfDatabaseOperationDialog(project, operation, source, prepared).showAndGet()) {
-                        execute(project, file, saved, source, prepared, operation, active, refreshed);
+                    if (active.getAsBoolean() && !rejectUnsaved(project, file, operation, unsaved)
+                            && new BmfDatabaseOperationDialog(project, operation, source, prepared).showAndGet()
+                            && !rejectUnsaved(project, file, operation, unsaved)) {
+                        execute(project, file, saved, source, prepared, operation, active, completed);
                     }
                 }
 
@@ -112,8 +117,10 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
 
     private static void execute(Project project, VirtualFile file, byte[] saved, NCDataSourceVO source,
                                 BmfOfficialOperations.Prepared prepared, BmfOfficialOperations.Operation operation,
-                                BooleanSupplier active, Runnable refreshed) {
-        new Task.Backgroundable(project, operation.label, true) {
+                                BooleanSupplier active, Consumer<String> completed) {
+        String target = prepared.code.isBlank() || prepared.code.equals(prepared.name)
+                ? prepared.name : prepared.name + " " + prepared.code;
+        new Task.Backgroundable(project, operation.label + ": " + target, true) {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
                 try {
@@ -132,8 +139,9 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
 
             @Override
             public void onSuccess() {
-                LogUtil.tryInfo(operation.label + "完成 · " + prepared.name + " · " + prepared.plan.size() + " 条语句");
-                if (active.getAsBoolean()) refreshed.run();
+                String result = (operation == BmfOfficialOperations.Operation.DELETE ? "删除完成" : "发布完成") + " · " + target;
+                LogUtil.tryInfo(result + " · " + prepared.plan.size() + " 条语句");
+                if (active.getAsBoolean()) completed.accept(result);
             }
 
             @Override
@@ -141,6 +149,18 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
                 report(project, operation.label + "失败", error);
             }
         }.queue();
+    }
+
+    private static boolean rejectUnsaved(Project project, VirtualFile file, BmfOfficialOperations.Operation operation,
+                                         BooleanSupplier unsaved) {
+        if (operation == BmfOfficialOperations.Operation.DELETE) return false;
+        // 画板、联动 XML 和普通文本编辑器的未保存内容都不能发布。
+        // Block publication for unsaved canvas, linked XML and plain editor changes.
+        FileDocumentManager manager = FileDocumentManager.getInstance();
+        var text = manager.getCachedDocument(file);
+        if (!unsaved.getAsBoolean() && (text == null || !manager.isDocumentUnsaved(text))) return false;
+        notice(project, "BMF 有未保存的修改，请先按 Ctrl+S 保存，再发布元数据。", operation.label);
+        return true;
     }
 
     /** 非模态提示框：替代模态 Messages.showWarningDialog/showErrorDialog，不阻断流程。 */

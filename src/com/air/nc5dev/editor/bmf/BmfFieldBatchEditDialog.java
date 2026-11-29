@@ -10,6 +10,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBTextArea;
 import com.intellij.ui.components.JBTextField;
+import com.intellij.util.ui.JBUI;
 import org.dom4j.Element;
 
 import javax.swing.JButton;
@@ -133,6 +134,7 @@ final class BmfFieldBatchEditDialog extends DialogWrapper {
         form.addField("编辑列", columns);
         form.addField("新值", editorHost);
         form.addRow(new JBLabel("文本列可用 {原值} 和 {序号}，序号从 1 开始"));
+        form.setPreferredSize(JBUI.size(820, 560));
         return form;
     }
 

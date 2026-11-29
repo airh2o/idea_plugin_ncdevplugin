@@ -18,6 +18,11 @@ import static com.air.nc5dev.editor.bmf.BmfCanvasDocument.label;
 final class BmfObjectDeletion {
     final List<Element> links = new ArrayList<>();
     final Set<Element> relationshipFields = new LinkedHashSet<>();
+    /**
+     * 删除接口引用节点时连带清理的关联：其它实体"实现的业务接口"(busiitfs/itfid) 与
+     * 对应的业务接口映射 (busimaps/busimap)。这些节点对接口引用不再是阻断项，确认后一并移除。
+     */
+    final Set<Element> cleanupAssociations = new LinkedHashSet<>();
     final List<String> blockers = new ArrayList<>();
     private final BmfCanvasDocument document;
     private final Element node;
@@ -67,16 +72,28 @@ final class BmfObjectDeletion {
                         blockers.add(label(other) + " → 字段 " + label(field));
                     }
                 }
+                // 删除接口引用节点时，其它实体"实现的业务接口"和接口映射属于可连带清理的关联，
+                // 不再阻断删除；确认后这些节点会一并从草稿移除。
+                // When deleting an interface reference, implemented-interface entries and their
+                // mappings are removable associations, not blockers; they are detached on apply.
+                boolean cleanupInterfaceLinks = isReference(node);
                 Element interfaces = other.element("busiitfs");
-                if (!semanticId.isBlank() && interfaces != null
+                if (cleanupInterfaceLinks && !semanticId.isBlank() && interfaces != null) {
+                    for (Element entry : interfaces.elements("itfid")) {
+                        if (semanticId.equals(entry.getTextTrim())) cleanupAssociations.add(entry);
+                    }
+                } else if (!semanticId.isBlank() && interfaces != null
                         && interfaces.elements("itfid").stream().anyMatch(entry -> semanticId.equals(entry.getTextTrim()))) {
                     blockers.add(label(other) + " → 实现的业务接口");
                 }
                 Element mappings = other.element("busimaps");
                 if (mappings != null) for (Element mapping : mappings.elements("busimap")) {
-                    if ((!semanticId.isBlank() && semanticId.equals(attr(mapping, "busiitfid")))
-                            || removedFieldIds.contains(attr(mapping, "attrid"))
-                            || removedFieldIds.contains(attr(mapping, "attrpathid"))) {
+                    boolean iface = !semanticId.isBlank() && semanticId.equals(attr(mapping, "busiitfid"));
+                    boolean byField = removedFieldIds.contains(attr(mapping, "attrid"))
+                            || removedFieldIds.contains(attr(mapping, "attrpathid"));
+                    if (cleanupInterfaceLinks && iface && !byField) {
+                        cleanupAssociations.add(mapping);
+                    } else if (iface || byField) {
                         blockers.add(label(other) + " → 业务接口映射 " + attr(mapping, "attrpath"));
                     }
                 }
@@ -93,6 +110,7 @@ final class BmfObjectDeletion {
         if (!blockers.isEmpty()) throw new IllegalStateException("仍有对象依赖此节点");
         links.forEach(Element::detach);
         relationshipFields.forEach(Element::detach);
+        cleanupAssociations.forEach(Element::detach);
         if (attr(node, "id").equals(attr(document.root, "mainEntity"))) {
             document.root.addAttribute("mainEntity", "");
         }

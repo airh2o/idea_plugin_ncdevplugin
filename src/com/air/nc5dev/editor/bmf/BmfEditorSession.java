@@ -54,7 +54,8 @@ final class BmfEditorSession {
     /** 当前已加载的画板面板，供 XML视图反向应用修改；画板关闭时注销。 */
     private volatile BmfCanvasPanel canvas;
     /** XML视图里用户正在编辑的文本；null 表示没有未应用的草稿。 */
-    private final AtomicReference<String> viewDraft = new AtomicReference<>();
+    private String viewDraft;
+    private String viewBaseXml;
     /** "xml" 属性的监听者集合。 */
     private final PropertyChangeSupport changes = new PropertyChangeSupport(this);
     /** "reloaded" 强制重载通道：应用/保存成功后无条件归一 XML视图，不受焦点保护影响。 */
@@ -147,18 +148,31 @@ final class BmfEditorSession {
 
     /** 画板销毁时注销，避免向已销毁的面板应用 XML。 */
     void unregisterCanvas(BmfCanvasPanel c) {
-        if (canvas == c) canvas = null;
+        if (canvas == c) {
+            canvas = null;
+            clearViewEdit();
+        }
     }
 
-    /** XML视图记录用户当前的编辑文本（含 refresh 回填的文本）。 */
-    void setViewDraft(String text) {
-        viewDraft.set(text);
+    // 仅实际键入的文本才进入待应用状态，同时记录用户开始编辑时看到的版本。
+    // Only real XML edits become pending, with the model version from which the text was rendered.
+    void recordViewEdit(String text, String baseXml) {
+        viewDraft = text;
+        viewBaseXml = baseXml;
+        if (Objects.equals(text, currentXml())) clearViewEdit();
+    }
+
+    void clearViewEdit() {
+        viewDraft = null;
+        viewBaseXml = null;
     }
 
     /** 读取 XML视图当前草稿文本。 */
     String viewDraft() {
-        return viewDraft.get();
+        return viewDraft;
     }
+
+    String viewBaseXml() { return viewBaseXml; }
 
     /**
      * 把 XML视图的草稿应用到画板。应用成功后画板的 changed 回调会广播刷新，
@@ -166,11 +180,21 @@ final class BmfEditorSession {
      *
      * @return null 表示成功；否则返回可直接展示给用户的错误说明。
      */
-    String applyXmlFromView(String xml) {
+    String applyPendingXml() {
+        if (viewDraft == null) return null;
         BmfCanvasPanel c = canvas;
         if (c == null) return "画板尚未加载完成，无法应用 XML 修改";
         try {
-            c.applyXmlFromView(xml);
+            if (!c.commitCell()) return "请先结束当前单元格编辑";
+            String current = currentXml();
+            if (!Objects.equals(viewDraft, current)) {
+                if (!Objects.equals(viewBaseXml, current)) {
+                    return "XML 输入期间画板草稿已变化。两边的编辑均已保留，请先核对并合并。";
+                }
+                c.applyXmlFromView(viewDraft);
+            }
+            clearViewEdit();
+            fireXmlReloaded();
             return null;
         } catch (Exception e) {
             return e.getMessage() == null ? e.toString() : e.getMessage();

@@ -10,6 +10,8 @@ import com.air.nc5dev.util.idea.ProjectUtil;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
 import com.intellij.openapi.ui.Messages;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBPanel;
 import com.intellij.ui.components.JBTextField;
@@ -89,6 +91,16 @@ public class MakeBmfDialog extends DialogWrapper {
                 throw new RuntimeException("不支持的NC版本(也许你可以试试用NC6的元数据看看是否通用):" + ncVersionEnum);
             }
 
+            // 目标 bmf 已存在时明确提示并保持弹框打开，绝不静默覆盖。
+            // Refuse to silently overwrite an existing bmf; keep the dialog open.
+            String targetBmf = textField_path.getText().trim() + java.io.File.separator
+                    + textField_billtype.getText().trim() + ".bmf";
+            if (new java.io.File(targetBmf).exists()) {
+                Messages.showInfoMessage("元数据文件已存在，未覆盖写入：\n" + targetBmf
+                        + "\n\n请修改单据编码或输出路径后重试。", "文件已存在");
+                return;
+            }
+
             BmfUtil.builder()
                     .billname(textField_billtypename.getText().trim())
                     .billtype(textField_billtype.getText().trim())
@@ -111,7 +123,34 @@ public class MakeBmfDialog extends DialogWrapper {
             return;
         }
 
+        // 生成过程走的是裸 FileOutputStream，IDEA 的 VFS 感知不到，Project 树不会自动刷新。
+        // 写盘成功后主动刷新输出目录及父目录（树卡还会在父目录生成 .sql / ClassRefModel.java）。
+        // Refresh via VFS so the Project tree shows new files without a manual refresh.
+        refreshProjectView(textField_path.getText().trim());
+
         super.doOKAction();
+    }
+
+    /**
+     * 刷新生成文件所在目录，让 Project 视图立即显示新增的 bmf / sql / java 文件。
+     */
+    private void refreshProjectView(String outPath) {
+        if (StringUtil.isBlank(outPath)) {
+            return;
+        }
+        LocalFileSystem fs = LocalFileSystem.getInstance();
+        java.io.File dir = new java.io.File(outPath);
+        VirtualFile vf = fs.refreshAndFindFileByIoFile(dir);
+        if (vf != null) {
+            vf.refresh(false, true);
+        }
+        java.io.File parent = dir.getParentFile();
+        if (parent != null) {
+            VirtualFile parentVf = fs.refreshAndFindFileByIoFile(parent);
+            if (parentVf != null) {
+                parentVf.refresh(false, true);
+            }
+        }
     }
 
     @Override
