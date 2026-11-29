@@ -4,7 +4,6 @@ import com.air.nc5dev.util.meta.BmfReferenceLookup;
 import com.air.nc5dev.util.meta.BmfAttributePath;
 import com.air.nc5dev.util.meta.consts.PropertyDataTypeEnum;
 import com.intellij.ui.components.JBScrollPane;
-import com.intellij.ui.components.JBTextArea;
 import com.intellij.openapi.ui.popup.JBPopupFactory;
 import com.air.nc5dev.ui.compoment.AutoFitJBTable;
 import com.intellij.ui.table.JBTable;
@@ -32,7 +31,6 @@ final class BmfCanvasDetails {
     private final JBTable mapTable = new AutoFitJBTable();
     private final JBTable references = new AutoFitJBTable();
     private final JBTable objects = new AutoFitJBTable();
-    private final JBTextArea source = new JBTextArea();
     private final Runnable changed;
     private final List<Mapping> rows = new ArrayList<>();
     private Element entity;
@@ -43,7 +41,6 @@ final class BmfCanvasDetails {
         mappings = new JButtonPanel(mapTable, this::autoMap);
         references.setAutoCreateRowSorter(true);
         objects.setAutoCreateRowSorter(true);
-        source.setEditable(false);
     }
 
     JComponent mappings() {
@@ -56,10 +53,6 @@ final class BmfCanvasDetails {
 
     JComponent objects() {
         return new JBScrollPane(objects);
-    }
-
-    JComponent source() {
-        return new JBScrollPane(source);
     }
 
     boolean commit() {
@@ -146,13 +139,6 @@ final class BmfCanvasDetails {
                 label(node), attr(node, "creator"), attr(node, "createTime"), attr(node, "modifier"), attr(node,
                 "modifyTime")}));
         objects.setModel(model);
-    }
-
-    void updateSource() {
-        // 这里展示当前草稿的 XML，便于核对落盘前的序列化内容。
-        // Preview the draft XML so users can inspect what will be serialized before saving.
-        source.setText(document.xml.asXML());
-        source.setCaretPosition(0);
     }
 
     private void addInterface(String id, List<Element> saved, BmfReferenceLookup.Result lookup) {

@@ -109,15 +109,28 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
             Project project = event.getProject();
             if (project == null || project.isDisposed()) return;
             FileEditor editor = FileEditorManager.getInstance(project).getSelectedEditor();
-            // if (editor instanceof BmfFileEditor) ((BmfFileEditor) editor).save();
             if (editor instanceof BmfFileEditor) {
-                BmfFileEditor bmfEditor = (BmfFileEditor) editor;
-                ApplicationManager.getApplication().invokeLater(() -> {
-                    if (!bmfEditor.project.isDisposed()) {
-                        bmfEditor.save();
+                // 当前就在画板页签：按原有流程保存画板草稿。
+                saveCanvasWhenPossible((BmfFileEditor) editor);
+            } else if (editor instanceof BmfXmlViewFileEditorProvider.BmfXmlViewFileEditor) {
+                // 当前在可编辑 XML视图页签：找到同一个文件的画板编辑器，保存它的内存草稿。
+                VirtualFile file = ((BmfXmlViewFileEditorProvider.BmfXmlViewFileEditor) editor).getFile();
+                for (FileEditor candidate : FileEditorManager.getInstance(project).getAllEditors(file)) {
+                    if (candidate instanceof BmfFileEditor) {
+                        saveCanvasWhenPossible((BmfFileEditor) candidate);
+                        break;
                     }
-                }, ModalityState.NON_MODAL);
+                }
             }
+        }
+
+        /** 以非模态 invokeLater 执行画板保存，与原有 Ctrl+S 行为保持一致。 */
+        private static void saveCanvasWhenPossible(BmfFileEditor bmfEditor) {
+            ApplicationManager.getApplication().invokeLater(() -> {
+                if (!bmfEditor.project.isDisposed()) {
+                    bmfEditor.save();
+                }
+            }, ModalityState.NON_MODAL);
         }
     }
 
@@ -170,9 +183,11 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         }
     }
 
-    private static final class BmfFileEditor extends UserDataHolderBase implements FileEditor {
+    static final class BmfFileEditor extends UserDataHolderBase implements FileEditor {
         private final Project project;
         private final VirtualFile file;
+        /** 与独立 XML视图页签共享的内存草稿会话。 */
+        private final BmfEditorSession session;
         private final JPanel component = new JPanel(new BorderLayout());
         /** 元数据加载提示条：用户关闭后置 null，之后不再显示。 */
         private JPanel tipBanner;
@@ -188,6 +203,7 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         BmfFileEditor(Project project, VirtualFile file) {
             this.project = project;
             this.file = file;
+            this.session = BmfEditorSession.get(file);
             initTipBanner();
             load();
         }
@@ -265,8 +281,16 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                     if (disposed) return;
                     snapshot = bytes;
                     model = loadedModel;
+                    // 画板草稿就绪后发布给共享会话，让已经打开的 XML视图立即显示内容。
+                    session.publish(model);
                     loadedExternalTypes = BmfValidationUtil.existingFieldTypes(model.xml);
-                    canvas = new BmfCanvasPanel(project, file, model, () -> setModified(true), () -> !disposed);
+                    // 属性编辑、粘贴、撤销重做都会走这个回调，统一广播给 XML视图刷新。
+                    canvas = new BmfCanvasPanel(project, file, model, () -> {
+                        setModified(true);
+                        session.fireXmlChanged();
+                    }, () -> !disposed);
+                    // 登记画板，XML视图里的编辑才能反向应用回当前草稿。
+                    session.registerCanvas(canvas);
                     replace(canvas);
                 }
 
@@ -296,8 +320,19 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
             component.repaint();
         }
 
-        private void save() {
+        void save() {
             if (canvas == null || !canvas.commitCell()) return;
+            // 在 XML视图页签按 Ctrl+S 时，先把尚未应用的 XML 编辑写回画板再保存，避免丢修改。
+            // 应用成功会触发 changed 回调把 modified 置为 true，随后的保存判断即可通过。
+            String draft = session.viewDraft();
+            String current = session.currentXml();
+            if (draft != null && current != null && !draft.equals(current)) {
+                String err = session.applyXmlFromView(draft);
+                if (err != null) {
+                    notice(project, err, "应用 XML 视图修改");
+                    return;
+                }
+            }
             if (!modified || model == null) return;
             try {
                 checkUnchanged();
@@ -334,6 +369,13 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                 model.markSaved();
                 setModified(false);
                 canvas.markSaved(version);
+                // 保存成功写入新 version：先归一草稿，再强制重载 XML视图到已保存内容，
+                // 避免用户仍在 XML area 内按 Ctrl+S 时旧草稿在 focusLost 把内容/版本改回去。
+                session.setViewDraft(session.currentXml());
+                // 保存后的内容成为新的变更高亮基线，使已保存的改动不再显示为"变更"。
+                // 这是纯视图状态，不触碰 model 的 version（version 已在 candidate 上算好并写回）。
+                session.setBaseline(session.currentXml());
+                session.fireXmlReloaded();
             } catch (IOException | IllegalArgumentException error) {
                 notice(project, error.getMessage(), "保存 BMF");
             }
@@ -413,6 +455,10 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         @Override
         public void dispose() {
             disposed = true;
+            if (canvas != null) {
+                session.unregisterCanvas(canvas);
+                canvas.dispose();
+            }
             if (loading != null) loading.cancel();
         }
     }

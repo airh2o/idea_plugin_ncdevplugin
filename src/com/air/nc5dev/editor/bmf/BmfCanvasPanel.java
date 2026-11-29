@@ -39,6 +39,9 @@ import com.intellij.util.ui.JBUI;
 import org.dom4j.Element;
 import org.jetbrains.annotations.NotNull;
 
+import java.beans.PropertyChangeListener;
+import java.util.concurrent.atomic.AtomicBoolean;
+
 import javax.swing.AbstractCellEditor;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultListCellRenderer;
@@ -211,8 +214,6 @@ final class BmfCanvasPanel extends JPanel {
     private final BmfCanvasDetails detailViews;
     private final JComponent referencesTab;
     private final JComponent objectsTab;
-    private final JComponent serializedTab;
-    private boolean replacingTabs;
     private boolean detailMaximized;
     private boolean canvasMaximized;
     private JPanel workspace;
@@ -253,6 +254,12 @@ final class BmfCanvasPanel extends JPanel {
         }
     };
     private Element selection;
+    /** 与独立 XML视图共享的会话：双向定位跳转通道。 */
+    private final BmfEditorSession session;
+    /** 抑制回环：响应 XML视图定位而 select 时，不再把选中广播回去。 */
+    private final AtomicBoolean applyingRemoteSelection = new AtomicBoolean(false);
+    /** XML视图光标定位到某节点 → 画板反向选中。 */
+    private final PropertyChangeListener xmlSelectionListener = e -> applyXmlSelection();
     private BmfReferenceLookup.Result referenceMatches;
     private int referenceJumpRequest;
     private int referenceRequest;
@@ -292,6 +299,8 @@ final class BmfCanvasPanel extends JPanel {
         this.document = document;
         this.changed = changed;
         this.activeEditor = activeEditor;
+        this.session = BmfEditorSession.get(file);
+        this.session.addSelectionListener(xmlSelectionListener);
         graph = new BmfCanvasGraph(document, node -> select(node, false), this::markChanged, this::nodeTooltip);
         detailViews = new BmfCanvasDetails(document, () -> {
             markChanged();
@@ -304,7 +313,6 @@ final class BmfCanvasPanel extends JPanel {
         });
         referencesTab = detailViews.references();
         objectsTab = detailViews.objects();
-        serializedTab = detailViews.source();
 
         tools = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0));
         tools.add(button("新增实体…", () -> newNode(false)));
@@ -392,9 +400,6 @@ final class BmfCanvasPanel extends JPanel {
         fields.add(new JBScrollPane(table), BorderLayout.CENTER);
         fieldTab = fields;
         grid.add(detailTabs, BorderLayout.CENTER);
-        detailTabs.addChangeListener(event -> {
-            if (!replacingTabs && detailTabs.getSelectedComponent() == serializedTab) detailViews.updateSource();
-        });
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.setFillsViewportHeight(true);
@@ -1043,6 +1048,40 @@ final class BmfCanvasPanel extends JPanel {
         graph.select(node, reveal);
         refreshRows();
         refreshProperties();
+        // 用户/程序在画板选中节点 → 广播给 XML视图定位。响应 XML 定位的反向 select 不回播，避免回环。
+        if (session != null && !applyingRemoteSelection.get()) {
+            session.setSelectedKey(BmfEditorSession.keyForId(node == null ? null : attr(node, "id")));
+        }
+    }
+
+    /** XML视图光标移动到某元素 → 在画板中按持久 id 找到对应节点并选中（不回播，避免回环）。 */
+    private void applyXmlSelection() {
+        String id = BmfEditorSession.idFromKey(session.selectedKey());
+        if (id == null || id.isEmpty()) return;
+        Element target = findNodeById(id);
+        if (target == null || target == selection) return;
+        Runnable r = () -> {
+            applyingRemoteSelection.set(true);
+            try {
+                select(target, true);
+            } finally {
+                applyingRemoteSelection.set(false);
+            }
+            status.setText("已定位 XML 光标对应节点 · " + id);
+        };
+        if (javax.swing.SwingUtilities.isEventDispatchThread()) r.run();
+        else javax.swing.SwingUtilities.invokeLater(r);
+    }
+
+    /** 在画板模型里按持久 id 查找节点或字段；字段 id 与节点 id 均可能命中。 */
+    private Element findNodeById(String id) {
+        for (Element node : document.nodes()) {
+            if (id.equals(attr(node, "id"))) return node;
+            for (Element item : document.items(node)) {
+                if (id.equals(attr(item, "id"))) return item;
+            }
+        }
+        return null;
     }
 
     private static boolean isReferenceField(Element field) {
@@ -1246,29 +1285,20 @@ final class BmfCanvasPanel extends JPanel {
     private JComponent fieldTab;
 
     private void updateDetailTabs() {
-        // 节点切换决定下方内容，组件视图另提供当前草稿的序列化 XML。
-        // Switch lower views with the selection and offer serialized draft XML at component level.
+        // 节点切换决定下方内容：无选中显示图元，有选中显示属性/枚举，字段再附加映射与参照。
         JComponent old = (JComponent) detailTabs.getSelectedComponent();
-        replacingTabs = true;
-        try {
-            detailTabs.removeAll();
-            if (selection == null) {
-                detailViews.showComponent();
-                detailTabs.addTab("图元", objectsTab);
-            } else {
-                detailTabs.addTab(isEnum(selection) ? "枚举值" : "属性", fieldTab);
-                if (isFieldSelection()) {
-                    detailTabs.addTab("业务接口属性映射", detailViews.mappings());
-                    detailTabs.addTab("参照", referencesTab);
-                }
+        detailTabs.removeAll();
+        if (selection == null) {
+            detailViews.showComponent();
+            detailTabs.addTab("图元", objectsTab);
+        } else {
+            detailTabs.addTab(isEnum(selection) ? "枚举值" : "属性", fieldTab);
+            if (isFieldSelection()) {
+                detailTabs.addTab("业务接口属性映射", detailViews.mappings());
+                detailTabs.addTab("参照", referencesTab);
             }
-            // XML 视图始终保留（无论是否选中节点），保证随时能核对当前内存草稿的最新 XML。
-            detailTabs.addTab("XML视图", serializedTab);
-            if (old != null && detailTabs.indexOfComponent(old) >= 0) detailTabs.setSelectedComponent(old);
-        } finally {
-            replacingTabs = false;
         }
-        if (detailTabs.getSelectedComponent() == serializedTab) detailViews.updateSource();
+        if (old != null && detailTabs.indexOfComponent(old) >= 0) detailTabs.setSelectedComponent(old);
     }
 
     private void detailViewsForSelection() {
@@ -2135,8 +2165,6 @@ final class BmfCanvasPanel extends JPanel {
         changed.run();
         graph.revalidate();
         graph.repaint();
-        // 每次模型变更都同步内存 XML 到 XML 视图，保证切到该视图时看到的是最新草稿。
-        if (detailTabs.getSelectedComponent() == serializedTab) detailViews.updateSource();
         status.setText("有未保存的修改 · Ctrl+S 保存");
     }
 
@@ -2188,9 +2216,25 @@ final class BmfCanvasPanel extends JPanel {
         refreshReferences(false);
         graph.revalidate();
         graph.repaint();
-        // 撤销/重做同样改变了内存 XML，若停留在 XML 视图必须同步刷新，保证与画板一致。
-        if (detailTabs.getSelectedComponent() == serializedTab) detailViews.updateSource();
         changed.run();
+    }
+
+    /** XML 视图直接编辑后应用到画板：先安全校验，记录一次撤销点，再走统一的 restore + 全量重建。 */
+    void applyXmlFromView(String xml) {
+        if (!commitCell()) throw new IllegalArgumentException("请先结束当前单元格编辑");
+        try {
+            // 复用禁 DOCTYPE 的安全解析，仅校验；不合法时直接抛出，画板保持原样。
+            BmfCanvasDocument.read(xml);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("XML 不合法：" + e.getMessage(), e);
+        }
+        // 让 XML 编辑也纳入同一撤销栈，切回画板后 Ctrl+Z 可撤销这次应用。
+        undoStack.push(lastSnapshot);
+        if (undoStack.size() > MAX_HISTORY) undoStack.removeLast();
+        redoStack.clear();
+        // 内部 document.restore + 全量重建 + changed.run() → fireXmlChanged → XML视图刷新。
+        applyHistory(xml);
+        status.setText("已应用 XML 视图的修改 · Ctrl+S 保存");
     }
 
     void markSaved(String version) {
@@ -2199,7 +2243,6 @@ final class BmfCanvasPanel extends JPanel {
         // Saving writes a new version into the model; resync the undo baseline to avoid a phantom history entry.
         lastSnapshot = document.snapshot();
         if (selection == null) refreshProperties();
-        if (detailTabs.getSelectedComponent() == serializedTab) detailViews.updateSource();
     }
 
     private boolean isFieldSelection() {
@@ -2662,5 +2705,10 @@ final class BmfCanvasPanel extends JPanel {
         String className() {
             return className.getText().trim();
         }
+    }
+
+    /** 画板关闭时注销双向定位监听，避免会话持有已销毁面板。由 BmfFileEditor.dispose 调用。 */
+    void dispose() {
+        if (session != null) session.removeSelectionListener(xmlSelectionListener);
     }
 }

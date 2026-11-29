@@ -185,8 +185,10 @@ public class LogTailPanel extends JBPanel {
     private final JComboBox<String> comboLevel = new JComboBox<>(new String[]{
             "全部", "ERROR", "WARN", "INFO", "DEBUG", "仅异常(Exception/错误)"});
     private final JBTextField textKeyword = new JBTextField();
-    private final JComboBox<String> comboKeywordMode = new JComboBox<>(new String[]{
-            KEYWORD_MODE_ALL, KEYWORD_MODE_ONLY, KEYWORD_MODE_EXCLUDE});
+    // 关键字过滤模式：三个互斥复选框。在 initUi() 方法体内构造（JRebel 热替换不会重跑字段初始化器）。
+    private JBCheckBox chkModeAll;
+    private JBCheckBox chkModeOnly;
+    private JBCheckBox chkModeExclude;
     private final JBTextField textTimeFrom = new JBTextField();
     private final JBTextField textTimeTo = new JBTextField();
     private final JBLabel status = new JBLabel("就绪");
@@ -228,7 +230,7 @@ public class LogTailPanel extends JBPanel {
         DialogForm.install(form);
         int row = 0;
 
-        // 行0：日志目录 + 浏览/恢复默认 + 级别过滤/关键字高亮，全部内联到同一行以压缩表单高度。
+        // 行0：日志目录 + 浏览/恢复默认 + 级别过滤，内联同一行。
         textDir.setColumns(24);
         DialogForm.addControl(form, new JBLabel("日志目录:"), 0, row, 1);
         JPanel dirPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
@@ -243,8 +245,32 @@ public class LogTailPanel extends JBPanel {
         dirPanel.add(buttonDefault);
         dirPanel.add(new JBLabel("级别过滤:"));
         dirPanel.add(comboLevel);
-        dirPanel.add(new JBLabel("关键字高亮:"));
-        textKeyword.setColumns(14);
+        DialogForm.addInput(form, dirPanel, 1, row, 0);
+        row++;
+
+        // 行1：关键字高亮 + 三个互斥复选框 + $$ts 时间范围。
+        // 用 WrapLayout（自动换行）：工具窗口够宽时保持单行；窄时自动折行，容器高度随行数自适应，
+        // 任何组件文字（尤其复选框）都不会被压缩/裁切。此前 GridBagLayout 在窄宽度下强行压缩组件，
+        // 给输入框加 minimumSize 又把压力转嫁给复选框，导致复选框文字被遮住。
+        // 标签与输入框在同一个 panel 内相邻排列，避免外层 gridx=0 列被“文件名匹配:”撑开留下空白。
+        JPanel filterPanel = new JPanel(new WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(2)));
+        // 面板宽度变化（工具窗口缩放）时让外层重新分配高度，否则折行的第二行会被裁掉。
+        filterPanel.addComponentListener(new java.awt.event.ComponentAdapter() {
+            private int lastWidth = -1;
+
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                int w = filterPanel.getWidth();
+                if (w != lastWidth) {
+                    lastWidth = w;
+                    Container parent = filterPanel.getParent();
+                    if (parent != null) parent.revalidate();
+                }
+            }
+        });
+        filterPanel.add(new JBLabel("关键字高亮:"));
+
+        textKeyword.setColumns(20);
         textKeyword.setToolTipText("命中的关键字用醒目的绿字黄底标出（支持 * 和 ? 通配符）");
         textKeyword.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
@@ -259,17 +285,65 @@ public class LogTailPanel extends JBPanel {
                 updateFilter();
             }
         });
-        dirPanel.add(textKeyword);
-        comboKeywordMode.setToolTipText("全部=仅高亮不过滤；只显示包含关键字行；不显示包含关键字行");
-        comboKeywordMode.addActionListener(e -> {
-            keywordMode = normalizeKeywordMode(comboKeywordMode.getSelectedItem());
-            saveConfig();
+        filterPanel.add(textKeyword);
+
+        // 三个复选框在方法体内构造（JRebel 热替换不重跑字段初始化器），互斥由 onModeCheck 保证。
+        // 显示文字用短标签；完整语义放 tooltip。持久化与过滤判断仍用 KEYWORD_MODE_* 常量。
+        chkModeAll = new JBCheckBox("全部");
+        chkModeAll.setToolTipText("全部：仅高亮关键字，不过滤日志行");
+        chkModeAll.addActionListener(e -> onModeCheck(KEYWORD_MODE_ALL));
+        filterPanel.add(chkModeAll);
+
+        chkModeOnly = new JBCheckBox("仅包含");
+        chkModeOnly.setToolTipText("只显示包含关键字的日志行");
+        chkModeOnly.addActionListener(e -> onModeCheck(KEYWORD_MODE_ONLY));
+        filterPanel.add(chkModeOnly);
+
+        chkModeExclude = new JBCheckBox("仅排除");
+        chkModeExclude.setToolTipText("不显示包含关键字的日志行");
+        chkModeExclude.addActionListener(e -> onModeCheck(KEYWORD_MODE_EXCLUDE));
+        filterPanel.add(chkModeExclude);
+
+        filterPanel.add(new JBLabel("时间从:"));
+        textTimeFrom.setColumns(15);
+        textTimeFrom.setToolTipText("按 $$ts 过滤起始时间（闭区间），格式 yyyy-MM-dd HH:mm:ss，留空不限");
+        textTimeFrom.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
         });
-        dirPanel.add(comboKeywordMode);
-        DialogForm.addInput(form, dirPanel, 1, row, 0);
+        filterPanel.add(textTimeFrom);
+
+        filterPanel.add(new JBLabel("到:"));
+        textTimeTo.setColumns(15);
+        textTimeTo.setToolTipText("按 $$ts 过滤结束时间（闭区间），格式 yyyy-MM-dd HH:mm:ss，留空不限");
+        textTimeTo.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                saveConfig();
+            }
+        });
+        filterPanel.add(textTimeTo);
+
+        DialogForm.addInput(form, filterPanel, 0, row, 0);
         row++;
 
-        // 行1：文件名匹配 + 递归/刷新 + 排除文件，内联到同一行。
+        // 行2：文件名匹配 + 递归/刷新 + 排除文件，内联到同一行。
         textPattern.setColumns(20);
         textPattern.setToolTipText("逗号或分号分隔多个 glob；! 前缀表示排除，如 *.log,*.txt,!*error*");
         DialogForm.addControl(form, new JBLabel("文件名匹配:"), 0, row, 1);
@@ -298,47 +372,6 @@ public class LogTailPanel extends JBPanel {
         });
         patternPanel.add(textExclude);
         DialogForm.addInput(form, patternPanel, 1, row, 0);
-        row++;
-
-        // 行2：$$ts 时间范围单独成行。原先与文件名/排除文件同塞进一个 FlowLayout，
-        // 总宽超过单元格后自动换行，第二行的“到:”与结束时间输入框被裁切不可见。
-        JPanel timePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, JBUI.scale(4), 0));
-        timePanel.add(new JBLabel("时间从:"));
-        textTimeFrom.setColumns(19);
-        textTimeFrom.setToolTipText("按 $$ts 过滤起始时间（闭区间），格式 yyyy-MM-dd HH:mm:ss，留空不限");
-        textTimeFrom.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) {
-                saveConfig();
-            }
-
-            public void removeUpdate(javax.swing.event.DocumentEvent e) {
-                saveConfig();
-            }
-
-            public void changedUpdate(javax.swing.event.DocumentEvent e) {
-                saveConfig();
-            }
-        });
-        timePanel.add(textTimeFrom);
-        timePanel.add(new JBLabel("到:"));
-        textTimeTo.setColumns(19);
-        textTimeTo.setToolTipText("按 $$ts 过滤结束时间（闭区间），格式 yyyy-MM-dd HH:mm:ss，留空不限");
-        textTimeTo.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
-            public void insertUpdate(javax.swing.event.DocumentEvent e) {
-                saveConfig();
-            }
-
-            public void removeUpdate(javax.swing.event.DocumentEvent e) {
-                saveConfig();
-            }
-
-            public void changedUpdate(javax.swing.event.DocumentEvent e) {
-                saveConfig();
-            }
-        });
-        timePanel.add(textTimeTo);
-        DialogForm.addControl(form, new JBLabel("时间过滤:"), 0, row, 1);
-        DialogForm.addInput(form, timePanel, 1, row, 0);
         row++;
 
         // 行3：状态行保持原样。
@@ -450,12 +483,26 @@ public class LogTailPanel extends JBPanel {
         else setStatus("目录不存在");
     }
 
+    /** 三个互斥复选框：选中一个时清掉另两个，并让过滤/追踪立即按新模式生效。 */
+    private void onModeCheck(String mode) {
+        if (chkModeAll == null || chkModeOnly == null || chkModeExclude == null) return;
+        // 互斥：setSelected 会触发 ItemListener 但我们用的是 ActionListener，不会递归。
+        chkModeAll.setSelected(KEYWORD_MODE_ALL.equals(mode));
+        chkModeOnly.setSelected(KEYWORD_MODE_ONLY.equals(mode));
+        chkModeExclude.setSelected(KEYWORD_MODE_EXCLUDE.equals(mode));
+        keywordMode = normalizeKeywordMode(mode);
+        updateFilter();
+        flushOnEdt();
+        if (!loadingConfig) setStatus("关键字模式已切换为：" + keywordMode);
+    }
+
     private void updateFilter() {
         keywordText = textKeyword.getText() == null ? "" : textKeyword.getText().trim();
         // 拆分后统一转小写并预编译 glob 匹配器，供过滤与高亮共用。
         keywords = compileKeywords(keywordText);
         Object selected = comboLevel.getSelectedItem();
         level = selected == null ? "全部" : String.valueOf(selected);
+        // 模式由互斥复选框决定；keywordMode 已在 onModeCheck/loadConfig 中同步，此处不再读下拉框。
         saveConfig();
     }
 
@@ -649,7 +696,12 @@ public class LogTailPanel extends JBPanel {
                         ? KEYWORD_MODE_ONLY : KEYWORD_MODE_ALL;
             }
             keywordMode = normalizeKeywordMode(savedMode);
-            comboKeywordMode.setSelectedItem(keywordMode);
+            // 恢复配置时只勾选对应复选框；此时 loadingConfig=true，onModeCheck 不触发动作。
+            if (chkModeAll != null && chkModeOnly != null && chkModeExclude != null) {
+                chkModeAll.setSelected(KEYWORD_MODE_ALL.equals(keywordMode));
+                chkModeOnly.setSelected(KEYWORD_MODE_ONLY.equals(keywordMode));
+                chkModeExclude.setSelected(KEYWORD_MODE_EXCLUDE.equals(keywordMode));
+            }
 
             textTimeFrom.setText(cfg(CFG_TIME_FROM, ""));
             textTimeTo.setText(cfg(CFG_TIME_TO, ""));
@@ -1115,5 +1167,72 @@ public class LogTailPanel extends JBPanel {
         }
         saveConfig();
         consoleView.dispose();
+    }
+
+    /**
+     * 自动换行流式布局：宽度够时一行排下，不够时折到下一行，容器高度随行数自适应。
+     * preferredLayoutSize 按容器“当前宽度”计算行数，并缓存结果（宽度为 0 的构造期不算数）；
+     * 面板宽度变化时由外部 ComponentListener 触发父级 revalidate，从而拿到新宽度并重算高度，
+     * 这样折行的组件不会被外层 GridBagLayout 裁掉。
+     */
+    private static class WrapLayout extends FlowLayout {
+        private Dimension cached;
+        private int cachedWidth = -1;
+
+        WrapLayout(int align, int hgap, int vgap) {
+            super(align, hgap, vgap);
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container target) {
+            int w = target.getWidth();
+            if (cached == null || w != cachedWidth) {
+                cached = layoutSize(target, true);
+                cachedWidth = w;
+            }
+            return new Dimension(cached);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container target) {
+            Dimension min = layoutSize(target, false);
+            min.width -= (getHgap() + 1);
+            return min;
+        }
+
+        private Dimension layoutSize(Container target, boolean preferred) {
+            synchronized (target.getTreeLock()) {
+                int targetWidth = target.getWidth();
+                if (targetWidth <= 0) targetWidth = Integer.MAX_VALUE;
+                int hgap = getHgap();
+                int vgap = getVgap();
+                Insets insets = target.getInsets();
+                int horizontalInsetsAndGap = insets.left + insets.right + (hgap * 2);
+                int maxWidth = targetWidth - horizontalInsetsAndGap;
+
+                Dimension dim = new Dimension(0, 0);
+                int rowWidth = 0;
+                int rowHeight = 0;
+                for (int i = 0; i < target.getComponentCount(); i++) {
+                    Component m = target.getComponent(i);
+                    if (!m.isVisible()) continue;
+                    Dimension d = preferred ? m.getPreferredSize() : m.getMinimumSize();
+                    if (rowWidth + d.width > maxWidth && rowWidth != 0) {
+                        dim.width = Math.max(dim.width, rowWidth);
+                        dim.height += rowHeight + vgap;
+                        rowWidth = 0;
+                        rowHeight = 0;
+                    }
+                    if (rowWidth != 0) rowWidth += hgap;
+                    rowWidth += d.width;
+                    rowHeight = Math.max(rowHeight, d.height);
+                }
+                dim.width = Math.max(dim.width, rowWidth);
+                dim.height += rowHeight;
+                dim.width += horizontalInsetsAndGap;
+                dim.height += insets.top + insets.bottom + vgap;
+                return dim;
+            }
+        }
     }
 }

@@ -564,6 +564,7 @@
         <!-- 注册 BMF 画板并保留 XML 文件类型，让双击入口和源码编辑共存。
              Register the BMF canvas and keep XML as the file language so double-click and source editing coexist. -->
         <fileEditorProvider implementation="com.air.nc5dev.editor.bmf.BmfFileEditorProvider"/>
+        <fileEditorProvider implementation="com.air.nc5dev.editor.bmf.BmfXmlViewFileEditorProvider"/>
         <editorTabTitleProvider implementation="com.air.nc5dev.editor.bmf.BmfFileEditorProvider$UnsavedTabTitle"/>
         <projectViewNodeDecorator implementation="com.air.nc5dev.editor.bmf.BmfProjectViewVersions"/>
         <projectService serviceImplementation="com.air.nc5dev.editor.bmf.BmfProjectViewVersions$Queue"/>
