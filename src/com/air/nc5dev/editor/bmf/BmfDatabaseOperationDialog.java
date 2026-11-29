@@ -31,8 +31,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 /**
@@ -43,13 +43,15 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
     private static final String MDP_PATH = "nc.bmf.official.mdp.eclipse";
     private final NCDataSourceVO source;
     private final BmfOfficialOperations.Prepared prepared;
+    private final String target;
 
     private BmfDatabaseOperationDialog(Project project, BmfOfficialOperations.Operation operation,
-                                       NCDataSourceVO source, BmfOfficialOperations.Prepared prepared) {
+                                       NCDataSourceVO source, BmfOfficialOperations.Prepared prepared, String target) {
         super(project);
         this.source = source;
         this.prepared = prepared;
-        setTitle("确认" + operation.label);
+        this.target = target;
+        setTitle(title("确认" + operation.label, target));
         setOKButtonText("直接执行");
         setCancelButtonText("取消");
         getOKAction().putValue(DEFAULT_ACTION, Boolean.FALSE);
@@ -57,19 +59,29 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
         init();
     }
 
-    static void open(Project project, VirtualFile file, BmfOfficialOperations.Operation operation,
-                     BooleanSupplier active, BooleanSupplier unsaved, Consumer<String> completed) {
+    static String targetLabel(String displayName, String name, String fileName) {
+        if (displayName.isBlank()) return name.isBlank() ? fileName : name;
+        return name.isBlank() ? displayName : displayName + " " + name;
+    }
+
+    private static String title(String action, String target) {
+        return action + ": " + target;
+    }
+
+    static void open(Project project, VirtualFile file, BmfOfficialOperations.Operation operation, String target,
+                     BooleanSupplier active, BooleanSupplier unsaved, BiConsumer<String, String> completed) {
+        String previewErrorTitle = title(operation.label + "预览失败", target);
         try {
-            if (rejectUnsaved(project, file, operation, unsaved)) return;
+            if (rejectUnsaved(project, file, operation, target, unsaved)) return;
             NCDataSourceVO source = BmfDatabaseMetadata.defaultSource(project);
             if (source == null) {
-                notice(project, "请先在 NC HOME 配置中选择默认数据源", operation.label);
+                notice(project, "请先在 NC HOME 配置中选择默认数据源", previewErrorTitle);
                 return;
             }
             Path eclipse = vendorDirectory(project);
-            if (eclipse == null || rejectUnsaved(project, file, operation, unsaved)) return;
+            if (eclipse == null || rejectUnsaved(project, file, operation, target, unsaved)) return;
             byte[] saved = file.contentsToByteArray();
-            new Task.Backgroundable(project, "只读预览 · " + operation.label, true) {
+            new Task.Backgroundable(project, title("只读预览 · " + operation.label, target), true) {
                 private BmfOfficialOperations.Prepared prepared;
 
                 @Override
@@ -86,20 +98,21 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
 
                 @Override
                 public void onSuccess() {
-                    if (active.getAsBoolean() && !rejectUnsaved(project, file, operation, unsaved)
-                            && new BmfDatabaseOperationDialog(project, operation, source, prepared).showAndGet()
-                            && !rejectUnsaved(project, file, operation, unsaved)) {
-                        execute(project, file, saved, source, prepared, operation, active, completed);
+                    String savedTarget = targetLabel(prepared.displayName, prepared.code, file.getName());
+                    if (active.getAsBoolean() && !rejectUnsaved(project, file, operation, savedTarget, unsaved)
+                            && new BmfDatabaseOperationDialog(project, operation, source, prepared, savedTarget).showAndGet()
+                            && !rejectUnsaved(project, file, operation, savedTarget, unsaved)) {
+                        execute(project, file, saved, source, prepared, operation, savedTarget, active, completed);
                     }
                 }
 
                 @Override
                 public void onThrowable(@NotNull Throwable error) {
-                    report(project, operation.label + "预览失败", error);
+                    report(project, previewErrorTitle, error);
                 }
             }.queue();
         } catch (Exception error) {
-            report(project, operation.label + "预览失败", error);
+            report(project, previewErrorTitle, error);
         }
     }
 
@@ -117,10 +130,8 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
 
     private static void execute(Project project, VirtualFile file, byte[] saved, NCDataSourceVO source,
                                 BmfOfficialOperations.Prepared prepared, BmfOfficialOperations.Operation operation,
-                                BooleanSupplier active, Consumer<String> completed) {
-        String target = prepared.code.isBlank() || prepared.code.equals(prepared.name)
-                ? prepared.name : prepared.name + " " + prepared.code;
-        new Task.Backgroundable(project, operation.label + ": " + target, true) {
+                                String target, BooleanSupplier active, BiConsumer<String, String> completed) {
+        new Task.Backgroundable(project, title(operation.label, target), true) {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
                 try {
@@ -141,25 +152,25 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
             public void onSuccess() {
                 String result = (operation == BmfOfficialOperations.Operation.DELETE ? "删除完成" : "发布完成") + " · " + target;
                 LogUtil.tryInfo(result + " · " + prepared.plan.size() + " 条语句");
-                if (active.getAsBoolean()) completed.accept(result);
+                if (active.getAsBoolean()) completed.accept(result, target);
             }
 
             @Override
             public void onThrowable(@NotNull Throwable error) {
-                report(project, operation.label + "失败", error);
+                report(project, title(operation.label + "失败", target), error);
             }
         }.queue();
     }
 
     private static boolean rejectUnsaved(Project project, VirtualFile file, BmfOfficialOperations.Operation operation,
-                                         BooleanSupplier unsaved) {
+                                         String target, BooleanSupplier unsaved) {
         if (operation == BmfOfficialOperations.Operation.DELETE) return false;
         // 画板、联动 XML 和普通文本编辑器的未保存内容都不能发布。
         // Block publication for unsaved canvas, linked XML and plain editor changes.
         FileDocumentManager manager = FileDocumentManager.getInstance();
         var text = manager.getCachedDocument(file);
         if (!unsaved.getAsBoolean() && (text == null || !manager.isDocumentUnsaved(text))) return false;
-        notice(project, "BMF 有未保存的修改，请先按 Ctrl+S 保存，再发布元数据。", operation.label);
+        notice(project, "BMF 有未保存的修改，请先按 Ctrl+S 保存，再发布元数据。", title(operation.label, target));
         return true;
     }
 
@@ -226,7 +237,7 @@ final class BmfDatabaseOperationDialog extends DialogWrapper {
         String databaseVersions = prepared.snapshot.stream().map(row -> Objects.toString(row.get(0), "未知"))
                 .distinct().collect(Collectors.joining("、"));
         view.add(new JBLabel("数据源 " + source.getDataSourceName() + " / " + source.getUser() + "   ·   组件 "
-                + prepared.name + "  (" + prepared.id + ")   ·   文件版本 " + prepared.version
+                + target + "  (" + prepared.id + ")   ·   文件版本 " + prepared.version
                 + "   ·   数据库版本 " + (databaseVersions.isEmpty() ? "未发布" : databaseVersions)), BorderLayout.NORTH);
         JBTextArea sql = new JBTextArea(prepared.script, 22, 100);
         sql.setEditable(false);

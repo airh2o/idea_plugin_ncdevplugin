@@ -101,7 +101,7 @@ final class BmfOfficialOperations {
                         serviceClass.getMethod("publishMetaData", List.class, boolean.class)
                                 .invoke(service, List.of(file.toString()), operation == Operation.FORCE);
                     }
-                    return new Prepared(id, BmfCanvasDocument.label(root), BmfCanvasDocument.attr(root, "version"),
+                    return new Prepared(id, BmfCanvasDocument.attr(root, "displayName"), BmfCanvasDocument.attr(root, "version"),
                             snapshot, plan, plan.script(), BmfCanvasDocument.attr(root, "name"));
                 } catch (InvocationTargetException error) {
                     Throwable cause = error.getCause();
@@ -237,17 +237,17 @@ final class BmfOfficialOperations {
 
     static final class Prepared {
         final String id;
-        final String name;
+        final String displayName;
         final String code;
         final String version;
         final List<List<String>> snapshot;
         final BmfPublishSqlPlan plan;
         final String script;
 
-        Prepared(String id, String name, String version, List<List<String>> snapshot, BmfPublishSqlPlan plan,
+        Prepared(String id, String displayName, String version, List<List<String>> snapshot, BmfPublishSqlPlan plan,
                  String script, String code) {
             this.id = id;
-            this.name = name;
+            this.displayName = displayName;
             this.code = code;
             this.version = version;
             this.snapshot = snapshot;

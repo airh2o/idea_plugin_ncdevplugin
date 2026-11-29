@@ -910,10 +910,12 @@ final class BmfCanvasPanel extends JPanel {
         menu.add(reload);
         for (BmfOfficialOperations.Operation operation : BmfOfficialOperations.Operation.values()) {
             JMenuItem item = new JMenuItem(operation.label + "…");
-            item.addActionListener(event -> BmfDatabaseOperationDialog.open(project, file, operation, activeEditor,
-                    unsaved, result -> {
+            item.addActionListener(event -> BmfDatabaseOperationDialog.open(project, file, operation,
+                    BmfDatabaseOperationDialog.targetLabel(attr(document.root, "displayName"),
+                            attr(document.root, "name"), file.getName()),
+                    activeEditor, unsaved, (result, target) -> {
                         status.setText(result);
-                        refreshReferences(true, false, false);
+                        refreshReferences(true, false, false, target);
                     }));
             menu.add(item);
         }
@@ -2214,10 +2216,10 @@ final class BmfCanvasPanel extends JPanel {
     }
 
     private void refreshReferences(boolean force, boolean global) {
-        refreshReferences(force, global, true);
+        refreshReferences(force, global, true, "");
     }
 
-    private void refreshReferences(boolean force, boolean global, boolean reportStatus) {
+    private void refreshReferences(boolean force, boolean global, boolean reportStatus, String target) {
         Set<String> ids = document.referenceIds();
         if (!force && ids.equals(referenceIds)) return;
         referenceIds = ids;
@@ -2227,7 +2229,9 @@ final class BmfCanvasPanel extends JPanel {
             if (force && reportStatus) status.setText("此模型暂无外部引用 · 已重新读取参照目录配置");
             return;
         }
-        new Task.Backgroundable(project, global ? "全量扫描 BMF 元数据" : "读取 BMF 引用来源", true) {
+        String taskTitle = global ? "全量扫描 BMF 元数据" : "读取 BMF 引用来源";
+        if (!target.isBlank()) taskTitle += ": " + target;
+        new Task.Backgroundable(project, taskTitle, true) {
             private BmfReferenceLookup.Result result;
 
             @Override
