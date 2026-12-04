@@ -98,10 +98,20 @@ public class ExportbmfDialog extends DialogWrapper {
     Project project;
     AtomicBoolean runing = new AtomicBoolean(false);
     volatile List<SearchComponentVO> result;
+    /** 保存目录选择框的默认目录；null 时回退到项目根目录下的固定输出目录。 */
+    private File defaultExportDir;
 
     public ExportbmfDialog(Project project) {
+        this(project, null);
+    }
+
+    /**
+     * @param defaultExportDir Project 视图右键选中的文件夹（或文件所在文件夹），作为保存目录选择框的默认位置。
+     */
+    public ExportbmfDialog(Project project, File defaultExportDir) {
         super(project);
         this.project = project;
+        this.defaultExportDir = defaultExportDir;
         createCenterPanel();
         init();
         setOKButtonText("导出全部结果");
@@ -256,7 +266,11 @@ public class ExportbmfDialog extends DialogWrapper {
 
     public void export2Files0(List<SearchComponentVO> vs, ProgressIndicator indicator) {
         //选择保存位置
-        File outDir = new File(getProject().getBasePath(), "根据数据库元数据生成Apifox接口文档");
+        // 从 Project 视图右键触发时，保存目录选择框默认落在选中的文件夹里。
+        // Start the directory chooser in the folder selected in the Project tree when invoked from there.
+        File outDir = defaultExportDir != null && defaultExportDir.isDirectory()
+                ? defaultExportDir
+                : new File(getProject().getBasePath(), "根据数据库元数据生成Apifox接口文档");
         if (!outDir.exists()) {
             outDir.mkdirs();
         }

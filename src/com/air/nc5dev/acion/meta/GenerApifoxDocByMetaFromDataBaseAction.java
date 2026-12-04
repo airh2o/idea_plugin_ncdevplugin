@@ -11,7 +11,9 @@ public class GenerApifoxDocByMetaFromDataBaseAction extends AbstractIdeaAction {
 
     @Override
     protected void doHandler(AnActionEvent e) {
-        ExportbmfDialog dialog = new ExportbmfDialog(e.getProject());
+        // 右键选中了文件/文件夹时，保存目录选择框默认落在它所在的文件夹。
+        // Preselect the folder chosen in the Project tree as the default output directory.
+        ExportbmfDialog dialog = new ExportbmfDialog(e.getProject(), getInvokedDirectory(e));
         dialog.setModal(false);
         dialog.show();
     }

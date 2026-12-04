@@ -38,6 +38,9 @@ public class MakeExcelByBmfFileAction extends AbstractIdeaAction {
         fileChooser.setDialogTitle("选择BMF文件(可多选):");
         fileChooser.setFileSelectionMode(JFileChooser.FILES_ONLY);
         fileChooser.setMultiSelectionEnabled(true);
+        // 右键是对某个 bmf 文件点击时，选择框默认定位并选中它。
+        // Preselect the right-clicked bmf file when invoked from the Project tree.
+        preselectInvokedBmf(fileChooser, e);
         int flag = fileChooser.showOpenDialog(null);
         if (flag != JFileChooser.APPROVE_OPTION) {
             return;

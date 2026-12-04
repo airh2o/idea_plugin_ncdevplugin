@@ -226,6 +226,10 @@ final class BmfCanvasCodeGeneration {
             if (!attr(node, "keyAttributeId").isBlank() && primary.isBlank()) {
                 throw new IllegalArgumentException("主键未对应物理字段：" + table);
             }
+            // NC 表固定包含 dr、ts 两列；模型已声明时覆盖为固定定义，避免重复列。
+            // Always include NC standard dr/ts columns, replacing same-named model definitions to avoid duplicates.
+            definitions.put("DR", "    dr NUMBER(1) DEFAULT 0");
+            definitions.put("TS", "    ts VARCHAR2(19)");
             StringBuilder create = new StringBuilder("CREATE TABLE ").append(table).append(" (\n")
                     .append(String.join(",\n", definitions.values()));
             if (!primary.isBlank()) create.append(",\n    PRIMARY KEY (").append(primary).append(')');

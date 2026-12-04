@@ -113,10 +113,20 @@ public class ExportbmfDialog extends DialogWrapper {
     Project project;
     AtomicBoolean runing = new AtomicBoolean(false);
     volatile List<SearchComponentVO> result;
+    /** 导出目录选择框的默认目录；null 时回退到项目根目录。 */
+    private File defaultExportDir;
 
     public ExportbmfDialog(Project project) {
+        this(project, null);
+    }
+
+    /**
+     * @param defaultExportDir Project 视图右键选中的文件夹（或文件所在文件夹），作为导出目录选择框的默认位置。
+     */
+    public ExportbmfDialog(Project project, File defaultExportDir) {
         super(project);
         this.project = project;
+        this.defaultExportDir = defaultExportDir;
         createCenterPanel();
         init();
         setOKButtonText("导出全部结果");
@@ -306,7 +316,11 @@ public class ExportbmfDialog extends DialogWrapper {
             Messages.showErrorDialog(project, "请选择或录入数据库连接", "导出元数据");
             return;
         }
-        JFileChooser chooser = new JFileChooser(new File(getProject().getBasePath()));
+        // 从 Project 视图右键触发时，导出目录选择框默认落在选中的文件夹里。
+        // Start the directory chooser in the folder selected in the Project tree when invoked from there.
+        File start = defaultExportDir != null && defaultExportDir.isDirectory()
+                ? defaultExportDir : new File(getProject().getBasePath());
+        JFileChooser chooser = new JFileChooser(start);
         chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         chooser.setDialogTitle("选择元数据导出目录");
         if (chooser.showSaveDialog(contentPane) != JFileChooser.APPROVE_OPTION) {

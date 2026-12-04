@@ -42,6 +42,9 @@ public class CopyMateFile2NewFileAction extends AbstractIdeaAction {
                 return "只能选择.bmf文件";
             }
         });
+        // 右键是对某个 bmf 文件点击时，选择框默认定位并选中它。
+        // Preselect the right-clicked bmf file when invoked from the Project tree.
+        preselectInvokedBmf(fileChooser, e);
         int flag = fileChooser.showOpenDialog(null);
         if (flag != JFileChooser.APPROVE_OPTION) {
             return;
@@ -57,14 +60,18 @@ public class CopyMateFile2NewFileAction extends AbstractIdeaAction {
         fileChooser.setCurrentDirectory(newFile.getParentFile());
         fileChooser.setSelectedFile(newFile);
         fileChooser.setDialogTitle("选择保存位置:");
-        fileChooser.showDialog(null, null);
-        if (flag != JFileChooser.APPROVE_OPTION
+        // 这里必须用保存框自己的返回值，不能复用上面第一个选择框的 flag，
+        // 否则用户在保存框里选的路径永远不会被采用。
+        // The save dialog has its own result; reusing the first chooser's flag silently ignored the chosen path.
+        int saveFlag = fileChooser.showDialog(null, null);
+        if (saveFlag == JFileChooser.APPROVE_OPTION
                 && fileChooser.getSelectedFile() != null) {
             newFile = fileChooser.getSelectedFile();
-            if (!newFile.getName().endsWith(".bmf")) {
+            if (!newFile.getName().toLowerCase().endsWith(".bmf")) {
                 newFile = new File(newFile.getParentFile(), newFile.getName() + ".bmf");
             }
         }
+        // 保存框点取消时保持原有行为：仍按默认文件名生成副本。
 
         try {
             IoUtil.copyNCMateFile(old, newFile);
