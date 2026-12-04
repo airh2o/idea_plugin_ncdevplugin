@@ -316,7 +316,7 @@
                              @click="copyJsonExample(item)">复制 JSON 案例</el-button>
                   <el-button size="mini" :disabled="!fieldCount(item)"
                              @click="downloadFields(item)">导出当前字段 CSV</el-button>
-                  <el-button size="mini" :disabled="!fieldCount(item)" :loading="item.exportingExcel"
+                  <el-button size="mini" icon="el-icon-download" :disabled="!fieldCount(item)" :loading="item.exportingExcel"
                              @click="downloadExcel(item)">导出 Excel</el-button>
                   </div>
                 </div>
@@ -1158,7 +1158,12 @@ body {
 }
 .resize-handle:hover, .resize-handle:focus { background: #92b8c4; outline: none; }
 .main-div { min-width: 0; height: 100vh; }
-.main-button-backs-div { min-width: 0; padding: 12px 16px; }
+.main-button-backs-div { min-width: 0; padding: 12px 16px; overflow-y: scroll; }
+/* 预留滚动条宽度，避免工具栏换行和表格高度反复触发彼此重排。
+   Reserve scrollbar space so toolbar wrapping and table sizing cannot trigger a layout loop. */
+@supports (scrollbar-gutter: stable) {
+  .main-button-backs-div { overflow-y: auto; scrollbar-gutter: stable; }
+}
 .navigation-toolbar, .field-toolbar {
   display: flex;
   gap: 8px 12px;
