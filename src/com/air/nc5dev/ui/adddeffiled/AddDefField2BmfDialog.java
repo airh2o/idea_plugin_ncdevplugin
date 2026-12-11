@@ -262,7 +262,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             fileActions.add(command("刷新引用来源", () -> refreshReferenceSources(true)));
             fileActions.add(command("从数据库表导入字段…", this::importTableFields));
             fileActions.add(command("设为主键", this::setPrimaryKey));
-            fileActions.add(command("保存", this::save2Files));
+            fileActions.add(command("保存", () -> save2Files()));
             JPanel actions = new JPanel();
             actions.setLayout(new BoxLayout(actions, BoxLayout.Y_AXIS));
             actions.add(toolbar);
@@ -680,23 +680,31 @@ public class AddDefField2BmfDialog extends DialogWrapper {
 
     // 先结束表格编辑并检查 XML 并发修改，再按字段状态保存到原始 BMF。
     // Commit table edits and check for concurrent XML changes before writing field changes to the original BMF.
-    public void save2Files() {
-        if (tablePropertis == null || (tablePropertis.isEditing() && !tablePropertis.getCellEditor().stopCellEditing())
-                || !hasPendingChanges()) {
-            return;
+    public boolean save2Files() {
+        if (tablePropertis == null) {
+            Messages.showInfoMessage(project, "当前没有可保存的字段编辑器", "保存元数据");
+            return false;
+        }
+        if (tablePropertis.isEditing() && !tablePropertis.getCellEditor().stopCellEditing()) {
+            Messages.showInfoMessage(project, "请先修正表格中正在编辑的单元格", "保存元数据");
+            return false;
+        }
+        if (!hasPendingChanges()) {
+            Messages.showInfoMessage(project, "没有需要保存的修改", "保存元数据");
+            return false;
         }
         if (!validateFieldNames()) {
-            return;
+            return false;
         }
         if (!bmf.isValid() || !bmf.isWritable()) {
             Messages.showErrorDialog(project, "元数据文件已失效或不可写", "保存元数据");
-            return;
+            return false;
         }
         Document sourceDocument = FileDocumentManager.getInstance().getCachedDocument(bmf);
         if (!Objects.equals(loadedXml, FileUtil.readUtf8String(bmf.toNioPath().toFile()))
                 || (sourceDocument != null && FileDocumentManager.getInstance().isDocumentUnsaved(sourceDocument))) {
             Messages.showErrorDialog(project, "源文件已修改，请处理 XML 编辑器中的修改后重新打开元数据编辑器", "保存元数据");
-            return;
+            return false;
         }
 //        String bmfXml = FileUtil.readUtf8String(bmf.toNioPath().toFile());
 //        if (bmfXml.startsWith("\uFEFF")) {
@@ -718,7 +726,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             e.printStackTrace();
             LogUtil.error("解析 XML 文件失败", e);
             Messages.showErrorDialog(project, Objects.toString(e.getMessage(), e.toString()), "保存元数据失败");
-            return;
+            return false;
         }
 
         org.dom4j.Element celllist = null;
@@ -828,7 +836,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
         // 快速编辑同样确认本地保存，确认期间若文件变更则中止写入。
         // Confirm local quick-edit saves too, and reject any file changes made while the prompt was open.
         if (BmfSaveValidationDialog.confirm(project, bmf, xml, legacyTypes, List.of()) == BmfSaveValidationDialog.Decision.CANCEL)
-            return;
+            return false;
         IOException[] failure = new IOException[1];
         WriteCommandAction.runWriteCommandAction(project, () -> {
             try {
@@ -846,7 +854,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
         if (failure[0] != null) {
             LogUtil.error("保存元数据失败", failure[0]);
             Messages.showErrorDialog(project, failure[0].getMessage(), "保存元数据失败");
-            return;
+            return false;
         }
         LogUtil.infoAndHide("元数据已保存");
         ClassComboxDTO selectedEntity = (ClassComboxDTO) comboBoxClass.getSelectedItem();
@@ -863,6 +871,7 @@ public class AddDefField2BmfDialog extends DialogWrapper {
             }
         }
         loadPerpotes((ClassComboxDTO) comboBoxClass.getSelectedItem());
+        return true;
     }
 
     private void addReferencedTypes(Element root) {
@@ -1112,9 +1121,11 @@ public class AddDefField2BmfDialog extends DialogWrapper {
         if (updateClassPath != Messages.OK) {
             return;
         }
-
-        save2Files();
-        // super.doOKAction();
+        // 保存成功才关窗；失败时保留窗口并给出反馈，便于用户修正后重试。
+        if (save2Files()) {
+            Messages.showInfoMessage(project, "元数据已保存到 " + bmf.getName(), "保存元数据");
+            super.doOKAction();
+        }
     }
 
     @Override

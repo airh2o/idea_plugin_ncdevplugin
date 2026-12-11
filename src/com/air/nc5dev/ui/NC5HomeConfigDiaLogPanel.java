@@ -83,8 +83,9 @@ public class NC5HomeConfigDiaLogPanel extends JScrollPane {
         comboBox_datasource = new JComboBox();
         comboBox_dbtype = new JComboBox(ProjectNCConfigUtil.dsTypes);
         button_testdb = new JButton("测试连接");
-        button_tempInputPass = new JButton("临时输入密码");
-        button_tempInputPass.setToolTipText("无法解密时可临时输入此数据源的密码，密码不会保存");
+        button_tempInputPass = new JButton("指定密码");
+        button_tempInputPass.setToolTipText("为当前数据源指定密码，保存后可跨重启使用；留空确定则恢复自动解密。"
+                + "密码以明文保存在项目 nc.properties，请勿提交到版本库");
         button_adddesign = new JButton("新增开发源");
         button_adddesign.setVisible(false);
 

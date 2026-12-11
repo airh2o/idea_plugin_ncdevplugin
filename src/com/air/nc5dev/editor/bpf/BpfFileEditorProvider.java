@@ -253,6 +253,10 @@ public final class BpfFileEditorProvider implements FileEditorProvider, DumbAwar
                             workspace = null;
                             return;
                         }
+                        // 注入保存入口：画板右键"保存"与 Ctrl+S 共用同一写盘逻辑，工厂签名保持不变。
+                        if (workspace instanceof BpfWorkspace) {
+                            ((BpfWorkspace) workspace).setSaveAction(BpfFileEditor.this::save);
+                        }
                         workspace.addChangeListener(workspaceListener);
                         component.removeAll();
                         component.add(workspace.component(), BorderLayout.CENTER);

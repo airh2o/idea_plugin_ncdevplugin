@@ -158,6 +158,8 @@ final class BpfWorkspace implements BpfContracts.Workspace {
     private final JPanel panel = new JPanel(new BorderLayout());
     private final Tree outline = new Tree();
     private final JLabel status = new JLabel();
+    /** 由 BpfFileEditor 注入的保存入口，右键"保存"与 Ctrl+S 共用，避免另写一套写盘逻辑。 */
+    private Runnable saveAction;
     private final Diagram diagram = new Diagram();
     private final JButton zoom = new JButton("100% ▾");
     /** 工具栏与画板右键菜单共用的动作列表（JRebel：在构造器内初始化）。 */
@@ -239,6 +241,8 @@ final class BpfWorkspace implements BpfContracts.Workspace {
         canvasActions.add(new CanvasAction("参数下移", "把选中的参数下移一行", () -> move(false)));
         canvasActions.add(new CanvasAction("撤销", "撤销上一步编辑", () -> restore(undo, redo)));
         canvasActions.add(new CanvasAction("重做", "重做上一步撤销", () -> restore(redo, undo)));
+        // 保存只在右键菜单出现（inToolbar=false），点击走编辑器统一保存入口，与 Ctrl+S 完全一致。
+        canvasActions.add(new CanvasAction("保存", "保存当前 BPF 的修改（等同 Ctrl+S）", this::saveDraft, false));
         canvasActions.add(new CanvasAction("复制 BPF 文件…", "从当前 BPF 创建独立副本", () -> BpfFileActions.duplicate(project, file), false));
         canvasActions.add(new CanvasAction("恢复默认布局", "恢复四块面板的默认比例、展开状态与停靠布局", this::resetLayout));
         canvasActions.add(new CanvasAction("重新自动布局", "按类型重新排列画板节点", this::autoLayout));
@@ -957,6 +961,25 @@ final class BpfWorkspace implements BpfContracts.Workspace {
 
     private void updateStatus() {
         status.setText("BPF 版本 " + model.component().version() + (isDirty() ? "  ·  未保存，Ctrl+S 保存" : "  ·  已保存"));
+    }
+
+    /** 由编辑器注入保存入口；右键菜单"保存"经此回调，走与 Ctrl+S 相同的 BpfFileEditor.save()。 */
+    void setSaveAction(Runnable action) {
+        this.saveAction = action;
+    }
+
+    /** 右键"保存"：先提交正在编辑的单元格，再调用编辑器保存入口（入口内部还会再提交一次，幂等）。 */
+    private void saveDraft() {
+        if (!commitCell()) {
+            status.setText("请先完成当前单元格编辑");
+            return;
+        }
+        Runnable action = saveAction;
+        if (action == null) {
+            status.setText("保存服务尚未就绪，请稍后重试");
+            return;
+        }
+        action.run();
     }
 
     boolean isDirty() { return !currentXml().equals(baseline); }

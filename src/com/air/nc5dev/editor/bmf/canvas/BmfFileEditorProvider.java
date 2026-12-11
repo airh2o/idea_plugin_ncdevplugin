@@ -235,6 +235,9 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         private volatile boolean disposed;
         private volatile ProgressIndicator loading;
         private volatile boolean modified;
+        /** 防止画板 Ctrl+S 与 IDEA 全局保存动作重复触发写盘/校验弹窗。 */
+        private final java.util.concurrent.atomic.AtomicBoolean saving =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
 
         BmfFileEditor(Project project, VirtualFile file) {
             this.project = project;
@@ -333,7 +336,7 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
                     canvas = new BmfCanvasPanel(project, file, model, () -> {
                         setModified(true);
                         session.fireXmlChanged();
-                    }, () -> !disposed, BmfFileEditor.this::isModified);
+                    }, () -> !disposed, BmfFileEditor.this::isModified, BmfFileEditor.this::save);
                     // 登记画板，XML视图里的编辑才能反向应用回当前草稿。
                     session.registerCanvas(canvas);
                     replace(canvas);
@@ -366,6 +369,17 @@ public final class BmfFileEditorProvider implements FileEditorProvider, DumbAwar
         }
 
         void save() {
+            // 画板 Ctrl+S 与 IDEA 全局保存动作可能同时到达；串行化写盘，避免重复弹校验框。
+            if (!saving.compareAndSet(false, true)) return;
+            try {
+                saveInternal();
+            } finally {
+                saving.set(false);
+            }
+        }
+
+        /** 真正的保存流程：提交单元格、校验草稿、生成候选版本并写盘。 */
+        private void saveInternal() {
             if (canvas == null || !canvas.commitCell()) return;
             // 在 XML视图页签按 Ctrl+S 时，先把尚未应用的 XML 编辑写回画板再保存，避免丢修改。
             // 应用成功会触发 changed 回调把 modified 置为 true，随后的保存判断即可通过。

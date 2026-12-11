@@ -2,11 +2,8 @@ package com.air.nc5dev.util.ncutils;
 
 import com.air.nc5dev.util.ProjectNCConfigUtil;
 import nc.vo.framework.rsa.Encode;
-import org.apache.commons.crypto.cipher.CryptoCipher;
-import org.apache.commons.crypto.utils.ReflectionUtils;
-import org.apache.commons.crypto.utils.Utils;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
 
+import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.File;
@@ -15,7 +12,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.Security;
 import java.util.Properties;
 
 public class AESEncode {
@@ -53,110 +49,49 @@ public class AESEncode {
         return re;
     }
 
-    public static String aesEncode(String text) {
-        Properties properties = new Properties();
-        String encodedString = null;
-        Security.addProvider(new BouncyCastleProvider());
-
-        try {
-            CryptoCipher encipher = Utils.getCipherInstance(transform, properties);
-            Throwable var8 = null;
-
-            try {
-                ByteBuffer inBuffer = ByteBuffer.allocateDirect(1024);
-                ByteBuffer outBuffer = ByteBuffer.allocateDirect(1024);
-                inBuffer.put(getUTF8Bytes(text));
-                inBuffer.flip();
-                SecretKeySpec keySpec = null;
-                byte[] encoded;
-                if (query() != null) {
-                    keySpec = new SecretKeySpec(parseHexStr2Byte(query()), "AES");
-                } else {
-                    encoded = AESGeneratorKey.genBindIpKey();
-                    insert(parseByte2HexStr(encoded));
-                    keySpec = new SecretKeySpec(encoded, "AES");
-                }
-
-                encipher.init(1, keySpec, iv);
-                int updateBytes = encipher.update(inBuffer, outBuffer);
-                int finalBytes = encipher.doFinal(inBuffer, outBuffer);
-                outBuffer.flip();
-                encoded = new byte[updateBytes + finalBytes];
-                outBuffer.duplicate().get(encoded);
-                encodedString = parseByte2HexStr(encoded);
-            } catch (Throwable var20) {
-                var8 = var20;
-                throw var20;
-            } finally {
-                if (encipher != null) {
-                    if (var8 != null) {
-                        try {
-                            encipher.close();
-                        } catch (Throwable var19) {
-                            var8.addSuppressed(var19);
-                        }
-                    } else {
-                        encipher.close();
-                    }
-                }
-
-            }
-        } catch (Exception var22) {
+    /** 合法 hex：偶数长度且每位都是 0-9a-fA-F。非 hex（如 a-p DES 密文）不能进 parseHexStr2Byte。 */
+    private static boolean isHex(String value) {
+        if (value == null || value.isEmpty() || (value.length() & 1) != 0) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            boolean hexDigit = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hexDigit) return false;
         }
+        return true;
+    }
 
-        return encodedString;
+    /** 取当前密钥：有 query() 用它，否则新生成并落盘（与原有逻辑一致）。 */
+    private static SecretKeySpec currentKey() throws Throwable {
+        if (query() != null) {
+            return new SecretKeySpec(parseHexStr2Byte(query()), "AES");
+        }
+        byte[] keysecByte = AESGeneratorKey.genBindIpKey();
+        insert(parseByte2HexStr(keysecByte));
+        return new SecretKeySpec(keysecByte, "AES");
+    }
+
+    public static String aesEncode(String text) {
+        // 纯 JDK JCE，避免 commons-crypto 在 IDEA JBR 下 native OpenSSL 不可用抛 IOException。
+        // 失败仍返回 null（保持原语义）。
+        try {
+            Cipher encipher = Cipher.getInstance(transform);
+            encipher.init(Cipher.ENCRYPT_MODE, currentKey(), iv);
+            return parseByte2HexStr(encipher.doFinal(getUTF8Bytes(text)));
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     public static String aesDecode(String encodedString) {
-        Security.addProvider(new BouncyCastleProvider());
-        Properties properties = new Properties();
-        ByteBuffer decoded = ByteBuffer.allocateDirect(1024);
-
+        // 纯 JDK JCE；非 hex 直接返回 null，不抛 NumberFormatException。失败仍返回 null（保持原语义）。
+        if (!isHex(encodedString)) return null;
         try {
-            CryptoCipher decipher = // Utils.getCipherInstance("AES/CBC/PKCS5Padding", properties)
-                    ReflectionUtils.newInstance(Class.forName("org.apache.commons.crypto.cipher.OpenSslCipher").asSubclass
-                            (CryptoCipher.class), properties, transform);
-            Throwable var6 = null;
-
-            try {
-                SecretKeySpec keySpec = null;
-                if (query() != null) {
-                    keySpec = new SecretKeySpec(parseHexStr2Byte(query()), "AES");
-                } else {
-                    byte[] keysecByte = AESGeneratorKey.genBindIpKey();
-                    insert(parseByte2HexStr(keysecByte));
-                    keySpec = new SecretKeySpec(keysecByte, "AES");
-                }
-
-                decipher.init(2, keySpec, iv);
-                ByteBuffer outBuffer = ByteBuffer.allocateDirect(1024);
-                outBuffer.put(parseHexStr2Byte(encodedString));
-                outBuffer.flip();
-                decipher.update(outBuffer, decoded);
-                decipher.doFinal(outBuffer, decoded);
-                decoded.flip();
-            } catch (Throwable var17) {
-                var6 = var17;
-                throw var17;
-            } finally {
-                if (decipher != null) {
-                    if (var6 != null) {
-                        try {
-                            decipher.close();
-                        } catch (Throwable var16) {
-                            var6.addSuppressed(var16);
-                        }
-                    } else {
-                        decipher.close();
-                    }
-                }
-
-            }
-        } catch (Throwable var19) {
+            Cipher decipher = Cipher.getInstance(transform);
+            decipher.init(Cipher.DECRYPT_MODE, currentKey(), iv);
+            return new String(decipher.doFinal(parseHexStr2Byte(encodedString)), StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
             return null;
         }
-
-        return asString(decoded);
     }
 
     public static String parseByte2HexStr(byte[] buf) {

@@ -65,11 +65,31 @@ public class NC5HomeConfigDialogUIListener {
             Messages.showErrorDialog(ui.getProject(), "请先选择 NC 数据源", "数据库连接");
             return;
         }
-        String password = JOptionPane.showInputDialog(ui, "请输入本次使用的数据库密码", ui.getTextField_pass().getText());
-        if (password == null) return;
-        ui.getTextField_pass().setText(password);
+        String dsname = ds.getDataSourceName();
+        if (StringUtils.isBlank(dsname)) {
+            Messages.showErrorDialog(ui.getProject(), "当前数据源名称为空，无法指定密码", "指定密码");
+            return;
+        }
+        String password = JOptionPane.showInputDialog(ui, "指定密码（留空确定则恢复自动解密）",
+                ui.getTextField_pass().getText());
+        if (password == null) return; // 取消：什么都不改
+        String projectKey = NCPassWordUtil.specifiedPasswordKey(dsname);
         String home = ProjectNCConfigUtil.getNCHomePath(ui.getProject());
-        NCPassWordUtil.TEMP_PASS.put(home + ":" + ds.getDataSourceName(), password);
+        if (password.trim().isEmpty()) {
+            // 留空确定：删除持久指定密码，清除内存覆盖，恢复自动解密结果。
+            // 没有 remove API，写空串即可（decode 侧用 isNotBlank 判定，空串等同未指定）。
+            ProjectNCConfigUtil.setNCConfigPropertice(ui.getProject(), projectKey, "");
+            ProjectNCConfigUtil.saveConfig2File(ui.getProject());
+            NCPassWordUtil.TEMP_PASS.remove(home + ":" + dsname);
+            NCDataSourceVO reloaded = NCPropXmlUtil.getDataSource(ui.getProject(), ui.comboBox_datasource.getSelectedIndex());
+            ui.getTextField_pass().setText(reloaded == null ? "" : StringUtils.defaultString(reloaded.getPassword()));
+            return;
+        }
+        // 录入了值：持久化到 nc.properties（按 project 隔离），并让当前会话立即生效。
+        ProjectNCConfigUtil.setNCConfigPropertice(ui.getProject(), projectKey, password);
+        ProjectNCConfigUtil.saveConfig2File(ui.getProject());
+        NCPassWordUtil.TEMP_PASS.put(home + ":" + dsname, password);
+        ui.getTextField_pass().setText(password);
     }
 
     /**

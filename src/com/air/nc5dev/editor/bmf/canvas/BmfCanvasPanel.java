@@ -205,6 +205,8 @@ final class BmfCanvasPanel extends JPanel {
     private final Runnable changed;
     private final BooleanSupplier activeEditor;
     private final BooleanSupplier unsaved;
+    /** 画板显式保存入口，由 BmfFileEditor 注入真正写盘逻辑；Ctrl+S 与右键菜单共用。 */
+    private final Runnable saveDraftAction;
     private final BmfCanvasGraph graph;
     private final DefaultListModel<Element> outlineModel = new DefaultListModel<>();
     private final JList<Element> outline = createOutlineList(outlineModel);
@@ -224,6 +226,8 @@ final class BmfCanvasPanel extends JPanel {
     private final SearchTextField filter = new SearchTextField(false);
     private final JBLabel detailTitle = new JBLabel("选择一个节点");
     private final JBLabel status = new JBLabel();
+    /** 工具栏默认数据源提示：悬浮显示连接详情。 */
+    private final JBLabel defaultSourceLabel = new JBLabel();
     private final JButton readTable = button("根据数据库表拉取字段…", this::importFields);
     private final JButton compareDatabase = button("对比数据库差异…", this::compareDatabase);
     private final JPanel properties = new JPanel(new BorderLayout());
@@ -419,7 +423,7 @@ final class BmfCanvasPanel extends JPanel {
     private JBLabel searchCounter;
 
     BmfCanvasPanel(Project project, VirtualFile file, BmfCanvasDocument document, Runnable changed,
-                   BooleanSupplier activeEditor, BooleanSupplier unsaved) {
+                   BooleanSupplier activeEditor, BooleanSupplier unsaved, Runnable saveDraftAction) {
         super(new BorderLayout(0, JBUI.scale(8)));
         this.project = project;
         this.file = file;
@@ -427,6 +431,7 @@ final class BmfCanvasPanel extends JPanel {
         this.changed = changed;
         this.activeEditor = activeEditor;
         this.unsaved = unsaved;
+        this.saveDraftAction = saveDraftAction;
         this.session = BmfEditorSession.get(file);
         this.session.addSelectionListener(xmlSelectionListener);
         graph = new BmfCanvasGraph(document, node -> select(node, false), this::markChanged, this::nodeTooltip);
@@ -460,6 +465,9 @@ final class BmfCanvasPanel extends JPanel {
         graph.setZoomListener(percent -> zoomButton.setText(percent + "% ▾"));
         tools.add(new JBLabel("缩放"));
         tools.add(zoomButton);
+        // 工具栏提示当前默认数据源；悬浮提示引导用户到 配置NC HOME 弹框的数据源下拉框里选择并保存为最优先。
+        updateDefaultSourceLabel();
+        tools.add(defaultSourceLabel);
         tools.add(new JBLabel("Ctrl+S 保存"));
         add(tools, BorderLayout.NORTH);
 
@@ -627,10 +635,45 @@ final class BmfCanvasPanel extends JPanel {
         installShortcuts();
     }
 
-    // Ctrl+Z 撤销 / Ctrl+Y（含 Ctrl+Shift+Z）重做 / Ctrl+F 查找节点，全局作用于画板焦点链。
-    // Undo/redo and find shortcuts active across the canvas focus hierarchy.
+    /** 当前工程的最高优先级默认数据源；读取失败时返回 null，不影响画板打开。 */
+    private NCDataSourceVO currentDefaultSource() {
+        try {
+            List<NCDataSourceVO> sources = NCPropXmlUtil.readDataSources(project);
+            int index = NCPropXmlUtil.getDefaultDataSourceIndex(project, sources);
+            return index >= 0 && index < sources.size() ? sources.get(index) : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** 刷新工具栏默认源提示；悬浮提示固定为引导语，指向 配置NC HOME 弹框里的数据源下拉框。 */
+    private void updateDefaultSourceLabel() {
+        // 悬浮提示按用户要求固定为原文，画板内不做选择/保存动作。
+        defaultSourceLabel.setToolTipText("配置NCHOME弹框数据源下拉框选择要用的数据源 确定 后保存为最优先");
+        NCDataSourceVO source = currentDefaultSource();
+        if (source == null) {
+            defaultSourceLabel.setText("默认源：未配置");
+            return;
+        }
+        defaultSourceLabel.setText("默认源：" + Objects.toString(source.getDataSourceName(), ""));
+    }
+
+    // Ctrl+S 保存 / Ctrl+Z 撤销 / Ctrl+Y（含 Ctrl+Shift+Z）重做 / Ctrl+F 查找节点，全局作用于画板焦点链。
+    // Save, undo/redo and find shortcuts active across the canvas focus hierarchy.
     private void installShortcuts() {
         int ctrl = InputEvent.CTRL_DOWN_MASK;
+        // Ctrl+S 用 WHEN_IN_FOCUSED_WINDOW 注册：焦点落在画板内任意子组件（表格单元格、搜索框、属性编辑区）时都能命中，
+        // 不再单纯依赖 IDEA 全局 SaveAllAction 经 AnActionListener 转调——那条链路在画板焦点下并不稳定。
+        // Use the highest-priority InputMap condition so every child component of the canvas is covered.
+        registerAction("bmf.save", KeyStroke.getKeyStroke(KeyEvent.VK_S, ctrl), new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                // 同一窗口分屏打开多个画板时，只让真正持有焦点的画板保存，避免误写另一份草稿。
+                Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+                if (focus != null && !SwingUtilities.isDescendingFrom(focus, BmfCanvasPanel.this)) return;
+                saveDraft();
+            }
+        }, JComponent.WHEN_IN_FOCUSED_WINDOW);
         registerAction("bmf.undo", KeyStroke.getKeyStroke(KeyEvent.VK_Z, ctrl), new AbstractAction() {
             @Override
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -659,8 +702,19 @@ final class BmfCanvasPanel extends JPanel {
     }
 
     private void registerAction(String name, KeyStroke stroke, Action action) {
+        registerAction(name, stroke, action, JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
+    }
+
+    /** 可指定 InputMap 条件；保存用 WHEN_IN_FOCUSED_WINDOW 覆盖画板内全部子组件的焦点。 */
+    private void registerAction(String name, KeyStroke stroke, Action action, int condition) {
         getActionMap().put(name, action);
-        getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(stroke, name);
+        getInputMap(condition).put(stroke, name);
+    }
+
+    /** 统一保存入口：先提交正在编辑的单元格，再交给编辑器写盘。Ctrl+S 与右键菜单共用同一方法。 */
+    private void saveDraft() {
+        if (!commitCell()) return;
+        saveDraftAction.run();
     }
 
     // 布局状态机与持久化实现集中在文件末尾，避免与表格/参照编辑区域耦合。
@@ -902,6 +956,9 @@ final class BmfCanvasPanel extends JPanel {
             item.addActionListener(event -> openDatabaseOperation(operation));
             menu.add(item);
         }
+        // 保存放到右键菜单，点击走与 Ctrl+S 完全相同的保存入口。
+        menu.add(menuSeparator());
+        addRowMenuItem(menu, "保存", this::saveDraft, file.isWritable());
         return menu;
     }
 
@@ -1404,6 +1461,9 @@ final class BmfCanvasPanel extends JPanel {
         }
         menu.add(menuSeparator());
         addRowMenuItem(menu, isFieldSelection() ? "删除字段" : "删除枚举值", this::deleteSelected, single);
+        // 表格行右键也能保存，复用画板统一入口。
+        menu.add(menuSeparator());
+        addRowMenuItem(menu, "保存", this::saveDraft, file.isWritable());
         return menu;
     }
 

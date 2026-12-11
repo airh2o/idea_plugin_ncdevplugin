@@ -13,11 +13,9 @@ import lombok.experimental.Accessors;
 import nc.bs.framework.common.RuntimeEnv;
 import nc.uap.studio.pub.db.Logger;
 import org.apache.commons.codec.digest.DigestUtils;
-import org.apache.commons.crypto.cipher.CryptoCipher;
-import org.apache.commons.crypto.utils.Utils;
 import org.apache.commons.lang3.StringUtils;
-import org.bouncycastle.jce.provider.BouncyCastleProvider;
 
+import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.File;
@@ -26,7 +24,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.Security;
 import java.util.Properties;
 
 @Data
@@ -43,62 +40,48 @@ public class NC6xEncode {
     String KEY;
     static final IvParameterSpec iv = new IvParameterSpec(getUTF8Bytes("1234567890123456"));
 
+    /** 合法 hex：偶数长度且每位都是 0-9a-fA-F。非 hex（如 a-p DES 密文）不能进 parseHexStr2Byte。 */
+    private static boolean isHex(String value) {
+        if (value == null || value.isEmpty() || (value.length() & 1) != 0) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            boolean hexDigit = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hexDigit) return false;
+        }
+        return true;
+    }
+
     public String decode(String encodedString, Object... expars) {
-        Security.addProvider(new BouncyCastleProvider());
-        Properties properties = new Properties();
-        int bufferSize = 1024;
-        ByteBuffer decoded = ByteBuffer.allocateDirect(1024);
-
-        try (CryptoCipher decipher = Utils.getCipherInstance("AES/CBC/PKCS5Padding", properties)) {
-            SecretKeySpec keySpec = null;
-            if (query() != null) {
-                keySpec = new SecretKeySpec(parseHexStr2Byte(query()), "AES");
-            } else {
-                byte[] keysecByte = AESGeneratorKey.genBindIpKey();
-                insert(parseByte2HexStr(keysecByte));
-                keySpec = new SecretKeySpec(keysecByte, "AES");
-            }
-
-            decipher.init(2, keySpec, iv);
-            ByteBuffer outBuffer = ByteBuffer.allocateDirect(1024);
-            outBuffer.put(parseHexStr2Byte(encodedString));
-            outBuffer.flip();
-            decipher.update(outBuffer, decoded);
-            decipher.doFinal(outBuffer, decoded);
-            decoded.flip();
-
-            return asString(decoded);
+        // 纯 JDK JCE，避免 commons-crypto 在 IDEA JBR 下 native OpenSSL 不可用抛 IOException。
+        // 失败仍返回原文（保持原 catch(Throwable) 语义）。
+        try {
+            byte[] decrypted = decryptWithKey(encodedString);
+            return decrypted == null ? null : new String(decrypted, StandardCharsets.UTF_8);
         } catch (Throwable e) {
             return encodedString;
         }
     }
 
     public String decodeError(String encodedString, Object... expars) throws Throwable {
-        Security.addProvider(new BouncyCastleProvider());
-        Properties properties = new Properties();
-        int bufferSize = 1024;
-        ByteBuffer decoded = ByteBuffer.allocateDirect(1024);
+        // 保持原语义：无 catch，异常抛给上层；但非 hex 时抛受控异常，避免 NumberFormatException 刷屏。
+        if (!isHex(encodedString)) throw new IllegalArgumentException("非 hex 密文，无法用 AES 解密");
+        byte[] decrypted = decryptWithKey(encodedString);
+        return decrypted == null ? null : new String(decrypted, StandardCharsets.UTF_8);
+    }
 
-        try (CryptoCipher decipher = Utils.getCipherInstance("AES/CBC/PKCS5Padding", properties)) {
-            SecretKeySpec keySpec = null;
-            if (query() != null) {
-                keySpec = new SecretKeySpec(parseHexStr2Byte(query()), "AES");
-            } else {
-                byte[] keysecByte = AESGeneratorKey.genBindIpKey();
-                insert(parseByte2HexStr(keysecByte));
-                keySpec = new SecretKeySpec(keysecByte, "AES");
-            }
-
-            decipher.init(2, keySpec, iv);
-            ByteBuffer outBuffer = ByteBuffer.allocateDirect(1024);
-            outBuffer.put(parseHexStr2Byte(encodedString));
-            outBuffer.flip();
-            decipher.update(outBuffer, decoded);
-            decipher.doFinal(outBuffer, decoded);
-            decoded.flip();
-
-            return asString(decoded);
+    /** 用当前密钥（query() 或新生成并落盘）以 AES/CBC/PKCS5Padding 解密 hex 密文。 */
+    private byte[] decryptWithKey(String encodedString) throws Throwable {
+        SecretKeySpec keySpec;
+        if (query() != null) {
+            keySpec = new SecretKeySpec(parseHexStr2Byte(query()), "AES");
+        } else {
+            byte[] keysecByte = AESGeneratorKey.genBindIpKey();
+            insert(parseByte2HexStr(keysecByte));
+            keySpec = new SecretKeySpec(keysecByte, "AES");
         }
+        Cipher decipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        decipher.init(Cipher.DECRYPT_MODE, keySpec, iv);
+        return decipher.doFinal(parseHexStr2Byte(encodedString));
     }
 
     public String encode(String s, Object... expars) {
