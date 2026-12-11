@@ -28,14 +28,13 @@ import static com.air.nc5dev.editor.bmf.canvas.BmfCanvasDocument.attr;
 final class BmfFieldEditing {
     // 对齐 YonBuilder 2021.11 CellModifier 的列顺序，批量编辑共用同一 BMF 字段定义。
     // Match the YonBuilder 2021.11 CellModifier column order and share the same BMF keys with bulk editing.
-    static final String[] KEYS = {"name", "displayName", "dataTypeStyle", "dataType", "fieldName", "fieldType",
-            "refModelName", "description", "isHide", "isNullable", "isReadOnly", "accessStrategy", "visibility",
-            "defaultValue", "maxValue", "minValue", "length", "precise", "fixedLength", "calculation", "isActive",
-            "isAuthorization", "resid", "help", "notSerialize", "dynamic", "dynamicTable", "accesspower",
-            "accesspowergroup", "forLocale"};
-    static final String[] LABELS = {"名称", "显示名称", "类型样式", "类型", "字段名称", "字段类型", "参照名称", "描述",
-            "隐藏", "空", "只读", "访问策略", "可视类型", "缺省值", "最大值", "最小值", "长度", "精度", "定长", "计算属性",
-            "启用", "授权", "多语资源 ID", "扩展标签", "不可序列化", "动态属性", "扩展表", "使用权", "使用权组", "支持本地语言"};
+    static final String[] KEYS = {"name", "displayName", "dataTypeStyle", "dataType", "length", "precise", "isActive",
+            "dynamic", "fieldName", "refModelName", "isNullable", "isReadOnly", "defaultValue", "fieldType", "description",
+            "isHide", "accessStrategy", "visibility", "maxValue", "minValue", "fixedLength", "calculation", "isAuthorization",
+            "resid", "help", "notSerialize", "dynamicTable", "accesspower", "accesspowergroup", "forLocale"};
+    static final String[] LABELS = {"名称", "显示名称", "类型样式", "类型", "长度", "精度", "启用", "动态属性", "字段名称",
+            "参照名称", "空", "只读", "缺省值", "字段类型", "描述", "隐藏", "访问策略", "可视类型", "最大值", "最小值", "定长",
+            "计算属性", "授权", "多语资源 ID", "扩展标签", "不可序列化", "扩展表", "使用权", "使用权组", "支持本地语言"};
     private static final Set<String> FLAGS = Set.of("isHide", "isNullable", "isReadOnly", "fixedLength", "calculation",
             "isActive", "isAuthorization", "notSerialize", "dynamic", "accesspower", "forLocale");
     private static final List<String> STYLE_CHOICES = List.of("SINGLE", "ARRAY", "LIST", "REF");

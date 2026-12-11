@@ -62,6 +62,8 @@ import javax.swing.plaf.basic.BasicPopupMenuSeparatorUI;
 import javax.swing.plaf.basic.BasicTabbedPaneUI;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableCellEditor;
+import javax.swing.table.TableColumn;
+import javax.swing.table.TableColumnModel;
 import javax.swing.table.TableRowSorter;
 import java.awt.*;
 import java.awt.event.*;
@@ -256,6 +258,10 @@ final class BmfCanvasPanel extends JPanel {
     private static final String SPLIT_INSPECTOR_KEY = "nc.bmf.canvas.split.inspector";
     private static final String SPLIT_VERTICAL_KEY = "nc.bmf.canvas.split.vertical";
     private static final String PANEL_STATE_KEY_PREFIX = "nc.bmf.canvas.state.";
+    /** 属性列表"固定名称列"开关；默认勾选，持久化到项目 PropertiesComponent。 */
+    private static final String FREEZE_NAME_COLUMNS_KEY = "nc.bmf.canvas.freeze.name.columns";
+    /** 冻结表保留的视图列数：字段模式为图标/名称/显示名称，枚举模式为枚举值/显示名/描述。 */
+    private static final int FROZEN_COLUMN_COUNT = 3;
     private static final float DEFAULT_NAV_PROPORTION = 0.17f;
     private static final float DEFAULT_INSPECTOR_PROPORTION = 0.80f;
     private static final float DEFAULT_VERTICAL_PROPORTION = 0.54f;
@@ -384,6 +390,15 @@ final class BmfCanvasPanel extends JPanel {
             return value == null ? null : value.toString();
         }
     };
+    /** 属性列表水平滚动时固定在左侧的冻结表（共享 rowModel / RowSorter / SelectionModel）。 */
+    private JTable frozenTable;
+    /** 承载主表 + 冻结表的滚动容器；冻结表作为 rowHeaderView 由 JScrollPane 原生同步垂直滚动。 */
+    private JBScrollPane fieldScroll;
+    /** 冻结表表头的左上角容器：强制与主表表头等高，宽度仍由冻结列宽实时决定。 */
+    private JPanel frozenHeaderCorner;
+    /** 是否固定名称/显示名称列；从 PropertiesComponent 读回，默认 true。 */
+    private boolean freezeNameColumns = true;
+
     private Element selection;
     /**
      * 与独立 XML视图共享的会话：双向定位跳转通道。
@@ -432,6 +447,8 @@ final class BmfCanvasPanel extends JPanel {
         this.activeEditor = activeEditor;
         this.unsaved = unsaved;
         this.saveDraftAction = saveDraftAction;
+        // 读取"固定名称列"开关，默认 true（勾选）。
+        this.freezeNameColumns = PropertiesComponent.getInstance(project).getBoolean(FREEZE_NAME_COLUMNS_KEY, true);
         this.session = BmfEditorSession.get(file);
         this.session.addSelectionListener(xmlSelectionListener);
         graph = new BmfCanvasGraph(document, node -> select(node, false), this::markChanged, this::nodeTooltip);
@@ -468,7 +485,8 @@ final class BmfCanvasPanel extends JPanel {
         // 工具栏提示当前默认数据源；悬浮提示引导用户到 配置NC HOME 弹框的数据源下拉框里选择并保存为最优先。
         updateDefaultSourceLabel();
         tools.add(defaultSourceLabel);
-        tools.add(new JBLabel("Ctrl+S 保存"));
+        // 真正的保存按钮：点击走统一入口 saveDraft（commitCell + saveDraftAction），与右键保存、Ctrl+S 完全一致。
+        tools.add(button("保存", "保存当前 BMF 草稿（等同右键保存）", this::saveDraft));
         add(tools, BorderLayout.NORTH);
 
         outline.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -522,6 +540,7 @@ final class BmfCanvasPanel extends JPanel {
         JPanel gridTools = new JPanel(new BorderLayout(JBUI.scale(8), JBUI.scale(4)));
         gridTools.add(rowActions, BorderLayout.WEST);
         gridTools.add(filter, BorderLayout.CENTER);
+        // “固定名称列”开关已并入表格工具栏的“更多 ▾”菜单，不再占用独立按钮。
         grid = new JPanel(new BorderLayout(0, JBUI.scale(5)));
         detailsHeader = createPanelHeader("属性列表",
                 () -> togglePanelCollapsed(PanelId.DETAILS),
@@ -531,12 +550,20 @@ final class BmfCanvasPanel extends JPanel {
         grid.add(detailsHeader, BorderLayout.NORTH);
         JPanel fields = new JPanel(new BorderLayout(0, JBUI.scale(5)));
         fields.add(gridTools, BorderLayout.NORTH);
-        fields.add(new JBScrollPane(table), BorderLayout.CENTER);
+        // 属性表放进显式字段的滚动容器：主表作为 viewport，冻结表作为 rowHeaderView，
+        // 垂直滚动由 JScrollPane 原生同步；两表共享 rowModel / RowSorter / SelectionModel。
+        fieldScroll = new JBScrollPane(table);
+        // 保持默认策略：只有列真实宽于视口时才显示水平滚动条；枚举表列少时不应出现多余滚动条。
+        fieldScroll.setHorizontalScrollBarPolicy(JBScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
+        frozenTable = createFrozenTable();
+        fields.add(fieldScroll, BorderLayout.CENTER);
         fieldTab = fields;
         grid.add(detailTabs, BorderLayout.CENTER);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         table.setFillsViewportHeight(true);
+        // 冻结表与主表共用行选择模型：在任一侧点选、多选都保持同一批行高亮。
+        frozenTable.setSelectionModel(table.getSelectionModel());
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent event) {
@@ -668,9 +695,17 @@ final class BmfCanvasPanel extends JPanel {
         registerAction("bmf.save", KeyStroke.getKeyStroke(KeyEvent.VK_S, ctrl), new AbstractAction() {
             @Override
             public void actionPerformed(java.awt.event.ActionEvent e) {
-                // 同一窗口分屏打开多个画板时，只让真正持有焦点的画板保存，避免误写另一份草稿。
+                // 加固：原 isDescendingFrom(focus, this) 只要焦点短暂离开画板（工具窗、弹层、XML视图页签、
+                // 对话框）就直接放弃保存，是"时好时坏"的主因。现在放宽为——只有当焦点明确落在"另一个"
+                // BmfCanvasPanel 里时才让位（分屏场景）；焦点在本画板任意子件或画板外都照常保存。
+                // 链路B的 ManualSave 与本链路最终都调 BmfFileEditor.save()，其 saving AtomicBoolean
+                // 保证重复触发只写一次盘，因此放宽不会重复写盘。
                 Component focus = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
-                if (focus != null && !SwingUtilities.isDescendingFrom(focus, BmfCanvasPanel.this)) return;
+                if (focus != null) {
+                    BmfCanvasPanel owner = (BmfCanvasPanel) SwingUtilities.getAncestorOfClass(
+                            BmfCanvasPanel.class, focus);
+                    if (owner != null && owner != BmfCanvasPanel.this) return;
+                }
                 saveDraft();
             }
         }, JComponent.WHEN_IN_FOCUSED_WINDOW);
@@ -1224,11 +1259,14 @@ final class BmfCanvasPanel extends JPanel {
     }
 
     boolean commitCell() {
-        return (!table.isEditing() || table.getCellEditor().stopCellEditing()) && detailViews.commit();
+        if (table.isEditing() && !table.getCellEditor().stopCellEditing()) return false;
+        if (frozenTable != null && frozenTable.isEditing() && !frozenTable.getCellEditor().stopCellEditing())
+            return false;
+        return detailViews.commit();
     }
 
     boolean isEditing() {
-        return table.isEditing() || detailViews.isEditing();
+        return table.isEditing() || (frozenTable != null && frozenTable.isEditing()) || detailViews.isEditing();
     }
 
     private void select(Element node, boolean reveal) {
@@ -1357,6 +1395,230 @@ final class BmfCanvasPanel extends JPanel {
         }.queue();
     }
 
+    /**
+     * 创建冻结表：与主表共享 rowModel / RowSorter / SelectionModel 的轻量 JTable。
+     * 只显示最左侧 3 个视图列（字段模式为 图标/名称/显示名称），垂直滚动由 JScrollPane 的 rowHeader 原生同步。
+     * 不安装 TableColumnWidths，列宽在 configureFrozenColumns 中从主表复制，避免双表自动适配互相干扰。
+     */
+    private JTable createFrozenTable() {
+        ensureSwingUiKeys();
+        JTable frozen = new JTable(rowModel) {
+            @Override
+            public JPopupMenu getComponentPopupMenu() {
+                return hasRowActions() ? createRowMenu() : null;
+            }
+
+            @Override
+            public String getToolTipText(java.awt.event.MouseEvent event) {
+                int row = rowAtPoint(event.getPoint());
+                int column = columnAtPoint(event.getPoint());
+                if (row < 0 || column < 0) return null;
+                // 图标列在主表中被冻结后已从主表列模型移除，主键/属性提示放到冻结表这里。
+                if (isFieldSelection() && convertColumnIndexToModel(column) == 0) {
+                    int modelRow = convertRowIndexToModel(row);
+                    // 结构重建/首次渲染瞬间 sorter 映射可能与 items 不同步，越界直接忽略 tooltip。
+                    if (modelRow < 0 || modelRow >= rowModel.items.size()) return null;
+                    Element item = rowModel.items.get(modelRow);
+                    return isPrimaryField(item) ? "主键" : "属性";
+                }
+                Object value = getValueAt(row, column);
+                return value == null ? null : value.toString();
+            }
+        };
+        frozen.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        frozen.setFillsViewportHeight(true);
+        // 右键先选中行再弹菜单，和主表保持一致；行拖拽排序仍由主表负责。
+        frozen.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                if (!SwingUtilities.isRightMouseButton(event) && !event.isPopupTrigger()) return;
+                JTable source = BmfCanvasPanel.this.frozenTable;
+                if (source == null) return;
+                int row = source.rowAtPoint(event.getPoint());
+                if (row >= 0 && !source.isRowSelected(row) && commitCell()) source.setRowSelectionInterval(row, row);
+            }
+        });
+        return frozen;
+    }
+
+    /** 在列模型中按模型列下标查找 TableColumn；列顺序变化时视图下标不可靠。 */
+    private static TableColumn columnByModelIndex(JTable target, int modelIndex) {
+        TableColumnModel columns = target.getColumnModel();
+        for (int i = 0; i < columns.getColumnCount(); i++) {
+            TableColumn column = columns.getColumn(i);
+            if (column.getModelIndex() == modelIndex) return column;
+        }
+        return null;
+    }
+
+    /**
+     * 每次表格结构变化后重建冻结列，必须在 fireTableStructureChanged/fitNow 之后调用：
+     * 1) 两表都移除隐藏的 rank 列；2) 冻结表只留前 3 列并从主表复制列宽；
+     * 3) 从主表视图移除这 3 列避免重复；4) 共享排序器/选择模型并挂载 rowHeader。
+     * 枚举模式（非字段选择）不冻结，保持完整列，避免仅剩 1 列可编辑。
+     */
+    private void configureFrozenColumns() {
+        if (frozenTable == null || fieldScroll == null) return;
+        // 隐藏的相关度列不参与展示：两表都按模型下标移除。
+        TableColumn mainRank = columnByModelIndex(table, rowModel.rankColumn());
+        if (mainRank != null) table.removeColumn(mainRank);
+        TableColumn frozenRank = columnByModelIndex(frozenTable, rowModel.rankColumn());
+        if (frozenRank != null) frozenTable.removeColumn(frozenRank);
+
+        boolean freeze = freezeNameColumns && isFieldSelection();
+        if (!freeze) {
+            setFrozenRowHeaderSafely(null);
+            setFrozenCornerHeader(null);
+            if (frozenTable.getRowSorter() != null) frozenTable.setRowSorter(null);
+            return;
+        }
+
+        // 在主表移除冻结列之前复制列宽与行高，保证两表左右视觉一致。
+        int totalWidth = 0;
+        for (int model = 0; model < FROZEN_COLUMN_COUNT; model++) {
+            TableColumn source = columnByModelIndex(table, model);
+            TableColumn target = columnByModelIndex(frozenTable, model);
+            if (source == null || target == null) continue;
+            int width = source.getPreferredWidth() > 0 ? source.getPreferredWidth() : source.getWidth();
+            if (width <= 0) width = JBUI.scale(model == 0 ? 30 : 120);
+            target.setWidth(width);
+            target.setPreferredWidth(width);
+            target.setMinWidth(width);
+            target.setMaxWidth(width);
+            totalWidth += width;
+        }
+        // 冻结表只保留前 3 个模型列；结构变化后列模型被重建，这里从尾到头裁剪。
+        while (frozenTable.getColumnModel().getColumnCount() > FROZEN_COLUMN_COUNT) {
+            frozenTable.removeColumn(frozenTable.getColumnModel().getColumn(
+                    frozenTable.getColumnModel().getColumnCount() - 1));
+        }
+        // 主表移除这 3 列，水平滚动区只展示其余列，避免与冻结表重复。
+        for (int model = FROZEN_COLUMN_COUNT - 1; model >= 0; model--) {
+            TableColumn column = columnByModelIndex(table, model);
+            if (column != null) table.removeColumn(column);
+        }
+        frozenTable.setRowHeight(table.getRowHeight());
+        // 关键：共享同一 RowSorter 保证视图行号一致，共享 SelectionModel 保证点选同步。
+        frozenTable.setRowSorter(table.getRowSorter());
+        frozenTable.setSelectionModel(table.getSelectionModel());
+        frozenTable.setPreferredScrollableViewportSize(new Dimension(Math.max(1, totalWidth), 1));
+        setFrozenRowHeaderSafely(frozenTable);
+        // 冻结表自己的表头从不显示（JScrollPane 只渲染主表 columnHeaderView），
+        // 必须挂到左上角才能看到“图标/名称/显示名称”三列标题。
+        setFrozenCornerHeader(frozenTable.getTableHeader());
+    }
+
+    /**
+     * 安全设置冻结列表头视图：JScrollPane.getRowHeader() 在从未 setRowHeaderView 时返回 null，
+     * 禁止链式 .getView() 解引用——构造阶段首次 refreshRows 就会走到这里，否则直接 NPE。
+     * view 为 null 表示卸载冻结列；此时若尚未挂过 rowHeader，就不必创建空 viewport。
+     */
+    private void setFrozenRowHeaderSafely(Component view) {
+        if (fieldScroll == null) return;
+        JViewport header = fieldScroll.getRowHeader();
+        if (header == null) {
+            if (view != null) fieldScroll.setRowHeaderView(view);
+            return;
+        }
+        if (header.getView() != view) fieldScroll.setRowHeaderView(view);
+    }
+
+    /**
+     * 把冻结表自己的 JTableHeader 挂到 JScrollPane 左上角，否则两列标题永远不可见。
+     * 用轻量 JPanel 包装：宽度跟冻结列实际 preferredWidth 实时变化，高度强制与主表表头一致；
+     * 避免直接 JTableHeader.setPreferredSize() 把宽度钉死导致列宽变化后表头错位。
+     * corner 为 null 时清除组件，用于关闭冻结 / 枚举模式，防止残留空表头。
+     */
+    private void setFrozenCornerHeader(Component corner) {
+        if (fieldScroll == null) return;
+        if (corner == null) {
+            if (fieldScroll.getCorner(JScrollPane.UPPER_LEFT_CORNER) != null) {
+                fieldScroll.setCorner(JScrollPane.UPPER_LEFT_CORNER, null);
+            }
+            frozenHeaderCorner = null;
+            return;
+        }
+        if (frozenHeaderCorner == null
+                || fieldScroll.getCorner(JScrollPane.UPPER_LEFT_CORNER) != frozenHeaderCorner) {
+            final Component header = corner;
+            frozenHeaderCorner = new JPanel(new BorderLayout(0, 0)) {
+                @Override
+                public Dimension getPreferredSize() {
+                    Dimension natural = header.getPreferredSize();
+                    JViewport mainPort = fieldScroll == null ? null : fieldScroll.getColumnHeader();
+                    Component mainHeader = mainPort == null ? null : mainPort.getView();
+                    int height = mainHeader == null ? natural.height : mainHeader.getPreferredSize().height;
+                    return new Dimension(natural.width, height);
+                }
+            };
+            frozenHeaderCorner.add(header, BorderLayout.CENTER);
+            fieldScroll.setCorner(JScrollPane.UPPER_LEFT_CORNER, frozenHeaderCorner);
+        }
+        frozenHeaderCorner.revalidate();
+        frozenHeaderCorner.repaint();
+    }
+
+    /**
+     * 数据加载完成后把字段表钉死在 AUTO_RESIZE_OFF，并让滚动容器按真实列宽重算水平滚动条。
+     *
+     * <p>TableColumnWidths.Sizing.updateResizeMode()（TableColumnWidths.java:155-166）会在表格显示后
+     * 按「列 preferredWidth 总和 vs 视口宽度」动态切换 autoResizeMode。数据未就绪/初始 fit 阶段若判定
+     * 列宽小于等于视口，会切成 AUTO_RESIZE_LAST_COLUMN；该模式把列压缩填满视口，使表宽恒等于视口，
+     * JScrollPane 因此永远判定不需要水平滚动条。用户拖列宽/双击表头触发 columnMarginChanged 后才会
+     * 重新 fit 切回 OFF，这正是「初始看不到滚动条、动一下才出现」的根因。
+     *
+     * <p>这里在 fitNow（异步 invokeLater）之后排队的 invokeLater 中重新 assert OFF，并 revalidate
+     * 滚动容器，让 ScrollPaneLayout 按真实列宽决定水平滚动条显隐。不修改 TableColumnWidths 全局类，
+     * 缩小影响面；枚举表列少、列宽总和不超过视口时，OFF 模式下表宽小于视口，也不会出现多余滚动条。
+     */
+    private void assertFieldTableScrollWidth() {
+        if (!SwingUtilities.isEventDispatchThread()) {
+            SwingUtilities.invokeLater(this::assertFieldTableScrollWidth);
+            return;
+        }
+        forceFieldTableResizeOff();
+        if (fieldScroll != null) {
+            JViewport viewport = fieldScroll.getViewport();
+            if (viewport != null) {
+                viewport.revalidate();
+                viewport.repaint();
+            }
+            fieldScroll.revalidate();
+            fieldScroll.repaint();
+        }
+        // revalidate 可能同步触发一次 resize 回调，再钉一次，保证落到探针里的是最终状态。
+        forceFieldTableResizeOff();
+        probeFieldTableScrollbar();
+    }
+
+    private void forceFieldTableResizeOff() {
+        if (table.getAutoResizeMode() != JTable.AUTO_RESIZE_OFF) {
+            table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        }
+    }
+
+    /**
+     * 运行时探针：启动 IDEA 时加 -Dnc.bmf.debug.scroll=true，把滚动条判定数据写进 IDEA 日志，
+     * 便于核对「模式=OFF / 列宽总和>视口 / 水平滚动条可见」而不只靠肉眼。默认关闭，不产生日志开销。
+     */
+    private void probeFieldTableScrollbar() {
+        if (!Boolean.getBoolean("nc.bmf.debug.scroll") || fieldScroll == null) return;
+        int preferred = 0;
+        for (int i = 0; i < table.getColumnCount(); i++) {
+            preferred += table.getColumnModel().getColumn(i).getPreferredWidth();
+        }
+        JViewport viewport = fieldScroll.getViewport();
+        int extent = viewport == null ? -1 : viewport.getExtentSize().width;
+        JScrollBar horizontal = fieldScroll.getHorizontalScrollBar();
+        LogUtil.LOGGER.info("[BMF-SCROLL-PROBE] mode=" + table.getAutoResizeMode()
+                + " (AUTO_RESIZE_OFF=" + JTable.AUTO_RESIZE_OFF + ")"
+                + " columnCount=" + table.getColumnCount()
+                + " preferredWidthSum=" + preferred
+                + " viewportExtentWidth=" + extent
+                + " horizontalPolicy=" + fieldScroll.getHorizontalScrollBarPolicy()
+                + " horizontalVisible=" + (horizontal != null && horizontal.isVisible()));
+    }
+
     private void refreshRows() {
         readTable.setEnabled(isFieldSelection());
         rowModel.items = selection == null ? List.of() : document.items(selection);
@@ -1386,6 +1648,12 @@ final class BmfCanvasPanel extends JPanel {
         // 数据就绪后按表头和样本内容重算列宽，避免固定窄列挡住单元格编辑。
         // Recompute widths from headers and sample values once data is ready so cells stay editable.
         TableColumnWidths.fitNow(table);
+        // 依据当前开关重建冻结列（必须在列宽计算完成后裁列）。
+        configureFrozenColumns();
+        // fitNow / TableColumnWidths 的 fit 是异步的：数据未就绪阶段它可能把 resize 模式临时切成
+        // AUTO_RESIZE_LAST_COLUMN，导致 JScrollPane 永远认为不需要水平滚动条。这里在 fit 之后
+        // 重新钉回 AUTO_RESIZE_OFF 并 revalidate，让水平滚动条按真实列宽重新计算显隐。
+        assertFieldTableScrollWidth();
         detailTitle.setText(selection == null ? "组件 · " + BmfCanvasDocument.label(document.root)
                 : kind(selection) + " · " + BmfCanvasDocument.label(selection));
         rowActions.removeAll();
@@ -1464,6 +1732,18 @@ final class BmfCanvasPanel extends JPanel {
         // 表格行右键也能保存，复用画板统一入口。
         menu.add(menuSeparator());
         addRowMenuItem(menu, "保存", this::saveDraft, file.isWritable());
+        // 显示选项从独立的“列设置”按钮搬到这里：不依赖任何行选中状态，字段表格显示即可用。
+        // 用 JMenuItem + ☑/☐ 文字前缀而非 JCheckBoxMenuItem，规避部分 JBR/主题缺少
+        // CheckBoxMenuItemUI 时勾选项渲染/点击失效的问题（用户实测原按钮点不开）。
+        menu.add(menuSeparator());
+        JMenuItem freezeToggle = new JMenuItem((freezeNameColumns ? "☑ " : "☐ ") + "固定名称列");
+        freezeToggle.setToolTipText("水平滚动时保持左侧 图标 / 名称 / 显示名称 三列可见");
+        freezeToggle.addActionListener(event -> {
+            freezeNameColumns = !freezeNameColumns;
+            PropertiesComponent.getInstance(project).setValue(FREEZE_NAME_COLUMNS_KEY, freezeNameColumns);
+            refreshRows();
+        });
+        menu.add(freezeToggle);
         return menu;
     }
 
@@ -2080,7 +2360,13 @@ final class BmfCanvasPanel extends JPanel {
 
     private Element addField(String name, String label, PropertyDataTypeEnum type) {
         try {
+            // 记录当前选中行，新增后把新字段移到它后面；无选中行时保持追加到末尾。
+            Element anchor = selectedItem();
+            int anchorIndex = anchor == null ? -1 : document.items(selection).indexOf(anchor);
             Element field = document.addField(selection, name, label, type);
+            if (anchorIndex >= 0 && field != null) {
+                BmfFieldEditing.moveTo(document.items(selection), Set.of(field), anchorIndex + 1);
+            }
             markChanged();
             refreshRows();
             selectItem(field);
@@ -2784,6 +3070,19 @@ final class BmfCanvasPanel extends JPanel {
                     status.setText(error.getMessage());
                     fireTableCellUpdated(row, column);
                     return;
+                }
+                // 单向同步：用户编辑“名称”后，把同一个值按字段编码约定（trim + 小写）
+                // 写进“字段名称”列。走 editCell 复用其校验/规范化，不直接 attr 赋值。
+                // editCell 只改 Element，不回调 setValueAt，因此不会递归；主表与冻结表共享
+                // rowModel，下面只通知一次，两表都会刷新。
+                if ("name".equals(key)) {
+                    try {
+                        BmfFieldEditing.editCell(items, item, "fieldName", value.toString());
+                    } catch (IllegalArgumentException error) {
+                        // 字段名称重复等校验失败不能回滚已成功写入的名称，只提示并保留原值。
+                        status.setText(error.getMessage());
+                    }
+                    fireTableCellUpdated(row, fieldColumn("fieldName"));
                 }
             } else {
                 String text = value.toString().trim();

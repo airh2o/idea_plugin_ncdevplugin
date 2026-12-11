@@ -137,6 +137,13 @@ public class NCPassWordUtil {
         }
 
         if (!NcDsPwdDecoder.isPasswordReadable(password)) {
+            String last = NcDsPwdDecoder.decode(nchome, str);
+            if (NcDsPwdDecoder.isPasswordReadable(last)) {
+                password = last;
+            }
+        }
+
+        if (!NcDsPwdDecoder.isPasswordReadable(password)) {
             password = "无法解密 暂不支持,你可以点击 指定密码 让插件记住你指定的密码。";
         }
 
